@@ -498,6 +498,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             "avWaitingReason": player.reasonForWaitingToPlay?.rawValue ?? "",
             "engine": pc.engineName,
             "engineLoadCount": pc.mpvEngine?.snapshot.loadCount ?? 0,
+            "engineSetupSeconds": pc.engineSetupSeconds,
+            "codecProbeSeconds": pc.codecProbeSeconds,
             "styleMask": playerWindow?.styleMask.rawValue ?? 0,
             "muteButtonRect": { let r = MuteButtonGeometry.rect(in: frame.size); return [r.minX, r.minY, r.width, r.height] }(),
             "playing": playing,

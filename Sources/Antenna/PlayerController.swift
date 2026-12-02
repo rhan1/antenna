@@ -8,6 +8,8 @@ import Foundation
 @MainActor
 final class PlayerController: ObservableObject {
     private(set) var playSessionCount = 0
+    private(set) var engineSetupSeconds: Double = 0
+    private(set) var codecProbeSeconds: Double = 0
     let player = AVPlayer()
     @Published private(set) var engineName = "av"
     private(set) var mpvEngine: MPVEngine?
@@ -179,7 +181,11 @@ final class PlayerController: ObservableObject {
 
     private func startMPV(_ stream: StreamSource) {
         do {
-            if mpvEngine == nil { mpvEngine = try MPVEngine(muted: audioMuted, volume: audioVolume, selfTest: selfTest) }
+            if mpvEngine == nil {
+                let setup = Date()
+                mpvEngine = try MPVEngine(muted: audioMuted, volume: audioVolume, selfTest: selfTest)
+                engineSetupSeconds = Date().timeIntervalSince(setup)
+            }
             guard let engine = mpvEngine else { return }
             engineName = "mpv"
             observedSuccess = false; observedMPVFailure = false
@@ -241,7 +247,9 @@ final class PlayerController: ObservableObject {
         if MPVEngine.isAvailable, is4KCandidate {
             loadStartedAt = Date()
             formatProbe = Task { [weak self] in
+                let began = Date()
                 let result = await Self.probeDeclaredVideoFormats(stream)
+                self?.codecProbeSeconds = Date().timeIntervalSince(began)
                 guard !Task.isCancelled, let self, self.currentStream?.url == stream.url else { return }
                 self.resolvedFormatVariant = result.variant
                 if result.unsupported {
