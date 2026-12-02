@@ -80,8 +80,12 @@ private final class MPVOpenGLLayer: CAOpenGLLayer {
         backgroundColor = NSColor.black.cgColor
         contentsScale = NSScreen.main?.backingScaleFactor ?? 2.0
 
+        let previousContext = CGLGetCurrentContext()
         CGLLockContext(cglContext)
-        defer { CGLUnlockContext(cglContext) }
+        defer {
+            CGLSetCurrentContext(previousContext)
+            CGLUnlockContext(cglContext)
+        }
         CGLSetCurrentContext(cglContext)
 
         glLibrary = dlopen("/System/Library/Frameworks/OpenGL.framework/OpenGL", RTLD_LAZY | RTLD_LOCAL)
@@ -145,13 +149,18 @@ private final class MPVOpenGLLayer: CAOpenGLLayer {
     func requestDisplay() {
         guard renderer != nil else { return }
         setNeedsDisplay()
+        displayIfNeeded()
     }
 
     override func draw(inCGLContext ctx: CGLContextObj, pixelFormat pf: CGLPixelFormatObj,
                        forLayerTime t: CFTimeInterval, displayTime ts: UnsafePointer<CVTimeStamp>?) {
         guard let renderer else { return }
+        let previousContext = CGLGetCurrentContext()
         CGLLockContext(ctx)
-        defer { CGLUnlockContext(ctx) }
+        defer {
+            CGLSetCurrentContext(previousContext)
+            CGLUnlockContext(ctx)
+        }
         CGLSetCurrentContext(ctx)
         _ = mpv_render_context_update(renderer)
         var framebuffer: GLint = 0
@@ -187,8 +196,12 @@ private final class MPVOpenGLLayer: CAOpenGLLayer {
 
     func latestFrameImage() -> CGImage? {
         guard let renderer else { return nil }
+        let previousContext = CGLGetCurrentContext()
         CGLLockContext(cglContext)
-        defer { CGLUnlockContext(cglContext) }
+        defer {
+            CGLSetCurrentContext(previousContext)
+            CGLUnlockContext(cglContext)
+        }
         CGLSetCurrentContext(cglContext)
         let width = Int((bounds.width * contentsScale).rounded())
         let height = Int((bounds.height * contentsScale).rounded())
@@ -229,12 +242,13 @@ private final class MPVOpenGLLayer: CAOpenGLLayer {
 
     func shutdown() {
         guard let renderer else { return }
+        let previousContext = CGLGetCurrentContext()
         CGLLockContext(cglContext)
         CGLSetCurrentContext(cglContext)
         mpv_render_context_set_update_callback(renderer, nil, nil)
         mpv_render_context_free(renderer)
         self.renderer = nil
-        CGLSetCurrentContext(nil)
+        CGLSetCurrentContext(previousContext == cglContext ? nil : previousContext)
         CGLUnlockContext(cglContext)
         if let wakeup { Unmanaged<MPVRenderWakeup>.fromOpaque(wakeup).release() }
         wakeup = nil
