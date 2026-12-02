@@ -6,6 +6,19 @@ import SwiftUI
 /// The one "Antenna" guide window: the LIVE picture docked top-left, now-playing header and UP NEXT beside it,
 /// the filter row, then the program grid. Opening it moves the player's view in here (same AVPlayer, same video output);
 /// closing it or "Pop out player" hands the view back to the floating player window.
+/// Escape follows the same close action even while a search field owns focus.
+@MainActor
+private final class GuideWindow: NSWindow {
+    override func sendEvent(_ event: NSEvent) {
+        if event.type == .keyDown, event.keyCode == 53 {
+            performClose(nil)
+            return
+        }
+        super.sendEvent(event)
+    }
+    override func cancelOperation(_ sender: Any?) { performClose(sender) }
+}
+
 @MainActor
 final class GuideWindowController: NSObject, NSWindowDelegate {
     static let defaultSize = NSSize(width: 1260, height: 760)
@@ -32,7 +45,7 @@ final class GuideWindowController: NSObject, NSWindowDelegate {
     init(guide: GuideModel) {
         self.guide = guide
         grid = GuideGridView(guide: guide)
-        window = NSWindow(contentRect: NSRect(origin: .zero, size: Self.defaultSize),
+        window = GuideWindow(contentRect: NSRect(origin: .zero, size: Self.defaultSize),
                           styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         content = GuideContentView(guide: guide, grid: grid)
         super.init()
@@ -299,15 +312,7 @@ struct GuideHeaderView: View {
                     .font(.system(size: 20, weight: .bold))
                     .lineLimit(1)
                 Spacer(minLength: 4)
-                Button {
-                    guide.selectedRowID = nil; guide.selectedProgram = nil
-                } label: {
-                    Text("Done")
-                        .font(.system(size: 12, weight: .medium))
-                        .padding(.horizontal, 10).padding(.vertical, 3)
-                        .background(Capsule().fill(.white.opacity(0.1)))
-                }
-                .buttonStyle(.plain)
+
             }
             ScrollView(.vertical) {
                 VStack(alignment: .leading, spacing: 6) {

@@ -515,7 +515,7 @@ final class GuideGridView: NSView {
         case 36, 76: // Return, Enter
             if let i = keyboardRow, rows.indices.contains(i) { onPlay(rows[i]) }
         case 53: // Esc
-            guide.selectedRowID = nil; guide.selectedProgram = nil; needsDisplay = true
+            window?.performClose(nil)
         default:
             super.keyDown(with: event)
         }

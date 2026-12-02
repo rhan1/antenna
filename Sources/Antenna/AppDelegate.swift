@@ -24,6 +24,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private var guideStore: GuideStore?
     /// Player window frame when the picture moved into the guide; restored exactly on pop-out.
     private var frameBeforeDock: NSRect?
+    private var displayBeforeDock: NSNumber?
     private var channelMenu = NSMenu(title: "Channel")
     private var tempDataDir: URL?
 
@@ -176,6 +177,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         guard let w = playerWindow, let root = rootView else { return }
         if model.playerController.player.currentItem == nil { model.resumeIfStopped() }
         frameBeforeDock = w.frame
+        displayBeforeDock = w.screen?.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber
         if !g.hasSavedFrame, let screen = w.screen ?? NSScreen.main { g.center(on: screen) }
         let placeholder = NSView(frame: root.frame)
         w.contentView = placeholder
@@ -194,7 +196,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         root.isDocked = false
         root.autoresizingMask = [.width, .height]
         w.contentView = root
-        if let f = frameBeforeDock { w.setFrame(f, display: false) }
+        if let f = frameBeforeDock {
+            let displayAttached = NSScreen.screens.contains {
+                ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber) == displayBeforeDock
+            }
+            let restored = displayAttached ? f : ScreenGeometry.appKitRect(fromTopLeft:
+                FrameRules.launchFrame(saved: nil, displays: ScreenGeometry.displays))
+            w.setFrame(restored, display: false)
+        }
         g.hideSilently()
         if options.isSelfTest { w.orderFrontRegardless() } else { w.makeKeyAndOrderFront(nil) }
         w.makeFirstResponder(root)
@@ -315,7 +324,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         fav.isEnabled = model.current != nil
         menu.addItem(fav)
         menu.addItem(.separator())
-        let guide = NSMenuItem(title: "Guide…", action: #selector(openGuide(_:)), keyEquivalent: "g")
+        let guide = NSMenuItem(title: "Guide…", action: #selector(toggleGuide(_:)), keyEquivalent: "g")
         guide.target = self
         menu.addItem(guide)
         let qs = NSMenuItem(title: "Quick Switch…", action: #selector(openQuickSwitch(_:)), keyEquivalent: "k")
