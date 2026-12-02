@@ -73,8 +73,13 @@ enum SelfTestProofV3 {
     private static var cycles: GuideCycleProof?
     private static var clickRecord: ClickRecord?
     private static var checkAvailabilityRequested = false
+    private static var playbackTrace: [[String: Any]] = []
+    private static var traceTimer: Timer?
 
     static func reset() {
+        traceTimer?.invalidate()
+        traceTimer = nil
+        playbackTrace = []
         cycles = nil
         clickRecord = nil
         checkAvailabilityRequested = false
@@ -85,6 +90,24 @@ enum SelfTestProofV3 {
         let v3 = guide as? SelfTestProofV3Probe
         continuity.attachEngineProbe(v3?.engineProbe)
         checkAvailabilityRequested = options.checkAvailability
+        let began = Date()
+        traceTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { _ in
+            MainActor.assumeIsolated {
+                guard let controller = v3?.engineProbe as? PlayerController else { return }
+                var sample: [String: Any] = [
+                    "elapsed": Date().timeIntervalSince(began),
+                    "engine": controller.engineName,
+                    "advanced": controller.secondsAdvanced,
+                    "playing": controller.isPlaying,
+                ]
+                if let value = controller.mpvEngine?.snapshot {
+                    sample["state"] = value.state.rawValue
+                    sample["mediaTime"] = value.mediaTime
+                    sample["firstMediaTime"] = value.firstPlayingMediaTime ?? -1
+                }
+                playbackTrace.append(sample)
+            }
+        }
 
         if let category = options.filterCategory {
             DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
@@ -141,6 +164,7 @@ enum SelfTestProofV3 {
 
         var out: [String: Any] = [
             "engine": engineName,
+            "playbackTrace": playbackTrace,
             "playerSwitchCount": continuity.switchCount,
             "checkAvailabilityEnabled": checkAvailabilityRequested,
         ]
