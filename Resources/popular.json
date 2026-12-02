@@ -1,0 +1,1082 @@
+[
+  {
+    "iptvChannel": "CNN.us",
+    "tier": 1
+  },
+  {
+    "iptvChannel": "BBCNews.uk",
+    "tier": 1
+  },
+  {
+    "iptvChannel": "BloombergTV.us",
+    "tier": 1,
+    "preferredFeed": "Plus"
+  },
+  {
+    "iptvChannel": "FoxNewsChannel.us",
+    "tier": 1
+  },
+  {
+    "iptvChannel": "AlJazeera.qa",
+    "tier": 1,
+    "preferredFeed": "English"
+  },
+  {
+    "iptvChannel": "ABCNewsLive.us",
+    "tier": 1
+  },
+  {
+    "iptvChannel": "NBCNewsNOW.us",
+    "tier": 1
+  },
+  {
+    "iptvChannel": "CBSNews247.us",
+    "tier": 1
+  },
+  {
+    "iptvChannel": "France24.fr",
+    "tier": 1,
+    "preferredFeed": "English"
+  },
+  {
+    "iptvChannel": "DW.de",
+    "tier": 1,
+    "preferredFeed": "English"
+  },
+  {
+    "iptvChannel": "NHKWorldJapan.jp",
+    "tier": 1
+  },
+  {
+    "iptvChannel": "EuronewsEnglish.fr",
+    "tier": 1
+  },
+  {
+    "iptvChannel": "ESPN.us",
+    "tier": 1
+  },
+  {
+    "iptvChannel": "CNNInternational.us",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "CNNBrasil.br",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "CNNenEspanol.us",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "CNNIndonesia.id",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "CNNPortugal.pt",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "CNNNews18.in",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "CNBCAsia.sg",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "CNBCEurope.uk",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "CNBCUK.uk",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "CNBCTV18.in",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "CNBCIndonesia.id",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "CNBCArabiya.ae",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "CNA.sg",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "CNAInternational.sg",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "BloombergOriginals.us",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "BloombergHT.tr",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "BFMBusiness.fr",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "AlArabiyaBusiness.ae",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "BBCOne.uk",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "BBCTwo.uk",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "BBCFour.uk",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "BBCArabic.uk",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "BBCPersian.uk",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "SkyNewsArabia.ae",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "CBCNewsNetwork.ca",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "ABCNews.au",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "SABCNews.za",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "CGTN.cn",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "CGTNArabic.cn",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "CGTNFrench.cn",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "CGTNSpanish.cn",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "ArirangTV.kr",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "KBSWorld.kr",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "Alarabiya.ae",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "TRTWorld.tr",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "TRT1.tr",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "TRT2.tr",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "AajTak.in",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "ABPNews.in",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "NDTV24x7.in",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "NDTVIndia.in",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "IndiaToday.in",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "RepublicTV.in",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "TV9Bharatvarsh.in",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "WION.in",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "ZeeNews.in",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "DDNews.in",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "TimesNow.in",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "France2.fr",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "France3.fr",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "France5.fr",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "Franceinfo.fr",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "BFMTV.fr",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "CNews.fr",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "LCI.fr",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "DasErste.de",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "ZDF.de",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "arte.de",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "3sat.de",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "NDRFernsehen.de",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "MDRFernsehen.de",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "RTL.de",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "ProSieben.de",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "EuronewsFrench.fr",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "EuronewsGerman.fr",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "EuronewsSpanish.fr",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "Rai1.it",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "Rai2.it",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "Rai3.it",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "RaiNews24.it",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "Canale5.it",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "Italia1.it",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "LA7.it",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "ClassCNBC.it",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "La1.es",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "La2.es",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "24Horas.es",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "RTP1.pt",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "RTP2.pt",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "SIC.pt",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "SICNoticias.pt",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "TVI.pt",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "RTPNoticias.pt",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "Band.br",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "BandNews.br",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "BandSports.br",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "Record.br",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "TVCultura.br",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "RedeTV.br",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "TVBrasil.br",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "Canal26.ar",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "A24.ar",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "ElTrece.ar",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "AmericaTV.ar",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "NHKGeneralTV.jp",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "NHKWorldPremium.jp",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "FujiTV.jp",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "NipponTV.jp",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "TVAsahi.jp",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "TVTokyo.jp",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "CCTV1.cn",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "CCTV4America.cn",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "CCTV4Europe.cn",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "CCTV5Plus.cn",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "CCTV9.cn",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "DragonTVInternational.cn",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "Channel9.au",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "ABCTV.au",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "ABCEntertains.au",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "FoxSportsNews.au",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "CTV.ca",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "CP24.ca",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "CityNewsToronto.ca",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "CityNewsVancouver.ca",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "KompasTV.id",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "MetroTV.id",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "RCTI.id",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "SCTV.id",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "TransTV.id",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "Trans7.id",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "TVRI.id",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "MBC1.ae",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "MBC4.ae",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "MBCDrama.ae",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "SpacetoonArabic.ae",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "AlArabyTV.qa",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "ChannelsTV.ng",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "NewsCentral.ng",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "K24.ke",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "Channel7.th",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "3HD.th",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "GMM25.th",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "NationTV.th",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "MCOTHD.th",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "HTV7.vn",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "HTV9.vn",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "Eurosport1.fr",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "Eurosport2.fr",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "SkySportsNews.uk",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "SkySportsF1.uk",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "SkySportsNFL.uk",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "FIFAPlus.uk",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "FIFAPlusWomen.uk",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "DAZNF1.uk",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "DAZNCombat.uk",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "RedBullTV.at",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "SportTV1.pt",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "SportTV2.pt",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "SportTVPlus.pt",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "LEquipe.fr",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "CanalPlusSport.fr",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "Racingcom.au",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "TennisChannel.us",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "NFLNetwork.us",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "CBSSportsHQ.us",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "FUELTV.pt",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "FightNetwork.ca",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "TAPSports.ph",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "PremierSports.ph",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "CartoonNetwork.us",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "CartoonNetworkAsia.sg",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "CartoonNetworkLatinAmerica.us",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "Nickelodeon.us",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "Nickelodeon.au",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "Nickelodeon.fr",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "Nickelodeon.de",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "NickelodeonLatinAmerica.us",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "DisneyJunior.us",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "DisneyChannel.pt",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "DisneyTV.de",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "DisneyChannelLatinAmerica.ar",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "DisneyJrLatinAmerica.ar",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "CBeebies.uk",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "CBBC.uk",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "BabyTV.uk",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "KiKA.de",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "Clan.es",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "Gulli.fr",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "Cartoonito.it",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "Boing.it",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "ABCKids.au",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "EBSKids.kr",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "MoonbugKids.uk",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "KidoodleTV.ca",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "ZooMoo.sg",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "ComedyCentral.us",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "ComedyCentral.fr",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "ComedyCentral.it",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "ComedyCentralBrasil.br",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "AE.us",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "AdultSwim.us",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "CanalPlus.fr",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "M6.fr",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "Channel4.uk",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "DiscoveryChannel.it",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "BBCEarth.uk",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "NationalGeographicLatinAmerica.us",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "HistoryTV18.in",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "HistoryAsia.us",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "AlJazeeraDocumentary.qa",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "CGTNDocumentary.cn",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "WildEarth.za",
+    "tier": 2
+  },
+  {
+    "iptvChannel": "MTV.in",
+    "tier": 3
+  },
+  {
+    "iptvChannel": "MTV.fr",
+    "tier": 3
+  },
+  {
+    "iptvChannel": "MTVClassic.us",
+    "tier": 3
+  },
+  {
+    "iptvChannel": "MTVBiggestPop.us",
+    "tier": 3
+  },
+  {
+    "iptvChannel": "MTVPlutoTV.us",
+    "tier": 3
+  },
+  {
+    "iptvChannel": "MTVLatinAmerica.us",
+    "tier": 3
+  },
+  {
+    "iptvChannel": "MTVCLASSICS.de",
+    "tier": 3
+  },
+  {
+    "iptvChannel": "MTVSpankinNew.us",
+    "tier": 3
+  },
+  {
+    "iptvChannel": "YoMTV.us",
+    "tier": 3
+  },
+  {
+    "iptvChannel": "VevoPop.us",
+    "tier": 3
+  },
+  {
+    "iptvChannel": "StingrayClassica.ca",
+    "tier": 3
+  },
+  {
+    "iptvChannel": "StingrayClassicRock.ca",
+    "tier": 3
+  },
+  {
+    "iptvChannel": "StingrayGreatestHits.ca",
+    "tier": 3
+  },
+  {
+    "iptvChannel": "StingrayHitList.ca",
+    "tier": 3
+  },
+  {
+    "iptvChannel": "StingraySmoothJazz.ca",
+    "tier": 3
+  },
+  {
+    "iptvChannel": "StingrayiConcerts.ca",
+    "tier": 3
+  },
+  {
+    "iptvChannel": "QelloConcertsbyStingray.ca",
+    "tier": 3
+  },
+  {
+    "iptvChannel": "DeluxeMusic.de",
+    "tier": 3
+  },
+  {
+    "iptvChannel": "DeluxeDance.de",
+    "tier": 3
+  },
+  {
+    "iptvChannel": "FolxMusicTelevision.de",
+    "tier": 3
+  },
+  {
+    "iptvChannel": "Now70s.uk",
+    "tier": 3
+  },
+  {
+    "iptvChannel": "Now80s.uk",
+    "tier": 3
+  },
+  {
+    "iptvChannel": "Now90s00s.uk",
+    "tier": 3
+  },
+  {
+    "iptvChannel": "NOWRock.uk",
+    "tier": 3
+  },
+  {
+    "iptvChannel": "B4UMusic.in",
+    "tier": 3
+  },
+  {
+    "iptvChannel": "9XM.in",
+    "tier": 3
+  },
+  {
+    "iptvChannel": "9XJalwa.in",
+    "tier": 3
+  },
+  {
+    "iptvChannel": "DeejayTV.it",
+    "tier": 3
+  },
+  {
+    "iptvChannel": "KissKissTV.it",
+    "tier": 3
+  },
+  {
+    "iptvChannel": "4Music.fr",
+    "tier": 3
+  },
+  {
+    "iptvChannel": "ArirangRadio.kr",
+    "tier": 3
+  },
+  {
+    "iptvChannel": "ONMusic.vn",
+    "tier": 3
+  },
+  {
+    "iptvChannel": "MusicTop.ar",
+    "tier": 3
+  },
+  {
+    "iptvChannel": "CStar.fr",
+    "tier": 3
+  },
+  {
+    "iptvChannel": "CuriosityNOW.de",
+    "tier": 3
+  },
+  {
+    "iptvChannel": "HistoryHit.uk",
+    "tier": 3
+  },
+  {
+    "iptvChannel": "HistoireTV.fr",
+    "tier": 3
+  },
+  {
+    "iptvChannel": "N24Doku.de",
+    "tier": 3
+  },
+  {
+    "iptvChannel": "kabeleinsDoku.de",
+    "tier": 3
+  },
+  {
+    "iptvChannel": "AutenticHistory.de",
+    "tier": 3
+  },
+  {
+    "iptvChannel": "MilitaryHistory.us",
+    "tier": 3
+  },
+  {
+    "iptvChannel": "LoveNature.ca",
+    "tier": 3
+  },
+  {
+    "iptvChannel": "NatureTime.ca",
+    "tier": 3
+  },
+  {
+    "iptvChannel": "KnowledgeNetwork.ca",
+    "tier": 3
+  },
+  {
+    "iptvChannel": "CNAOriginals.sg",
+    "tier": 3
+  },
+  {
+    "iptvChannel": "DiscoveryTurbo.it",
+    "tier": 3
+  },
+  {
+    "iptvChannel": "DiscoveryTurbo.us",
+    "tier": 3
+  },
+  {
+    "iptvChannel": "DiscoveryFamily.us",
+    "tier": 3
+  },
+  {
+    "iptvChannel": "Tastemade.us",
+    "tier": 3
+  },
+  {
+    "iptvChannel": "HGTV.us",
+    "tier": 3
+  },
+  {
+    "iptvChannel": "TheWeatherChannel.us",
+    "tier": 3
+  },
+  {
+    "iptvChannel": "WeatherNation.us",
+    "tier": 3
+  },
+  {
+    "iptvChannel": "TV5MondeInfo.fr",
+    "tier": 3
+  },
+  {
+    "iptvChannel": "TV5MondeEurope.fr",
+    "tier": 3
+  }
+]
