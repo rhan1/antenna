@@ -102,7 +102,7 @@ enum WindowShot {
         writeComposited(window, videoFrame: nil, videoRect: .zero, to: path)
     }
 
-    @MainActor static func writeComposited(_ window: NSWindow, videoFrame: CGImage?, videoRect: CGRect, to path: String) -> Bool {
+    @MainActor static func writeComposited(_ window: NSWindow, videoFrame: CGImage?, videoRect: CGRect, overlays: [NSView] = [], cornerRadius: CGFloat = 0, to path: String) -> Bool {
         guard let content = window.contentView else { return false }
         let view = content.superview ?? content
         view.layoutSubtreeIfNeeded()
@@ -119,8 +119,24 @@ enum WindowShot {
             rect.origin.x -= view.bounds.minX
             rect.origin.y -= view.bounds.minY
             if view.isFlipped { rect.origin.y = view.bounds.height - rect.maxY }
+            NSGraphicsContext.saveGraphicsState()
+            NSBezierPath(roundedRect: rect, xRadius: cornerRadius, yRadius: cornerRadius).addClip()
             let image = NSImage(cgImage: videoFrame, size: rect.size)
             image.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1)
+            NSGraphicsContext.restoreGraphicsState()
+            // Compositing decoded video must preserve the existing mute button
+            // and hover controls above it, just as the live view does.
+            for overlay in overlays where !overlay.isHidden && overlay.alphaValue > 0 {
+                guard let image = overlay.bitmapImageRepForCachingDisplay(in: overlay.bounds) else { continue }
+                overlay.cacheDisplay(in: overlay.bounds, to: image)
+                var target = view.convert(overlay.bounds, from: overlay)
+                target.origin.x -= view.bounds.minX
+                target.origin.y -= view.bounds.minY
+                if view.isFlipped { target.origin.y = view.bounds.height - target.maxY }
+                let picture = NSImage(size: overlay.bounds.size)
+                picture.addRepresentation(image)
+                picture.draw(in: target, from: .zero, operation: .sourceOver, fraction: overlay.alphaValue)
+            }
         }
         guard let data = bitmap.representation(using: .png, properties: [:]) else { return false }
         do { try data.write(to: URL(fileURLWithPath: path), options: .atomic); return true } catch { return false }

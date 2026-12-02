@@ -465,7 +465,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         if let root = rootView, root.window === w, let content = w.contentView {
             let video = content.convert(root.bounds, from: root)
             let fitted = GuideGridView.aspectFit(model.playerController.lastFrameSize, in: video)
-            return WindowShot.writeComposited(w, videoFrame: frame, videoRect: fitted, to: path)
+            return WindowShot.writeComposited(w, videoFrame: frame, videoRect: fitted,
+                overlays: root.subviews.filter { !($0 is VideoView) }, cornerRadius: root.layer?.cornerRadius ?? 0, to: path)
         }
         return WindowShot.write(w, to: path)
     }
