@@ -27,7 +27,7 @@ let fallbackPrefix = brewPrefix.flatMap {
 }
 let hasMPV = pkgMPV || fallbackPrefix != nil
 var appDependencies: [Target.Dependency] = ["AntennaCore"]
-var appSettings: [SwiftSetting] = [.swiftLanguageMode(.v5)]
+var appSettings: [SwiftSetting] = [.swiftLanguageMode(.v5), .unsafeFlags(["-gnone"], .when(configuration: .release))]
 var appLinkerSettings: [LinkerSetting] = []
 var systemTargets: [Target] = []
 if hasMPV {
@@ -47,7 +47,8 @@ let package = Package(
     name: "Antenna",
     platforms: [.macOS("26.0")],
     targets: [
-        .target(name: "AntennaCore", path: "Sources/AntennaCore"),
+        .target(name: "AntennaCore", path: "Sources/AntennaCore",
+                swiftSettings: [.unsafeFlags(["-gnone"], .when(configuration: .release))]),
         .executableTarget(
             name: "Antenna",
             dependencies: appDependencies,
