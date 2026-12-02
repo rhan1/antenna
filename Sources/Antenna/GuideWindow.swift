@@ -358,25 +358,7 @@ struct GuideHeaderView: View {
                 Color.black
                 LinearGradient(colors: [.black, .black.opacity(0)], startPoint: .top, endPoint: .bottom).frame(height: 18)
             })
-            HStack(spacing: 10) {
-                Button { guide.app.play(c) } label: {
-                    Text(app.current?.id == c.id ? "Watching" : "Watch")
-                        .font(.system(size: 12.5, weight: .semibold))
-                        .padding(.horizontal, 12).padding(.vertical, 5)
-                        .foregroundStyle(app.current?.id == c.id ? Color.white : Color.black)
-                        .background(Capsule().fill(teal.opacity(app.current?.id == c.id ? 0.25 : 0.85)))
-                }
-                .buttonStyle(.plain)
-                let fav = app.isFavorite(c.id)
-                Button { app.toggleFavorite(c.id) } label: {
-                    Label(fav ? "Favorited" : "Favorite", systemImage: fav ? "star.fill" : "star")
-                        .font(.system(size: 12.5, weight: .medium))
-                        .foregroundStyle(fav ? teal : .white)
-                        .padding(.horizontal, 12).padding(.vertical, 5)
-                        .background(Capsule().fill(.white.opacity(0.1)))
-                }
-                .buttonStyle(.plain)
-            }
+            buttons(for: c)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
