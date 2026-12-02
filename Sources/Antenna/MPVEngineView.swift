@@ -211,6 +211,10 @@ private final class MPVOpenGLLayer: CAOpenGLLayer {
         guard glCheckFramebufferStatus(GLenum(GL_FRAMEBUFFER)) == GLenum(GL_FRAMEBUFFER_COMPLETE) else { return nil }
         // FLIP_Y=0 puts row 0 at the top of the video so glReadPixels matches CGImage's top-down layout.
         render(renderer, framebuffer: GLint(fbo), width: Int32(width), height: Int32(height), flipY: 0)
+        // libmpv leaves GL state dirty; explicitly select our read framebuffer.
+        // Discard errors from its renderer before checking the readback itself.
+        while glGetError() != GLenum(GL_NO_ERROR) {}
+        glBindFramebuffer(GLenum(GL_READ_FRAMEBUFFER), fbo)
         var bytes = [UInt8](repeating: 0, count: width * height * 4)
         glReadBuffer(GLenum(GL_COLOR_ATTACHMENT0))
         glPixelStorei(GLenum(GL_PACK_ALIGNMENT), 1)
