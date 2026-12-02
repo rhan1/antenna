@@ -31,7 +31,14 @@ public struct AvailabilityStream: Hashable, Sendable {
         self.isGeoBlocked = isGeoBlocked
         let identity = [source.url.absoluteString, source.userAgent ?? "", source.referrer ?? ""]
         let data = (try? JSONEncoder().encode(identity)) ?? Data()
-        self.id = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        let digits = Array("0123456789abcdef".utf8)
+        var hex: [UInt8] = []
+        hex.reserveCapacity(64)
+        for byte in SHA256.hash(data: data) {
+            hex.append(digits[Int(byte >> 4)])
+            hex.append(digits[Int(byte & 0x0f)])
+        }
+        self.id = String(decoding: hex, as: UTF8.self)
     }
 
     /// Uses only playable catalog streams; directory metadata supplies labels and missing headers.
