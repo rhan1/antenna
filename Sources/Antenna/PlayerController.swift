@@ -18,6 +18,7 @@ final class PlayerController: ObservableObject {
     private var currentStreamIndex = 0
     private var mpvOnlyStreams = Set<Int>()
     private var formatProbe: Task<Void, Never>?
+    private var resolvedFormatVariant: URL?
     private var mpvLoadRequests = 0
     private var observedSuccess = false
     private var observedMPVFailure = false
@@ -202,7 +203,7 @@ final class PlayerController: ObservableObject {
                 default: break
                 }
             }
-            engine.load(stream)
+            engine.load(stream, resolvedURL: resolvedFormatVariant)
         } catch { send(.unplayable(error.localizedDescription)) }
     }
 
@@ -232,6 +233,25 @@ final class PlayerController: ObservableObject {
             startMPV(stream)
             return
         }
+        resolvedFormatVariant = nil
+        // Check a 4K candidate before AVPlayer opens its media connections.
+        // Other HLS streams retain the existing immediate AVPlayer path.
+        let is4KCandidate = stream.url.absoluteString == Seed.plus4K ||
+            (Int((stream.quality ?? "").filter(\.isNumber)) ?? 0) >= 2160
+        if MPVEngine.isAvailable, is4KCandidate {
+            loadStartedAt = Date()
+            formatProbe = Task { [weak self] in
+                let result = await Self.probeDeclaredVideoFormats(stream)
+                guard !Task.isCancelled, let self, self.currentStream?.url == stream.url else { return }
+                self.resolvedFormatVariant = result.variant
+                if result.unsupported {
+                    self.send(.unplayable("AVFoundation cannot decode any declared video codec"))
+                } else { self.loadAV(stream) }
+            }
+        } else { loadAV(stream) }
+    }
+
+    private func loadAV(_ stream: StreamSource) {
         var options: [String: Any] = [:]
         if let ua = stream.userAgent, !ua.isEmpty { options[AVURLAssetHTTPUserAgentKey] = ua }
         let headers = stream.httpHeaders
@@ -268,7 +288,6 @@ final class PlayerController: ObservableObject {
         })
         player.replaceCurrentItem(with: item)
         player.play()
-        checkDeclaredVideoFormats(stream, item: item)
         // A live audio-only item can wait for buffering without ever entering
         // .playing. Parsed asset tracks are independent evidence of the same
         // no-decodable-video condition used by scheduleVideoCheck.
@@ -288,30 +307,27 @@ final class PlayerController: ObservableObject {
         }
     }
 
-    private func checkDeclaredVideoFormats(_ stream: StreamSource, item: AVPlayerItem) {
-        guard MPVEngine.isAvailable, MPVEnginePolicy.isHLS(stream.url) else { return }
-        formatProbe = Task { [weak self, weak item] in
-            let configuration = URLSessionConfiguration.ephemeral
-            configuration.timeoutIntervalForRequest = 4
-            configuration.timeoutIntervalForResource = 5
-            configuration.urlCache = nil
-            configuration.httpShouldSetCookies = false
-            let session = URLSession(configuration: configuration)
-            defer { session.invalidateAndCancel() }
-            var request = URLRequest(url: stream.url, timeoutInterval: 4)
-            for (key, value) in stream.httpHeaders { request.setValue(value, forHTTPHeaderField: key) }
-            do {
-                let (data, response) = try await session.data(for: request)
-                guard !Task.isCancelled, data.count <= 512 * 1024,
-                      let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
-                      let text = String(data: data, encoding: .utf8),
-                      MPVEnginePolicy.hasNoPlayableVideoVariant(in: text, supportsCodecs: {
-                          AVURLAsset.isPlayableExtendedMIMEType("video/mp4; codecs=\"\($0)\"")
-                      }), let self, let item, self.player.currentItem === item,
-                      !self.observedSuccess else { return }
-                self.send(.unplayable("AVFoundation cannot decode any declared video codec"))
-            } catch { /* Network errors are not format evidence; AVPlayer continues. */ }
-        }
+    private static func probeDeclaredVideoFormats(_ stream: StreamSource) async -> (unsupported: Bool, variant: URL?) {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.timeoutIntervalForRequest = 4
+        configuration.timeoutIntervalForResource = 5
+        configuration.urlCache = nil
+        configuration.httpShouldSetCookies = false
+        let session = URLSession(configuration: configuration)
+        defer { session.invalidateAndCancel() }
+        var request = URLRequest(url: stream.url, timeoutInterval: 4)
+        for (key, value) in stream.httpHeaders { request.setValue(value, forHTTPHeaderField: key) }
+        do {
+            let (data, response) = try await session.data(for: request)
+            guard !Task.isCancelled, data.count <= 512 * 1024,
+                  let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+                  let text = String(data: data, encoding: .utf8) else { return (false, nil) }
+            let unsupported = MPVEnginePolicy.hasNoPlayableVideoVariant(in: text, supportsCodecs: {
+                AVURLAsset.isPlayableExtendedMIMEType("video/mp4; codecs=\"\($0)\"")
+            })
+            return (unsupported, unsupported ? MPVEnginePolicy.selectHighestBandwidthVariant(
+                from: text, baseURL: response.url ?? stream.url) : nil)
+        } catch { return (false, nil) } // Network errors are not format evidence.
     }
 
     private func timeControlChanged(_ status: AVPlayer.TimeControlStatus) {

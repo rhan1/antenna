@@ -92,10 +92,10 @@ final class MPVEngine {
         #endif
     }
 
-    func load(_ source: StreamSource) {
+    func load(_ source: StreamSource, resolvedURL: URL? = nil) {
         guard !closed else { return }
         #if ANTENNA_MPV
-        core.load(source)
+        core.load(source, resolvedURL: resolvedURL)
         #endif
     }
 
@@ -229,7 +229,7 @@ private final class MPVEngineCore: @unchecked Sendable {
         }
     }
 
-    func load(_ source: StreamSource) {
+    func load(_ source: StreamSource, resolvedURL: URL? = nil) {
         queue.async {
             guard !self.closed else { return }
             self.resolveTask?.cancel()
@@ -247,7 +247,9 @@ private final class MPVEngineCore: @unchecked Sendable {
             self.currentEntry = nil
             self.publish()
 
-            if MPVEnginePolicy.isHLS(source.url) {
+            if let resolvedURL {
+                self.issueLoad(url: resolvedURL, source: source, generation: generation)
+            } else if MPVEnginePolicy.isHLS(source.url) {
                 self.resolveAndLoadHLS(source, generation: generation)
             } else {
                 self.issueLoad(url: source.url, source: source, generation: generation)
