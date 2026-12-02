@@ -2,7 +2,7 @@
 
 A small native Mac TV app. It shows live TV in a borderless 16:9 window (no title bar, rounded corners, normal window level) with a click-to-mute button in the bottom-right corner, a hover bar for switching channels, a program guide window that docks the live picture above a TV-style channel grid, and a quick-switch search panel over the free [iptv-org](https://github.com/iptv-org/iptv) catalog. Bloomberg TV+ is the first-launch channel; after that Antenna opens the last channel you watched.
 
-Swift, SwiftUI + AppKit + AVFoundation. macOS 26. Optional system libmpv handles formats the Mac player cannot decode.
+Swift, SwiftUI + AppKit + AVFoundation. macOS 26. An experimental opt-in libmpv engine is included in the source tree for formats the Mac player cannot decode.
 
 ![The guide with the live picture docked](docs/shots/guide-default.png)
 
@@ -30,9 +30,9 @@ swift test                            # unit tests
 
 `scripts/build.sh` works from a clean checkout with one command (it needs the Xcode command-line tools).
 
-For 4K and non-HLS streams: `brew install mpv`, then rebuild.
+For experimental 4K and non-HLS streams (opt-in): `brew install mpv`, then `ANTENNA_MPV=1 scripts/build.sh`.
 
-The build detects libmpv through pkg-config or Homebrew and links to the installed library. It never bundles that library. `ANTENNA_NO_MPV=1 scripts/build.sh` forces the AVPlayer-only build.
+The default `scripts/build.sh` builds AVPlayer-only and does not link libmpv (`ANTENNA_NO_MPV=1 scripts/build.sh` also forces AVPlayer-only). Opt-in builds detect libmpv through pkg-config or Homebrew and link to the installed library without bundling it.
 
 ## Using it
 
@@ -51,7 +51,7 @@ The build detects libmpv through pkg-config or Homebrew and links to the install
 | What | Where |
 |---|---|
 | Settings (favorites, last channel, mute, volume, window frame, recents) | `defaults read io.github.rhan1.antenna` (`~/Library/Preferences/io.github.rhan1.antenna.plist`) |
-| Channel catalog cache (refreshed at most once every 24 h, in the background) | `~/Library/Application Support/Antenna/catalog.json` (or `catalog-mpv.json` with the optional engine) |
+| Channel catalog cache (refreshed at most once every 24 h, in the background) | `~/Library/Application Support/Antenna/catalog.json` (or `catalog-mpv.json` when built with `ANTENNA_MPV=1`) |
 | Channel logos (loaded lazily) | `~/Library/Application Support/Antenna/Logos/` |
 | Channel directory details (regions, languages, networks…; refreshed at most once every 24 h) | `~/Library/Application Support/Antenna/directory.json` |
 | Program guide files (on demand, at most once every 6 h per file; 200 MB LRU cap) | `~/Library/Application Support/Antenna/Guide/` |
@@ -88,5 +88,5 @@ Launches normally but muted, plays for the given seconds, writes `{playing, pres
 
 ## Known limits
 
-- Without libmpv, HEVC-in-TS streams cannot be decoded by AVFoundation, so Bloomberg TV+ uses its 1080p H.264 fallback. With libmpv installed, AVPlayer still handles supported HLS; only non-HLS streams or AVPlayer format failures use the alternate engine, in the same borderless picture view.
+- By default, Antenna uses AVFoundation only; HEVC-in-TS streams cannot be decoded by AVFoundation, so Bloomberg TV+ plays its 1080p H.264 stream and non-HLS streams are not listed. An opt-in libmpv engine (`ANTENNA_MPV=1 scripts/build.sh`) remains in the tree as experimental.
 - iptv-org streams are community-maintained; some are geo-blocked or offline. A channel that cannot start shows "Channel unavailable" with a Retry button.

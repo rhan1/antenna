@@ -4,11 +4,13 @@ enum GuideCloseRoute: String {
     case closeButton = "close-button"
     case escape
     case popOut = "pop-out"
+    case cmdG = "cmd-g"
 
     init?(argument: String) {
         switch argument {
         case "close", "button": self = .closeButton
         case "esc": self = .escape
+        case "toggle", "cmdg": self = .cmdG
         default: self.init(rawValue: argument)
         }
     }
@@ -37,7 +39,7 @@ final class GuideCycleProof {
             return
         }
         guard let route = GuideCloseRoute(argument: routeArgument), count > 0 else {
-            failure = "Expected a positive cycle count and close-button, escape or pop-out"
+            failure = "Expected a positive cycle count and close-button, escape, pop-out or cmd-g"
             return
         }
         try? await Task.sleep(for: .seconds(2))

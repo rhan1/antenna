@@ -39,7 +39,7 @@ MAX_WORKERS = 6
 
 
 def detect_mpv_available():
-    if os.environ.get("ANTENNA_NO_MPV") == "1":
+    if os.environ.get("ANTENNA_NO_MPV") == "1" or os.environ.get("ANTENNA_MPV") != "1":
         return False
     pkg_config = shutil.which("pkg-config")
     if pkg_config:
@@ -560,7 +560,7 @@ lines = [
     "",
     f"- **Run date/time:** {now_utc}",
     f"- **Command:** `{exact_cmd}`",
-    f"- **Listing mode:** {'HLS + non-HLS (libmpv detected)' if MPV_AVAILABLE else 'HLS only (no libmpv)'}",
+    f"- **Listing mode:** {'HLS + non-HLS (ANTENNA_MPV=1, libmpv detected)' if MPV_AVAILABLE else 'HLS only (default AVPlayer build)'}",
     "",
     summary,
     "",

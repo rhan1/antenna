@@ -483,7 +483,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let pc = model.playerController
         let player = pc.player
         let size = pc.presentationSize
-        let now = player.currentTime().seconds
         let advanced = pc.secondsAdvanced
         let playing: Bool = {
             if case .playing = pc.phase { return pc.isPlaying }

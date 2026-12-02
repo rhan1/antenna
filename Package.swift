@@ -2,8 +2,8 @@
 import PackageDescription
 import Foundation
 
-// Detect on every manifest evaluation so plain `swift test` uses the same engine
-// as the app build. The opt-out always wins, including on machines with mpv.
+// Optional libmpv engine is opt-in (ANTENNA_MPV=1). Default builds and plain
+// `swift test` do not link libmpv and behave as rounds 1-2.
 func output(_ arguments: [String]) -> String? {
     let process = Process()
     process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
@@ -19,9 +19,9 @@ func output(_ arguments: [String]) -> String? {
 }
 
 let environment = ProcessInfo.processInfo.environment
-let noMPV = environment["ANTENNA_NO_MPV"] == "1" || environment["ANTENNA_MPV"] == "0"
-let pkgMPV = !noMPV && (environment["ANTENNA_MPV_PKG_CONFIG"] == "1" || output(["pkg-config", "--exists", "mpv"]) != nil)
-let brewPrefix = noMPV || pkgMPV ? nil : (environment["ANTENNA_MPV_PREFIX"] ?? output(["brew", "--prefix"]))
+let wantMPV = environment["ANTENNA_MPV"] == "1" && environment["ANTENNA_NO_MPV"] != "1"
+let pkgMPV = wantMPV && (environment["ANTENNA_MPV_PKG_CONFIG"] == "1" || output(["pkg-config", "--exists", "mpv"]) != nil)
+let brewPrefix = !wantMPV || pkgMPV ? nil : (environment["ANTENNA_MPV_PREFIX"] ?? output(["brew", "--prefix"]))
 let fallbackPrefix = brewPrefix.flatMap {
     FileManager.default.fileExists(atPath: $0 + "/lib/libmpv.dylib") ? $0 : nil
 }

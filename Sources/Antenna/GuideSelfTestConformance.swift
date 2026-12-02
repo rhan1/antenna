@@ -40,6 +40,7 @@ extension AppDelegate: SelfTestProofV3Probe {
         case .closeButton: guideController.window.standardWindowButton(.closeButton)?.performClick(nil)
         case .escape: guideController.window.cancelOperation(nil)
         case .popOut: guideController.onPopOut()
+        case .cmdG: toggleGuide(nil)
         }
     }
 
