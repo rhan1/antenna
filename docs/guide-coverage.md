@@ -2,7 +2,7 @@
 
 Snapshot: 2026-12-02T21:26:54.891445+00:00. Generated with `python3 scripts/build-guide-map.py`; this developer tool is not run by the app.
 
-Coverage among 9,995 catalog channel/feed rows with named station identities: **22 → 2,480** (2,216 distinct stations after). Loose streams have no station identity and cannot gain a mapping. Seed aliases replace their corresponding catalog rows; native catalog proof is recorded separately.
+Coverage among 9,995 catalog channel/feed rows with named station identities: **22 → 2,480** (2,216 distinct stations after). Loose streams have no station identity and cannot gain a mapping. Seed aliases replace their corresponding catalog rows. Native HLS catalog proof lists 12,109 rows and confirms the same 2,480 covered rows. The app’s later optional-engine catalog snapshot lists 12,374 rows (including non-HLS) and still reports 2,480 guide mappings.
 
 The 17 original hand-verified mappings win conflicts. Automated rows require either an exact source ID token in the stream URL or equal normalized names and countries, with a unique identity on both sides. Duplicates across providers, duplicate catalog feeds, stale channels, and incomplete country listings disqualify name matching. Country suffixes in Open-EPG display names are removed only when they equal the file country. No fuzzy matching is used.
 
@@ -112,7 +112,7 @@ Enumerated every listed XMLTV archive: 60 files across the provider folders on i
 | oepg-sports5 | no_active_programs |
 | O | BadGzipFile |
 
-Open-EPG documents a daily quota; its UK archive returned a non-gzip body during this run. The saved refusal is retained and the generator backs off instead of repeatedly downloading it. No automated UK name match is shipped from an incomplete inventory. Original verified UK rows remain. Stale sources add no automated mapping.
+Open-EPG documents a daily quota; its UK archive returned a non-gzip body during this run. The saved refusal is retained and the generator backs off instead of repeatedly downloading it. No automated UK name match is shipped from an incomplete inventory. Original verified UK rows remain. Native parsing found current programs for 10 of the 17 original mappings; the seven UK-source mappings could not be revalidated after the quota refusal. This limitation is reported rather than replacing the verified rows or inventing programs. Stale sources add no automated mapping.
 
 | Source | Mapping rows |
 |---|---:|
