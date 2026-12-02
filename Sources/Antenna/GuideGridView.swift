@@ -233,7 +233,7 @@ final class GuideGridView: NSView {
     private static let titleAttrs = attrs(13, .semibold, .white)
     private static let subAttrs = attrs(11, .regular, NSColor(white: 1, alpha: 0.6))
     private static let headerAttrs = attrs(12, .medium, NSColor(white: 1, alpha: 0.7))
-    private static let emptyAttrs = attrs(12, .regular, NSColor(white: 1, alpha: 0.45), italic: true)
+    private static let emptyAttrs = attrs(12, .regular, NSColor(white: 1, alpha: 0.46), italic: true)
     private static let monoAttrs = attrs(15, .bold, .white)
     private static let starOn = attrs(15, .regular, teal)
     private static let starOff = attrs(15, .regular, NSColor(white: 1, alpha: 0.6))
