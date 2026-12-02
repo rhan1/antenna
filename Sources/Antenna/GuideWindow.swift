@@ -124,6 +124,7 @@ final class GuideContentView: NSView {
     private let pictureSlot = NSView()
     private let header: NSHostingView<GuideHeaderView>
     private let filterBar: NSHostingView<GuideFilterBar>
+    private let filterStrip = NSView()
     var onPopOut: () -> Void = {}
 
     static let margin: CGFloat = 20
@@ -138,11 +139,14 @@ final class GuideContentView: NSView {
         header.rootView = GuideHeaderView(guide: guide, app: guide.app, popOut: { [weak self] in self?.onPopOut() })
         wantsLayer = true
         layer?.backgroundColor = GuideGridView.background.cgColor
+        filterStrip.wantsLayer = true
+        filterStrip.layer?.backgroundColor = GuideGridView.filterBackground.cgColor
+        for v in [pictureSlot, header, filterStrip, filterBar, grid] as [NSView] { addSubview(v) }
         pictureSlot.wantsLayer = true
         pictureSlot.layer?.backgroundColor = NSColor.black.cgColor
         pictureSlot.layer?.cornerRadius = 8
         pictureSlot.layer?.masksToBounds = true
-        for v in [pictureSlot, header, filterBar, grid] as [NSView] { addSubview(v) }
+
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -162,6 +166,14 @@ final class GuideContentView: NSView {
         pictureSlot.addSubview(v)
     }
 
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        NSColor(white: 1, alpha: 0.15).setFill()
+        for y in [filterStrip.frame.minY - 1, filterStrip.frame.maxY] {
+            NSRect(x: 0, y: y, width: bounds.width, height: 1).fill()
+        }
+    }
+
     override func layout() {
         super.layout()
         let m = Self.margin
@@ -170,7 +182,9 @@ final class GuideContentView: NSView {
         for v in pictureSlot.subviews { v.frame = pictureSlot.bounds }
         header.frame = NSRect(x: m + pic.width + 24, y: 16, width: max(0, bounds.width - (m + pic.width + 24) - m), height: pic.height)
         let fy = 16 + pic.height + 12
+        filterStrip.frame = NSRect(x: 0, y: fy, width: bounds.width, height: Self.filterHeight)
         filterBar.frame = NSRect(x: m, y: fy, width: bounds.width - 2 * m, height: Self.filterHeight)
+        needsDisplay = true
         let gy = fy + Self.filterHeight + 8
         grid.frame = NSRect(x: 0, y: gy, width: bounds.width, height: max(0, bounds.height - gy))
     }
@@ -462,6 +476,7 @@ struct GuideFilterBar: View {
                 .lineLimit(1)
                 .fixedSize()
                 .padding(.horizontal, 12).padding(.vertical, 6)
+                .foregroundStyle(active ? Color.black : Color.white)
                 .background(Capsule().fill(active ? teal : .white.opacity(0.1)))
         }
         .buttonStyle(.plain)
@@ -477,6 +492,7 @@ struct GuideFilterBar: View {
                 .lineLimit(1)
                 .truncationMode(.tail)
                 .padding(.horizontal, 12).padding(.vertical, 6)
+                .foregroundStyle(active ? Color.black : Color.white)
                 .background(Capsule().fill(active ? teal : .white.opacity(0.1)))
         }
         .menuStyle(.button)

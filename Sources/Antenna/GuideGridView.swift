@@ -236,10 +236,15 @@ final class GuideGridView: NSView {
     private static let emptyAttrs = attrs(12, .regular, NSColor(white: 1, alpha: 0.45), italic: true)
     private static let monoAttrs = attrs(15, .bold, .white)
     private static let starOn = attrs(15, .regular, teal)
-    private static let starOff = attrs(15, .regular, NSColor(white: 1, alpha: 0.4))
+    private static let starOff = attrs(15, .regular, NSColor(white: 1, alpha: 0.6))
 
-    static let background = NSColor(white: 0.11, alpha: 1)
-    static let columnBackground = NSColor(white: 0.13, alpha: 1)
+    // Neutral section shading, measured in percentage points of sRGB white.
+    static let background = NSColor(white: 0.11, alpha: 1) // #1C1C1C: existing header
+    static let filterBackground = NSColor(white: 0.16, alpha: 1) // #292929
+    static let axisBackground = NSColor(white: 0.19, alpha: 1) // #303030
+    static let gridBackground = NSColor(white: 0.08, alpha: 1) // #141414
+    static let alternateBackground = NSColor(white: 0.095, alpha: 1) // #181818
+    static let columnBackground = NSColor(white: 0.11, alpha: 1) // #1C1C1C
     static let cellFill = NSColor(white: 1, alpha: 0.07)
     static let separator = NSColor(white: 1, alpha: 0.07)
 
@@ -247,7 +252,7 @@ final class GuideGridView: NSView {
         // AppKit can hand this view a dirty rect (and context) larger than its bounds; never paint outside them,
         // or the fill covers the sibling picture, header and filter row.
         NSBezierPath(rect: bounds).addClip()
-        Self.background.setFill()
+        Self.gridBackground.setFill()
         dirtyRect.intersection(bounds).fill()
         let now = Date()
         let range = visibleRowRange
@@ -260,6 +265,10 @@ final class GuideGridView: NSView {
         for i in range {
             let c = rows[i]
             let top = rowTop(i)
+            if i % 2 == 1 {
+                Self.alternateBackground.setFill()
+                NSRect(x: Self.channelColumnWidth, y: top, width: viewportWidth, height: Self.rowHeight).fill()
+            }
             if !guide.hasGuide(c) {
                 ("No program guide for this channel" as NSString).draw(
                     in: NSRect(x: Self.channelColumnWidth + 16, y: top + 17, width: max(0, viewportWidth - 32), height: 18), withAttributes: Self.emptyAttrs)
@@ -363,7 +372,7 @@ final class GuideGridView: NSView {
 
     private func drawHeader(now: Date) {
         let h = NSRect(x: 0, y: 0, width: bounds.width, height: Self.headerHeight)
-        Self.columnBackground.setFill()
+        Self.axisBackground.setFill()
         h.fill()
         ("Today" as NSString).draw(at: NSPoint(x: 16, y: 8), withAttributes: Self.headerAttrs)
         NSGraphicsContext.saveGraphicsState()
@@ -422,22 +431,11 @@ final class GuideGridView: NSView {
         let p = convert(event.locationInWindow, from: nil)
         guard let i = rowIndex(atY: p.y) else { return }
         let c = rows[i]
+        guard event.clickCount == 1 else { return }
         if p.x < 32 { app.toggleFavorite(c.id); needsDisplay = true; return }
-        if event.clickCount >= 2 { onPlay(c); return }
-        keyboardRow = i
-        if p.x < Self.channelColumnWidth {
-            guide.selectedRowID = c.id
-            guide.selectedProgram = nil
-            if guide.filter.favoritesOnly, app.isFavorite(c.id) { dragState = (c.id, p.y, p.y, false) }
-        } else if let prog = program(at: p, row: i) {
-            if guide.selectedRowID == c.id && guide.selectedProgram == prog {
-                guide.selectedRowID = nil; guide.selectedProgram = nil // second click deselects
-            } else {
-                guide.selectedRowID = c.id; guide.selectedProgram = prog
-            }
-        } else {
-            guide.selectedRowID = c.id
-            guide.selectedProgram = nil
+        activateRow(i, program: program(at: p, row: i))
+        if p.x < Self.channelColumnWidth, guide.filter.favoritesOnly, app.isFavorite(c.id) {
+            dragState = (c.id, p.y, p.y, false)
         }
         needsDisplay = true
     }
@@ -521,6 +519,17 @@ final class GuideGridView: NSView {
         default:
             super.keyDown(with: event)
         }
+    }
+
+    /// Shared by a physical single click and the self-test, without event synthesis.
+    func activateRow(_ i: Int, program: GridProgram? = nil) {
+        guard rows.indices.contains(i) else { return }
+        keyboardRow = i
+        guide.selectedRowID = rows[i].id
+        guide.selectedProgram = program
+        scrollRowVisible(i)
+        if app.current?.id != rows[i].id { onPlay(rows[i]) }
+        needsDisplay = true
     }
 
     /// Selects row `i` (no program), scrolling it into view.
