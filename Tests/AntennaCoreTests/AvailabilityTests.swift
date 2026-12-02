@@ -1,0 +1,492 @@
+import Foundation
+import XCTest
+@testable import AntennaCore
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+
+private final class AvailabilityTestClock: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value = Date(timeIntervalSince1970: 1_800_000_000)
+    func now() -> Date { lock.lock(); defer { lock.unlock() }; return value }
+    func advance(_ seconds: TimeInterval) { lock.lock(); defer { lock.unlock() }; value.addTimeInterval(seconds) }
+}
+
+private actor AvailabilityTestFetcher: AvailabilityFetcher {
+    static let playlist = Data("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1000000\nvideo.m3u8\n".utf8)
+    var responses: [String: AvailabilityResponse] = [:]
+    var requested: [URLRequest] = []
+    var active = 0
+    var peak = 0
+    var byHost: [String: Int] = [:]
+    var hostPeak = 0
+    var delay: UInt64
+    var throwError = false
+    private var held = false
+    func hold() { held = true }
+    func release() { held = false }
+    init(delay: UInt64 = 0) { self.delay = delay }
+    func set(_ stream: AvailabilityStream, status: Int, body: Data = playlist) {
+        responses[stream.source.url.absoluteString] = AvailabilityResponse(statusCode: status, body: body)
+    }
+    func fail() { throwError = true }
+    func fetch(_ request: URLRequest) async throws -> AvailabilityResponse {
+        requested.append(request)
+        let host = request.url!.host!
+        active += 1; byHost[host, default: 0] += 1
+        peak = max(peak, active); hostPeak = max(hostPeak, byHost[host]!)
+        defer { active -= 1; byHost[host, default: 0] -= 1 }
+        while held { try await Task.sleep(nanoseconds: 1_000_000) }
+        if delay > 0 { try await Task.sleep(nanoseconds: delay) }
+        if throwError { throw URLError(.timedOut) }
+        return responses[request.url!.absoluteString] ?? AvailabilityResponse(statusCode: 200, body: Self.playlist)
+    }
+}
+
+private actor AvailabilityAdvancingFetcher: AvailabilityFetcher {
+    let clock: AvailabilityTestClock
+    var paths: [String] = []
+    init(clock: AvailabilityTestClock) { self.clock = clock }
+    func fetch(_ request: URLRequest) async throws -> AvailabilityResponse {
+        let path = request.url!.lastPathComponent
+        paths.append(path)
+        if path == "rest.m3u8" { clock.advance(30) }
+        return AvailabilityResponse(statusCode: path == "favorite.m3u8" ? 404 : 200,
+                                    body: AvailabilityTestFetcher.playlist)
+    }
+}
+
+final class AvailabilityTests: XCTestCase, @unchecked Sendable {
+    private func stream(_ path: String = "live", host: String = "example.test", geo: Bool = false) -> AvailabilityStream {
+        AvailabilityStream(source: StreamSource(url: URL(string: "https://\(host)/\(path).m3u8")!), isGeoBlocked: geo)
+    }
+    private func channel(_ id: String, _ streams: [AvailabilityStream]) -> Channel {
+        Channel(id: id, name: id, streams: streams.map(\.source))
+    }
+    private func directory() -> URL {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("antenna-availability-\(UUID().uuidString)", isDirectory: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: url) }
+        return url
+    }
+    private func store(_ fetcher: AvailabilityTestFetcher, _ clock: AvailabilityTestClock,
+                       directory: URL? = nil, isSelfTest: Bool = false, optIn: Bool = false) -> AvailabilityStore {
+        AvailabilityStore(cacheDirectory: directory ?? self.directory(), fetcher: fetcher,
+                          isSelfTest: isSelfTest, checkAvailability: optIn, now: { clock.now() })
+    }
+
+    func testClassificationRedGreen() {
+        let good = AvailabilityTestFetcher.playlist
+        XCTAssertEqual(AvailabilityPolicy.classify(.init(statusCode: 200, body: good), isGeoBlocked: false), .ok)
+        XCTAssertEqual(AvailabilityPolicy.classify(.init(statusCode: 200, body: good), isGeoBlocked: true), .ok)
+        for code in [401, 403, 451] {
+            XCTAssertEqual(AvailabilityPolicy.classify(.init(statusCode: code, body: good), isGeoBlocked: false), .blocked)
+        }
+        for code in [404, 410, 500, 503] {
+            XCTAssertEqual(AvailabilityPolicy.classify(.init(statusCode: code, body: good), isGeoBlocked: false), .offline)
+            XCTAssertEqual(AvailabilityPolicy.classify(.init(statusCode: code, body: good), isGeoBlocked: true), .blocked)
+        }
+        XCTAssertEqual(AvailabilityPolicy.classify(nil, isGeoBlocked: false), .offline)
+        XCTAssertEqual(AvailabilityPolicy.classify(nil, isGeoBlocked: true), .blocked)
+        XCTAssertEqual(AvailabilityPolicy.classify(.init(statusCode: 200, body: Data("<html>error</html>".utf8)), isGeoBlocked: false), .offline)
+        XCTAssertEqual(AvailabilitySnapshot().status(for: "unseen"), .unknown)
+        XCTAssertFalse(AvailabilityStatus.unknown.isUnavailable)
+        XCTAssertFalse(AvailabilityStatus.ok.isUnavailable)
+        XCTAssertTrue(AvailabilityStatus.offline.isUnavailable)
+        XCTAssertTrue(AvailabilityStatus.blocked.isUnavailable)
+    }
+
+    func testPlaylistValidationRedGreen() {
+        for valid in ["#EXTM3U\n#EXTINF:10,\nsegment.ts\n", "\u{feff}#EXTM3U\r\n#EXT-X-STREAM-INF:BANDWIDTH=1\r\nhttps://example.test/v.m3u8\r\n",
+                      "#EXTM3U\n#EXT-X-I-FRAME-STREAM-INF:BANDWIDTH=1,URI=\"i.m3u8\"\n"] {
+            XCTAssertTrue(AvailabilityPolicy.isValidPlaylist(Data(valid.utf8)), valid)
+        }
+        for invalid in ["", "#EXTM3U", "<html>#EXTM3U</html>", "#EXTM3U-nope\n#EXTINF:1,\na.ts", "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1", "#EXTM3U\nplain.m3u8", " #EXTM3U\n#EXTINF:1,\na.ts"] {
+            XCTAssertFalse(AvailabilityPolicy.isValidPlaylist(Data(invalid.utf8)), invalid)
+        }
+        XCTAssertFalse(AvailabilityPolicy.isValidPlaylist(Data([0xff, 0xfe])))
+    }
+
+    func testTwoFailuresMustBeThirtySecondsApartAndSuccessClearsConfirmation() {
+        let date = Date(timeIntervalSince1970: 100)
+        for failure in [AvailabilityStatus.offline, .blocked] {
+            let first = AvailabilityPolicy.recordingProbe(failure, in: .init(), at: date)
+            XCTAssertEqual(first.status, .unknown)
+            XCTAssertEqual(first.firstFailureAt, date)
+            XCTAssertEqual(first.checkedAt, date)
+            let early = AvailabilityPolicy.recordingProbe(failure, in: first, at: date.addingTimeInterval(29))
+            XCTAssertEqual(early.status, .unknown)
+            XCTAssertEqual(early.firstFailureAt, date)
+            let confirmed = AvailabilityPolicy.recordingProbe(failure, in: early, at: date.addingTimeInterval(30))
+            XCTAssertEqual(confirmed.status, failure)
+            XCTAssertNil(confirmed.firstFailureAt)
+            let recovered = AvailabilityPolicy.recordingProbe(.ok, in: first, at: date.addingTimeInterval(31))
+            XCTAssertEqual(recovered.status, .ok)
+            XCTAssertNil(recovered.firstFailureAt)
+            let afterRecovery = AvailabilityPolicy.recordingProbe(failure, in: recovered, at: date.addingTimeInterval(32))
+            XCTAssertEqual(afterRecovery.status, .ok)
+            XCTAssertEqual(afterRecovery.firstFailureAt, date.addingTimeInterval(32))
+        }
+    }
+
+    func testRefreshDeadlinesRedGreen() {
+        let date = Date(timeIntervalSince1970: 100)
+        XCTAssertEqual(AvailabilityPolicy.nextCheck(for: .init()), .distantPast)
+        for status in AvailabilityStatus.allCases {
+            let expected: TimeInterval = status == .ok ? 86400 : 21600
+            XCTAssertEqual(AvailabilityPolicy.nextCheck(for: .init(status: status, checkedAt: date)), date.addingTimeInterval(expected))
+            XCTAssertEqual(AvailabilityPolicy.nextCheck(for: .init(status: status, checkedAt: date, firstFailureAt: date)), date.addingTimeInterval(30))
+        }
+    }
+
+    func testChannelRequiresAllStreamsUnavailableAndCountsAddUp() {
+        let a = stream("a"), b = stream("b"), c = stream("c")
+        let channels = [channel("one", [a, b]), channel("two", [b]), channel("three", [c]), channel("empty", [])]
+        let snapshot = AvailabilitySnapshot(records: [a.id: .init(status: .offline), b.id: .init(status: .blocked)])
+        XCTAssertEqual(snapshot.status(for: channels[0]), .blocked)
+        XCTAssertEqual(snapshot.status(for: channels[1]), .blocked)
+        XCTAssertEqual(snapshot.status(for: channels[2]), .unknown)
+        XCTAssertEqual(snapshot.status(for: channels[3]), .unknown)
+        let counts = snapshot.counts(for: channels)
+        XCTAssertEqual(counts.blocked, 2)
+        XCTAssertEqual(counts.unknown, 2)
+        XCTAssertEqual(counts.total, 4)
+        XCTAssertEqual(snapshot.visibleChannels(channels).count + counts.unavailable, counts.total)
+        XCTAssertEqual(snapshot.countText(for: channels), "2 channels · 2 hidden")
+        XCTAssertEqual(snapshot.visibleChannels(channels).map(\.id), ["three", "empty"])
+        let unknownFallback = AvailabilitySnapshot(records: [a.id: .init(status: .offline)])
+        XCTAssertEqual(unknownFallback.status(for: channels[0]), .unknown)
+        let okFallback = AvailabilitySnapshot(records: [a.id: .init(status: .offline), b.id: .init(status: .ok)])
+        XCTAssertEqual(okFallback.status(for: channels[0]), .ok)
+        let offlineOnly = AvailabilitySnapshot(records: [a.id: .init(status: .offline), b.id: .init(status: .offline)])
+        XCTAssertEqual(offlineOnly.status(for: channels[0]), .offline)
+        let off = AvailabilitySnapshot(records: snapshot.records, hideUnavailable: false)
+        XCTAssertEqual(off.visibleChannels(channels).count, 4)
+        XCTAssertEqual(off.countText(for: channels), "4 channels · 0 hidden")
+        XCTAssertEqual(AvailabilityStatus.offline.label, "Offline")
+        XCTAssertEqual(AvailabilityStatus.blocked.label, "Not available in your region")
+        XCTAssertNil(AvailabilityStatus.unknown.label)
+    }
+
+    func testUnavailableLastPreservesExistingRanking() {
+        let a = stream("a"), b = stream("b"), c = stream("c"), d = stream("d")
+        let channels = [channel("offline", [a]), channel("unknown", [b]), channel("blocked", [c]), channel("ok", [d])]
+        let snapshot = AvailabilitySnapshot(records: [a.id: .init(status: .offline), c.id: .init(status: .blocked), d.id: .init(status: .ok)])
+        XCTAssertEqual(snapshot.rankingUnavailableLast(channels).map(\.id), ["unknown", "ok", "offline", "blocked"])
+    }
+
+    func testHeadersRequestIdentityAndDirectoryGeoLabel() {
+        let url = URL(string: "https://example.test/one.m3u8")!
+        let plain = StreamSource(url: url)
+        let withHeaders = StreamSource(url: url, userAgent: "CatalogAgent", referrer: "https://example.test/")
+        let a = AvailabilityStream(source: plain), b = AvailabilityStream(source: withHeaders)
+        XCTAssertNotEqual(a.id, b.id)
+        XCTAssertEqual(b.id, AvailabilityStream(source: withHeaders, isGeoBlocked: true).id)
+        XCTAssertEqual(b.id.count, 64)
+        XCTAssertEqual(b.request.httpMethod, "GET")
+        XCTAssertEqual(b.request.timeoutInterval, 8)
+        XCTAssertEqual(b.request.value(forHTTPHeaderField: "User-Agent"), "CatalogAgent")
+        XCTAssertEqual(b.request.value(forHTTPHeaderField: "Referer"), "https://example.test/")
+        var details = ChannelDetails()
+        details.streams = [StreamDetails(url: url, labels: ["Not 24/7", "Geo-blocked"], userAgent: "CatalogAgent", referrer: "https://example.test/")]
+        let projected = AvailabilityStream.streams(for: channel("row", [a]), details: details)
+        XCTAssertEqual(projected.count, 1)
+        XCTAssertTrue(projected[0].isGeoBlocked)
+        XCTAssertEqual(projected[0].id, b.id)
+        details.streams[0].labels = ["Not 24/7"]
+        XCTAssertFalse(AvailabilityStream.streams(for: channel("row", [a]), details: details)[0].isGeoBlocked)
+    }
+
+    func testInjectedFetcherConfirmsFailureAtThirtySecondsThenRecovers() async {
+        let clock = AvailabilityTestClock(), fetcher = AvailabilityTestFetcher()
+        let s = stream(), row = channel("row", [stream()])
+        await fetcher.set(s, status: 404)
+        let store = store(fetcher, clock)
+        await store.updateChannels([row])
+        await store.setGuideOpen(true)
+        let firstCount = await store.runDueChecks()
+        XCTAssertEqual(firstCount, 1)
+        var snapshot = await store.snapshot()
+        XCTAssertEqual(snapshot.status(for: row), .unknown)
+        clock.advance(29)
+        let earlyCount = await store.runDueChecks()
+        XCTAssertEqual(earlyCount, 0)
+        clock.advance(1)
+        let secondCount = await store.runDueChecks()
+        XCTAssertEqual(secondCount, 1)
+        snapshot = await store.snapshot()
+        XCTAssertEqual(snapshot.status(for: row), .offline)
+        clock.advance(21599)
+        let beforeRefresh = await store.runDueChecks()
+        XCTAssertEqual(beforeRefresh, 0)
+        clock.advance(1)
+        await fetcher.set(s, status: 200)
+        _ = await store.runDueChecks()
+        snapshot = await store.snapshot()
+        XCTAssertEqual(snapshot.status(for: row), .ok)
+        clock.advance(86399)
+        let beforeOKRefresh = await store.runDueChecks()
+        XCTAssertEqual(beforeOKRefresh, 0)
+        clock.advance(1)
+        let afterOKRefresh = await store.runDueChecks()
+        XCTAssertEqual(afterOKRefresh, 1)
+    }
+
+    func testGeoLabeledTransportFailureAndHTTPBlockedAreConfirmed() async {
+        for geo in [false, true] {
+            let clock = AvailabilityTestClock(), fetcher = AvailabilityTestFetcher()
+            let s = stream(geo: geo), row = channel("row", [s])
+            var details = ChannelDetails()
+            details.streams = [StreamDetails(url: s.source.url, labels: geo ? ["Geo-blocked"] : [])]
+            if geo { await fetcher.fail() } else { await fetcher.set(s, status: 451) }
+            let store = store(fetcher, clock)
+            await store.updateChannels([row], directory: DirectoryData(details: [row.id: details]))
+            await store.setGuideOpen(true)
+            _ = await store.runDueChecks()
+            let first = await store.snapshot()
+            XCTAssertEqual(first.status(for: row), .unknown)
+            clock.advance(30)
+            _ = await store.runDueChecks()
+            let confirmed = await store.snapshot()
+            XCTAssertEqual(confirmed.status(for: row), .blocked)
+        }
+    }
+
+    func testSelfTestRequiresExplicitOptInEvenForDirectChecks() async {
+        let clock = AvailabilityTestClock(), fetcher = AvailabilityTestFetcher()
+        let disabled = store(fetcher, clock, isSelfTest: true)
+        await disabled.updateChannels([channel("one", [stream()])])
+        await disabled.setGuideOpen(true)
+        await disabled.start()
+        let count = await disabled.runDueChecks()
+        XCTAssertFalse(disabled.checksEnabled)
+        XCTAssertEqual(count, 0)
+        let requests = await fetcher.requested
+        XCTAssertTrue(requests.isEmpty)
+        let enabled = store(fetcher, clock, isSelfTest: true, optIn: true)
+        await enabled.updateChannels([channel("one", [stream()])])
+        let enabledCount = await enabled.runDueChecks()
+        XCTAssertTrue(enabled.checksEnabled)
+        XCTAssertEqual(enabledCount, 1)
+    }
+
+    func testGuideClosedGracePeriodAndReopen() async {
+        let clock = AvailabilityTestClock(), fetcher = AvailabilityTestFetcher()
+        let store = store(fetcher, clock)
+        await store.updateChannels([channel("one", [stream()])])
+        clock.advance(600)
+        let atBoundary = await store.isPaused
+        XCTAssertFalse(atBoundary)
+        clock.advance(0.01)
+        let paused = await store.isPaused
+        XCTAssertTrue(paused)
+        let pausedCount = await store.runDueChecks()
+        XCTAssertEqual(pausedCount, 0)
+        await store.setGuideOpen(true)
+        let resumedCount = await store.runDueChecks()
+        XCTAssertEqual(resumedCount, 1)
+        await store.setGuideOpen(false)
+        clock.advance(599)
+        let inGrace = await store.isPaused
+        XCTAssertFalse(inGrace)
+        // Repeated "closed" notifications must not reset the clock.
+        await store.setGuideOpen(false)
+        clock.advance(2)
+        let pausedAgain = await store.isPaused
+        XCTAssertTrue(pausedAgain)
+    }
+
+    func testPriorityAndDeduplicationWithOneHost() async {
+        let clock = AvailabilityTestClock(), fetcher = AvailabilityTestFetcher()
+        let a = stream("a"), b = stream("b"), c = stream("c"), d = stream("d")
+        let rows = [channel("rest", [a]), channel("filter", [b]), channel("visible", [c]), channel("favorite", [d]), channel("duplicate", [d])]
+        let store = store(fetcher, clock)
+        await store.updateChannels(rows, favorites: ["favorite"], onScreen: ["visible"], activeFilter: ["filter"])
+        let count = await store.runDueChecks()
+        let requests = await fetcher.requested
+        XCTAssertEqual(count, 4)
+        XCTAssertEqual(requests.compactMap { $0.url?.lastPathComponent }, ["d.m3u8", "c.m3u8", "b.m3u8", "a.m3u8"])
+    }
+
+    func testEightGlobalRequestsAndOnePerHostAcrossConcurrentPasses() async {
+        let clock = AvailabilityTestClock(), fetcher = AvailabilityTestFetcher()
+        await fetcher.hold()
+        let rows = (0..<32).map { i in channel("row\(i)", [stream("s\(i)", host: "host\(i % 12).test")]) }
+        let store = store(fetcher, clock)
+        await store.updateChannels(rows)
+        async let first = store.runDueChecks()
+        async let duplicate = store.runDueChecks()
+        while await fetcher.requested.count < 8 { await Task.yield() }
+        await fetcher.release()
+        let counts = await [first, duplicate]
+        let peak = await fetcher.peak, hostPeak = await fetcher.hostPeak
+        let measuredPeak = await store.peakConcurrentRequests
+        let requests = await fetcher.requested
+        XCTAssertEqual(counts.reduce(0, +), 32)
+        XCTAssertEqual(requests.count, 32)
+        XCTAssertEqual(peak, 8)
+        XCTAssertEqual(measuredPeak, 8)
+        XCTAssertEqual(hostPeak, 1)
+    }
+
+    func testConfirmationKeepsPriorityDuringLongPass() async {
+        let clock = AvailabilityTestClock()
+        let fetcher = AvailabilityAdvancingFetcher(clock: clock)
+        let rows = [channel("favorite", [stream("favorite")]), channel("rest", [stream("rest")]),
+                    channel("tail", [stream("tail")])]
+        let store = AvailabilityStore(cacheDirectory: directory(), fetcher: fetcher, now: { clock.now() })
+        await store.updateChannels(rows, favorites: ["favorite"])
+        let completed = await store.runDueChecks()
+        let paths = await fetcher.paths
+        let snapshot = await store.snapshot()
+        XCTAssertEqual(paths, ["favorite.m3u8", "rest.m3u8", "favorite.m3u8", "tail.m3u8"])
+        XCTAssertEqual(completed, 4)
+        XCTAssertEqual(snapshot.status(for: "favorite"), .offline)
+    }
+
+    func testChangedPrioritiesAndPauseTakeEffectDuringPass() async {
+        let clock = AvailabilityTestClock(), fetcher = AvailabilityTestFetcher()
+        await fetcher.hold()
+        let rows = [channel("first", [stream("first")]), channel("second", [stream("second")]),
+                    channel("third", [stream("third")])]
+        let store = store(fetcher, clock)
+        await store.updateChannels(rows)
+        let pass = Task { await store.runDueChecks() }
+        while await fetcher.requested.isEmpty { await Task.yield() }
+        await store.updateChannels(rows, onScreen: ["third"])
+        await fetcher.release()
+        _ = await pass.value
+        let requests = await fetcher.requested
+        XCTAssertEqual(requests.compactMap { $0.url?.lastPathComponent }, ["first.m3u8", "third.m3u8", "second.m3u8"])
+
+        let slow = AvailabilityTestFetcher()
+        await slow.hold()
+        let pausedStore = self.store(slow, clock)
+        let moreRows = (0..<24).map { channel("row\($0)", [stream("live", host: "host\($0).test")]) }
+        await pausedStore.updateChannels(moreRows)
+        await pausedStore.setGuideOpen(true)
+        let pausedPass = Task { await pausedStore.runDueChecks() }
+        while await slow.requested.isEmpty { await Task.yield() }
+        await pausedStore.setGuideOpen(false)
+        clock.advance(601)
+        await slow.release()
+        _ = await pausedPass.value
+        let issued = await slow.requested
+        XCTAssertLessThanOrEqual(issued.count, 8)
+        let paused = await pausedStore.isPaused
+        XCTAssertTrue(paused)
+    }
+
+    func testPlaybackByChannelIndexUsesStoredDirectoryLabels() async {
+        let clock = AvailabilityTestClock(), fetcher = AvailabilityTestFetcher(), s = stream()
+        let store = store(fetcher, clock)
+        let row = channel("row", [s])
+        var details = ChannelDetails()
+        details.streams = [StreamDetails(url: s.source.url, labels: ["Geo-blocked"])]
+        await store.updateChannels([row], directory: DirectoryData(details: [row.id: details]))
+        await store.recordPlayback(channelID: row.id, streamIndex: 0, succeeded: false)
+        let failed = await store.snapshot()
+        XCTAssertEqual(failed.status(for: row), .blocked)
+        await store.recordPlayback(channelID: row.id, streamIndex: 0, succeeded: true)
+        let played = await store.snapshot()
+        XCTAssertEqual(played.status(for: row), .ok)
+    }
+
+    func testPlaybackImmediateAndWinsOverInflightProbe() async throws {
+        let clock = AvailabilityTestClock(), fetcher = AvailabilityTestFetcher()
+        await fetcher.hold()
+        let s = stream(), row = channel("row", [stream()])
+        await fetcher.set(s, status: 403)
+        let store = store(fetcher, clock)
+        await store.updateChannels([row])
+        let task = Task { await store.runDueChecks() }
+        while await fetcher.requested.isEmpty { await Task.yield() }
+        await store.recordPlayback(s, succeeded: true)
+        await fetcher.release()
+        _ = await task.value
+        var snapshot = await store.snapshot()
+        XCTAssertEqual(snapshot.status(for: row), .ok)
+        XCTAssertNil(snapshot.records[s.id]?.firstFailureAt)
+        await store.recordPlayback(s, succeeded: false, httpStatus: 403)
+        snapshot = await store.snapshot()
+        XCTAssertEqual(snapshot.status(for: row), .blocked)
+        await store.recordPlayback(s, succeeded: false)
+        snapshot = await store.snapshot()
+        XCTAssertEqual(snapshot.status(for: row), .offline)
+        await store.recordPlayback(AvailabilityStream(source: s.source, isGeoBlocked: true), succeeded: false)
+        snapshot = await store.snapshot()
+        XCTAssertEqual(snapshot.status(for: row), .blocked)
+        await store.recordPlayback(s, succeeded: true)
+        snapshot = await store.snapshot()
+        XCTAssertEqual(snapshot.status(for: row), .ok)
+    }
+
+    func testPersistenceIncludesPendingFailureAndSettingWithoutURLsOrHeaders() async throws {
+        let clock = AvailabilityTestClock(), fetcher = AvailabilityTestFetcher(), dir = directory()
+        let s = AvailabilityStream(source: StreamSource(url: URL(string: "https://private.test/live.m3u8?token=sensitive")!, userAgent: "PrivateAgent", referrer: "https://private.test/"))
+        let row = channel("row", [s])
+        let first = store(fetcher, clock, directory: dir)
+        await fetcher.set(s, status: 404)
+        await first.updateChannels([row])
+        _ = await first.runDueChecks()
+        await first.setHideUnavailable(false)
+        let bytes = try Data(contentsOf: dir.appendingPathComponent("availability.json"))
+        let text = String(decoding: bytes, as: UTF8.self)
+        for secret in ["private.test", "sensitive", "PrivateAgent", "token"] { XCTAssertFalse(text.contains(secret)) }
+        let restored = store(fetcher, clock, directory: dir)
+        await restored.updateChannels([row])
+        var snapshot = await restored.snapshot()
+        XCTAssertFalse(snapshot.hideUnavailable)
+        XCTAssertEqual(snapshot.status(for: row), .unknown)
+        XCTAssertEqual(snapshot.records[s.id]?.firstFailureAt, clock.now())
+        clock.advance(30)
+        _ = await restored.runDueChecks()
+        snapshot = await restored.snapshot()
+        XCTAssertEqual(snapshot.status(for: row), .offline)
+        let third = store(fetcher, clock, directory: dir)
+        await third.updateChannels([row])
+        let persisted = await third.snapshot()
+        XCTAssertEqual(persisted.status(for: row), .offline)
+        XCTAssertEqual(persisted.records[s.id]?.checkedAt, clock.now())
+    }
+
+    func testCorruptCacheDefaultsToUnknownAndHideOn() async throws {
+        let dir = directory()
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try Data("not json".utf8).write(to: dir.appendingPathComponent("availability.json"))
+        let store = store(AvailabilityTestFetcher(), AvailabilityTestClock(), directory: dir)
+        let snapshot = await store.snapshot()
+        XCTAssertTrue(snapshot.hideUnavailable)
+        XCTAssertEqual(snapshot.status(for: "missing"), .unknown)
+    }
+
+    func testUpdatesPublishInitialSettingAndPlaybackSnapshots() async {
+        let clock = AvailabilityTestClock(), fetcher = AvailabilityTestFetcher(), s = stream()
+        let store = store(fetcher, clock)
+        await store.updateChannels([channel("row", [s])])
+        let updates = await store.updates()
+        var iterator = updates.makeAsyncIterator()
+        let initial = await iterator.next()
+        XCTAssertEqual(initial?.status(for: "row"), .unknown)
+        XCTAssertEqual(initial?.hideUnavailable, true)
+        await store.setHideUnavailable(false)
+        let changedSetting = await iterator.next()
+        XCTAssertEqual(changedSetting?.hideUnavailable, false)
+        await store.recordPlayback(s, succeeded: true)
+        let played = await iterator.next()
+        XCTAssertEqual(played?.status(for: "row"), .ok)
+    }
+
+    func testCancellationDoesNotRecordFailure() async {
+        let clock = AvailabilityTestClock(), fetcher = AvailabilityTestFetcher(delay: 1_000_000_000)
+        let store = store(fetcher, clock)
+        await store.updateChannels([channel("row", [stream()])])
+        let task = Task { await store.runDueChecks() }
+        while await fetcher.requested.isEmpty { await Task.yield() }
+        task.cancel()
+        _ = await task.value
+        let snapshot = await store.snapshot()
+        XCTAssertEqual(snapshot.status(for: "row"), .unknown)
+        XCTAssertTrue(snapshot.records.isEmpty)
+    }
+}

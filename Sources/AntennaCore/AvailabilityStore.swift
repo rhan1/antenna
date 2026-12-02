@@ -1,0 +1,217 @@
+import Foundation
+
+/// Integration:
+/// 1. Initialize with the app's injected data directory (Application Support in normal use,
+///    a temporary directory in self-tests), isSelfTest and the --check-availability flag.
+/// 2. Call updateChannels with ALL channels, directory details, favorites, visible row IDs and
+///    the active filter's IDs BEFORE availability hiding. Call setGuideOpen on window transitions.
+/// 3. Observe updates() on the main actor. Use snapshot.visibleChannels/countText for the guide;
+///    dim unavailable rows and use status.label when hiding is off. Apply rankingUnavailableLast
+///    to quick-switch matches before taking its result limit. Bind the pill to setHideUnavailable.
+/// 4. Call recordPlayback for the actual stream on first decoded playback or terminal failure.
+///    Start once at launch and stop at shutdown. Self-tests require explicit opt-in to probing.
+public actor AvailabilityStore {
+    private struct DiskState: Codable {
+        var version = 1
+        var records: [String: AvailabilityRecord] = [:]
+        var hideUnavailable = true
+    }
+    private struct Completion: Sendable {
+        let stream: AvailabilityStream
+        let status: AvailabilityStatus?
+        let revision: UInt64
+    }
+
+    public nonisolated let checksEnabled: Bool
+    private let cacheURL: URL
+    private let fetcher: any AvailabilityFetcher
+    private let now: @Sendable () -> Date
+    private var disk: DiskState
+    private var streamsByChannel: [String: [AvailabilityStream]] = [:]
+    private var orderedStreams: [AvailabilityStream] = []
+    private var revisions: [String: UInt64] = [:]
+    private var guideOpen = false
+    private var guideClosedAt: Date
+    private var runner: Task<Void, Never>?
+    private var checking = false
+    private var observers: [UUID: AsyncStream<AvailabilitySnapshot>.Continuation] = [:]
+    public private(set) var peakConcurrentRequests = 0
+    public private(set) var completedRequests = 0
+    /// An unwritable cache does not discard in-memory results. No URL/header content is included.
+    public private(set) var persistenceFailed = false
+
+    public init(cacheDirectory: URL, fetcher: any AvailabilityFetcher = HTTPAvailabilityFetcher(),
+                isSelfTest: Bool = false, checkAvailability: Bool = false,
+                now: @escaping @Sendable () -> Date = Date.init) {
+        self.cacheURL = cacheDirectory.appendingPathComponent("availability.json")
+        self.fetcher = fetcher; self.now = now
+        self.checksEnabled = !isSelfTest || checkAvailability
+        self.guideClosedAt = now()
+        if let bytes = try? Data(contentsOf: self.cacheURL),
+           let cached = try? JSONDecoder().decode(DiskState.self, from: bytes), cached.version == 1 {
+            self.disk = cached
+        } else { self.disk = DiskState() }
+    }
+
+    public func snapshot() -> AvailabilitySnapshot {
+        AvailabilitySnapshot(records: disk.records, streamIDsByChannel: streamsByChannel.mapValues { $0.map(\.id) },
+                             hideUnavailable: disk.hideUnavailable)
+    }
+
+    /// Initial snapshot plus changes; buffering keeps a busy grid from accumulating old snapshots.
+    public func updates() -> AsyncStream<AvailabilitySnapshot> {
+        let id = UUID()
+        let pair = AsyncStream<AvailabilitySnapshot>.makeStream(bufferingPolicy: .bufferingNewest(1))
+        observers[id] = pair.continuation
+        pair.continuation.yield(snapshot())
+        pair.continuation.onTermination = { [weak self] _ in
+            Task { await self?.removeObserver(id) }
+        }
+        return pair.stream
+    }
+
+    private func removeObserver(_ id: UUID) { observers[id] = nil }
+
+    /// Favorites (in their order) and on-screen rows, then active-filter rows, then the rest.
+    /// A catalog/directory or priority change takes effect at the next free request slot.
+    public func updateChannels(_ channels: [Channel], directory: DirectoryData? = nil,
+                               favorites: [String] = [], onScreen: [String] = [], activeFilter: [String] = []) {
+        var byID: [String: [AvailabilityStream]] = [:]
+        for channel in channels {
+            byID[channel.id] = AvailabilityStream.streams(for: channel, details: directory?.details[channel.id])
+        }
+        streamsByChannel = byID
+        var seenChannels = Set<String>(), seenStreams = Set<String>()
+        var ordered: [AvailabilityStream] = []
+        // Combine geo labels when an identical request occurs in more than one row.
+        let geoIDs = Set(byID.values.flatMap { $0 }.filter(\.isGeoBlocked).map(\.id))
+        for id in favorites + onScreen + activeFilter + channels.map(\.id) where seenChannels.insert(id).inserted {
+            for stream in byID[id] ?? [] where seenStreams.insert(stream.id).inserted {
+                ordered.append(AvailabilityStream(source: stream.source, isGeoBlocked: geoIDs.contains(stream.id)))
+            }
+        }
+        orderedStreams = ordered
+        publish()
+    }
+
+    public func setGuideOpen(_ open: Bool) {
+        if guideOpen && !open { guideClosedAt = now() }
+        guideOpen = open
+    }
+
+    public var isPaused: Bool {
+        !checksEnabled || (!guideOpen && now().timeIntervalSince(guideClosedAt) > AvailabilityPolicy.guideClosedGraceInterval)
+    }
+
+    public func setHideUnavailable(_ hide: Bool) {
+        guard disk.hideUnavailable != hide else { return }
+        disk.hideUnavailable = hide
+        persistAndPublish()
+    }
+
+    /// Playback evidence is immediate, clears pending confirmation, and wins over an older in-flight probe.
+    /// A nil HTTP code denotes a non-HTTP playback failure; geo-labeled failures still classify as blocked.
+    public func recordPlayback(_ stream: AvailabilityStream, succeeded: Bool, httpStatus: Int? = nil) {
+        let status: AvailabilityStatus = succeeded ? .ok :
+            AvailabilityPolicy.classify(httpStatus.map { AvailabilityResponse(statusCode: $0, body: Data()) },
+                                        isGeoBlocked: stream.isGeoBlocked)
+        revisions[stream.id, default: 0] &+= 1
+        disk.records[stream.id] = AvailabilityRecord(status: status, checkedAt: now())
+        persistAndPublish()
+    }
+
+    /// Uses the effective headers and geo labels already supplied by updateChannels.
+    public func recordPlayback(channelID: String, streamIndex: Int, succeeded: Bool, httpStatus: Int? = nil) {
+        guard let streams = streamsByChannel[channelID], streams.indices.contains(streamIndex) else { return }
+        recordPlayback(streams[streamIndex], succeeded: succeeded, httpStatus: httpStatus)
+    }
+
+    /// Idempotent, low-priority background loop. No checker task exists until explicitly started.
+    public func start() {
+        guard checksEnabled, runner == nil else { return }
+        runner = Task(priority: .background) { [weak self] in
+            while !Task.isCancelled {
+                guard let self else { return }
+                await self.runDueChecks()
+                do { try await Task.sleep(nanoseconds: 1_000_000_000) } catch { return }
+            }
+        }
+    }
+
+    /// Cancels only this store's background task and its child requests.
+    public func stop() { runner?.cancel(); runner = nil }
+
+    /// Runs due probes without sleeping for confirmation or forcing TTLs. During a long pass,
+    /// confirmations that become due compete at their original priority before remaining rows.
+    /// Tests and self-test proof hooks can call this directly. Concurrent calls do not duplicate requests.
+    /// Returns the number of completed requests, including failures, in this pass.
+    @discardableResult
+    public func runDueChecks() async -> Int {
+        guard !checking, !isPaused, !Task.isCancelled else { return 0 }
+        checking = true
+        defer { checking = false }
+        var attempted: [String: Int] = [:]
+        var hosts = Set<String>()
+        let initialCompleted = completedRequests
+        await withTaskGroup(of: Completion.self) { group in
+            var active = 0
+            while true {
+                while active < AvailabilityPolicy.maximumConcurrentRequests && !isPaused && !Task.isCancelled {
+                    let date = now()
+                    guard let stream = orderedStreams.first(where: {
+                        let record = disk.records[$0.id] ?? AvailabilityRecord()
+                        let attempts = attempted[$0.id, default: 0]
+                        return (attempts == 0 || (attempts == 1 && record.firstFailureAt != nil)) &&
+                            !hosts.contains($0.host) && date >= AvailabilityPolicy.nextCheck(for: record)
+                    }) else { break }
+                    attempted[stream.id, default: 0] += 1; hosts.insert(stream.host)
+                    active += 1
+                    peakConcurrentRequests = max(peakConcurrentRequests, active)
+                    let revision = revisions[stream.id, default: 0]
+                    let fetcher = self.fetcher
+                    group.addTask(priority: .background) {
+                        do {
+                            let response = try await fetcher.fetch(stream.request)
+                            try Task.checkCancellation()
+                            return Completion(stream: stream,
+                                              status: AvailabilityPolicy.classify(response, isGeoBlocked: stream.isGeoBlocked),
+                                              revision: revision)
+                        } catch {
+                            return Completion(stream: stream,
+                                              status: Task.isCancelled ? nil : AvailabilityPolicy.classify(nil, isGeoBlocked: stream.isGeoBlocked),
+                                              revision: revision)
+                        }
+                    }
+                }
+                guard active > 0, let result = await group.next() else { break }
+                active -= 1; hosts.remove(result.stream.host)
+                if let status = result.status {
+                    completedRequests += 1
+                    if revisions[result.stream.id, default: 0] == result.revision {
+                        let old = disk.records[result.stream.id] ?? AvailabilityRecord()
+                        disk.records[result.stream.id] = AvailabilityPolicy.recordingProbe(status, in: old, at: now())
+                        persistAndPublish()
+                    }
+                }
+                if Task.isCancelled { group.cancelAll() }
+            }
+        }
+        return completedRequests - initialCompleted
+    }
+
+    private func publish() {
+        guard !observers.isEmpty else { return }
+        let value = snapshot()
+        for observer in observers.values { observer.yield(value) }
+    }
+
+    private func persistAndPublish() {
+        do {
+            let bytes = try JSONEncoder().encode(disk)
+            try FileManager.default.createDirectory(at: cacheURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try bytes.write(to: cacheURL, options: .atomic)
+            persistenceFailed = false
+        } catch { persistenceFailed = true }
+        publish()
+    }
+}
