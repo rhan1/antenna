@@ -1,6 +1,6 @@
 # Channel Playability and Coverage Report
 
-- **Run date/time:** 2026-12-03 03:19:06 +07 (2026-12-02 20:19:06 UTC)
+- **Run date/time:** 2026-12-02 21:32:57 UTC
 - **Command:** `./scripts/probe-channels.sh`
 - **Listing mode:** HLS + non-HLS (libmpv detected)
 
@@ -8,34 +8,34 @@ Of the 29 channels in the fixed list, 27 are in the iptv-org catalog under Anten
 
 | Channel | iptv id / feed | In catalog | Streams listed | Streams answering | Decodes video | Best resolution | Guide | Note |
 |---|---|---|---:|---:|---|---|---|---|
-| Bloomberg TV+ | BloombergTV.us / Plus | yes | 11 | 2 | yes | 1280x720 | yes (SG,PU,PG) | 9/11 failed: timeout (15s) |
+| Bloomberg TV+ | BloombergTV.us / Plus | yes | 11 | 5 | yes | 1280x720 | yes (SG,PU,PG) | 6/11 could not be opened |
 | Bloomberg TV US | BloombergTV.us / US | yes | 3 | 3 | yes | 1280x720 | no | — |
 | Bloomberg TV Asia | BloombergTV.us / Asia | yes | 1 | 1 | yes | 1280x720 | no | — |
 | Bloomberg TV Europe | BloombergTV.us / Europe | yes | 1 | 1 | yes | 1280x720 | yes (XG) | — |
 | Bloomberg TV Australia | BloombergTV.us / Australia | yes | 1 | 1 | yes | 1280x720 | no | — |
-| Bloomberg Originals | BloombergOriginals.us / US | yes | 4 | 1 | yes | 1920x1080 | no | 3/4 failed: timeout (15s) |
+| Bloomberg Originals | BloombergOriginals.us / US | yes | 4 | 1 | yes | 1920x1080 | no | 3/4 could not be opened |
 | CNN | CNN.us / SD | yes | 2 | 2 | yes | 1280x720 | no | — |
-| CNN Brasil | CNNBrasil.br / SD | yes | 1 | 1 | yes | 1920x1080 | no | — |
-| CNN en Espanol | CNNenEspanol.us / SD | yes | 2 | 2 | yes | 1920x1080 | no | — |
+| CNN Brasil | CNNBrasil.br / SD | yes | 1 | 1 | yes | 1920x1080 | yes (oepg-brazil) | — |
+| CNN en Espanol | CNNenEspanol.us / SD | yes | 2 | 1 | yes | 1920x1080 | no | 1/2 could not be opened |
 | CNN Headlines | CNNHeadlines.us / SD | yes | 1 | 0 | no | — | no | Geo-blocked; [URL] Server returned 401 Unauthorized (authorization fai... |
 | CNN Indonesia | CNNIndonesia.id / SD | yes | 1 | 1 | yes | 1280x720 | no | — |
 | CNN International | CNNInternational.us / Europe | yes | 2 | 2 | yes | 1920x1080 | yes (O) | — |
 | CNN International North America | CNNInternational.us / NorthAmerica | yes | 1 | 1 | yes | 1920x1080 | yes (O) | — |
 | CNN News 18 | CNNNews18.in / SD | yes | 1 | 1 | yes | 1920x1080 | no | — |
 | CNN Originals | CNNOriginals.us / SD | yes | 1 | 1 | no | — | no | no decoded video frame |
-| CNN Portugal | CNNPortugal.pt / SD | yes | 1 | 1 | yes | 1280x720 | no | — |
-| BBC News | BBCNews.uk / any | yes | 17 | 4 | yes | 1920x1080 | yes (O) | Geo-blocked; 13/17 failed: [URL] Server returned 403 Forbidden (access denied) |
+| CNN Portugal | CNNPortugal.pt / SD | yes | 1 | 1 | yes | 1280x720 | yes (oepg-portugal) | — |
+| BBC News | BBCNews.uk / any | yes | 17 | 4 | yes | 1920x1080 | yes (O) | Geo-blocked; 13/17 could not be opened |
 | Sky News | SkyNews.uk / — | no | 0 | 0 | no | — | yes (PU) | Not in catalog (0 listable streams) |
 | CNBC | CNBC.us / — | no | 0 | 0 | no | — | no | Not in catalog (0 listable streams) |
-| NBC News NOW | NBCNewsNOW.us / SD | yes | 6 | 1 | yes | 1920x1080 | yes (PU) | Geo-blocked; 5/6 failed: timeout (15s) |
+| NBC News NOW | NBCNewsNOW.us / SD | yes | 6 | 1 | yes | 1920x1080 | yes (PU) | Geo-blocked; 5/6 could not be opened |
 | ABC News Live | ABCNewsLive.us / SD | yes | 2 | 0 | no | — | yes (PU) | Geo-blocked; [URL] Server returned 403 Forbidden (access denied) |
-| CBS News 24/7 | CBSNews247.us / SD | yes | 12 | 10 | yes | 1280x720 | no | 2/12 failed: timeout (15s) |
-| Fox News | FoxNewsChannel.us / SD | yes | 2 | 2 | yes | 960x540 | no | — |
-| Al Jazeera English | AlJazeera.qa / English | yes | 9 | 5 | yes | 1920x1080 | yes (O) | 4/9 failed: timeout (15s) |
-| France 24 English | France24.fr / English | yes | 14 | 13 | yes | 1920x1080 | no | 1/14 failed: [URL] Server returned 403 Forbidden (access denied) |
-| DW English | DW.de / English | yes | 9 | 5 | yes | 1920x1080 | no | 4/9 failed: no decoded video frame |
-| NHK World-Japan | NHKWorldJapan.jp / any | yes | 8 | 3 | yes | 1920x1080 | yes (O) | Geo-blocked; 5/8 failed: timeout (15s) |
-| Euronews English | EuronewsEnglish.fr / any | yes | 7 | 2 | yes | 1920x1080 | yes (PG) | 5/7 failed: timeout (15s) |
+| CBS News 24/7 | CBSNews247.us / SD | yes | 12 | 7 | yes | 1280x720 | yes (PU) | 5/12 could not be opened |
+| Fox News | FoxNewsChannel.us / SD | yes | 2 | 2 | yes | 960x540 | yes (oepg-unitedstates5) | — |
+| Al Jazeera English | AlJazeera.qa / English | yes | 9 | 5 | yes | 1920x1080 | yes (O) | 4/9 could not be opened |
+| France 24 English | France24.fr / English | yes | 14 | 4 | yes | 1920x1080 | yes (oepg-france) | 10/14 could not be opened |
+| DW English | DW.de / English | yes | 9 | 6 | yes | 1920x1080 | no | 3/9 could not be opened |
+| NHK World-Japan | NHKWorldJapan.jp / any | yes | 8 | 3 | yes | 1920x1080 | yes (O) | Geo-blocked; 5/8 could not be opened |
+| Euronews English | EuronewsEnglish.fr / any | yes | 7 | 3 | yes | 1920x1080 | yes (PG) | 4/7 could not be opened |
 | Reuters TV | ReutersTV.us / SD | yes | 5 | 1 | no | — | no | Geo-blocked; no decoded video frame |
 
 ## Individual streams
@@ -49,12 +49,12 @@ Streams appear in listing order within each channel. A response counts when ffpr
 | Bloomberg TV+ | 3 | 66e4bbba.wurl.com | no | — | timeout (15s) |
 | Bloomberg TV+ | 4 | d2d98ykcmmhgd4.cloudfront.net | no | — | timeout (15s) |
 | Bloomberg TV+ | 5 | jmp2.uk | no | — | timeout (15s) |
-| Bloomberg TV+ | 6 | jmp2.uk | yes | 1280x720 | decoded |
+| Bloomberg TV+ | 6 | jmp2.uk | yes | 1216x684 | decoded |
 | Bloomberg TV+ | 7 | cdn4.skygo.mn | yes | 1280x720 | decoded |
-| Bloomberg TV+ | 8 | jmp2.uk | no | — | timeout (15s) |
+| Bloomberg TV+ | 8 | jmp2.uk | yes | 1216x684 | decoded |
 | Bloomberg TV+ | 9 | jmp2.uk | no | — | timeout (15s) |
-| Bloomberg TV+ | 10 | jmp2.uk | no | — | timeout (15s) |
-| Bloomberg TV+ | 11 | jmp2.uk | no | — | timeout (15s) |
+| Bloomberg TV+ | 10 | jmp2.uk | yes | 1216x684 | decoded |
+| Bloomberg TV+ | 11 | jmp2.uk | yes | 1216x684 | decoded |
 | Bloomberg TV US | 1 | www.bloomberg.com | yes | 1280x720 | decoded |
 | Bloomberg TV US | 2 | mumbai-edge.smartplaytv.in | yes | 1280x720 | decoded |
 | Bloomberg TV US | 3 | tvsen6.aynaott.com | yes | 768x432 | decoded |
@@ -69,7 +69,7 @@ Streams appear in listing order within each channel. A response counts when ffpr
 | CNN | 2 | p13.usnlive.com | yes | 960x540 | decoded |
 | CNN Brasil | 1 | d25usgadhphvwi.cloudfront.net | yes | 1920x1080 | decoded |
 | CNN en Espanol | 1 | amg00803-cnnfast-amg00803c3-lg-es-5477.playouts.now.amagi.tv | yes | 1920x1080 | decoded |
-| CNN en Espanol | 2 | streaming.onnethn.com | yes | 720x720 | decoded |
+| CNN en Espanol | 2 | streaming.onnethn.com | no | — | timeout (15s) |
 | CNN Headlines | 1 | amg01918-cnnus-amg01918c1-vizio-us-1813.playouts.now.amagi.tv | no | — | [URL] Server returned 401 Unauthorized (authorization fai... |
 | CNN Indonesia | 1 | video.detik.com | yes | 1280x720 | decoded |
 | CNN International | 1 | d3bp6dwmpbdajl.cloudfront.net | yes | 1920x1080 | decoded |
@@ -103,18 +103,18 @@ Streams appear in listing order within each channel. A response counts when ffpr
 | NBC News NOW | 6 | jmp2.uk | no | — | timeout (15s) |
 | ABC News Live | 1 | pb-0n3n2ej0w8pl9.akamaized.net | no | — | [URL] Server returned 403 Forbidden (access denied) |
 | ABC News Live | 2 | jmp2.uk | no | — | timeout (15s) |
-| CBS News 24/7 | 1 | jmp2.uk | yes | 1216x684 | decoded |
-| CBS News 24/7 | 2 | jmp2.uk | yes | 1216x684 | decoded |
-| CBS News 24/7 | 3 | jmp2.uk | yes | 1216x684 | decoded |
-| CBS News 24/7 | 4 | jmp2.uk | yes | 1216x684 | decoded |
-| CBS News 24/7 | 5 | jmp2.uk | no | — | timeout (15s) |
-| CBS News 24/7 | 6 | jmp2.uk | yes | 1216x684 | decoded |
+| CBS News 24/7 | 1 | jmp2.uk | no | — | timeout (15s) |
+| CBS News 24/7 | 2 | jmp2.uk | no | — | timeout (15s) |
+| CBS News 24/7 | 3 | jmp2.uk | no | — | timeout (15s) |
+| CBS News 24/7 | 4 | jmp2.uk | yes | 1280x720 | decoded |
+| CBS News 24/7 | 5 | jmp2.uk | yes | 1280x720 | decoded |
+| CBS News 24/7 | 6 | jmp2.uk | yes | 1280x720 | decoded |
 | CBS News 24/7 | 7 | cbsn-us-vtt.cbsnstream.cbsnews.com | yes | 1280x720 | decoded |
 | CBS News 24/7 | 8 | cbsn-us.cbsnstream.cbsnews.com | no | — | timeout (15s) |
-| CBS News 24/7 | 9 | jmp2.uk | yes | 1216x684 | decoded |
-| CBS News 24/7 | 10 | jmp2.uk | yes | 1216x684 | decoded |
-| CBS News 24/7 | 11 | jmp2.uk | yes | 1216x684 | decoded |
-| CBS News 24/7 | 12 | jmp2.uk | yes | 1216x684 | decoded |
+| CBS News 24/7 | 9 | jmp2.uk | no | — | timeout (15s) |
+| CBS News 24/7 | 10 | jmp2.uk | yes | 854x480 | decoded |
+| CBS News 24/7 | 11 | jmp2.uk | yes | 1280x720 | decoded |
+| CBS News 24/7 | 12 | jmp2.uk | yes | 1280x720 | decoded |
 | Fox News | 1 | tvsen6.aynaott.com | yes | 768x432 | decoded |
 | Fox News | 2 | p14.usnlive.com | yes | 960x540 | decoded |
 | Al Jazeera English | 1 | live-hls-apps-aje-fa.getaj.net | no | — | timeout (15s) |
@@ -128,21 +128,21 @@ Streams appear in listing order within each channel. A response counts when ffpr
 | Al Jazeera English | 9 | dash4.antik.sk | yes | 1280x720 | decoded |
 | France 24 English | 1 | freem3u.xyz | yes | 1920x1080 | decoded |
 | France 24 English | 2 | live.france24.com | yes | 1920x1080 | decoded |
-| France 24 English | 3 | live.france24.com | yes | 1920x1080 | decoded |
+| France 24 English | 3 | live.france24.com | no | — | timeout (15s) |
 | France 24 English | 4 | amg00106-amg00106c1-samsung-nz-4151.playouts.now.amagi.tv | no | — | [URL] Server returned 403 Forbidden (access denied) |
-| France 24 English | 5 | amg00106-france24-france24-samsunguk-qvpp8.amagi.tv | yes | — | no decoded video frame |
-| France 24 English | 6 | live.france24.com | yes | 1280x720 | decoded |
-| France 24 English | 7 | live.france24.com | yes | 1280x720 | decoded |
-| France 24 English | 8 | mumbai-edge.smartplaytv.in | yes | 1280x720 | decoded |
-| France 24 English | 9 | a-cdn.klowdtv.com | yes | 1280x720 | decoded |
-| France 24 English | 10 | live.france24.com | yes | 1024x576 | decoded |
-| France 24 English | 11 | live.france24.com | yes | 1024x576 | decoded |
+| France 24 English | 5 | amg00106-france24-france24-samsunguk-qvpp8.amagi.tv | no | — | timeout (15s) |
+| France 24 English | 6 | live.france24.com | no | — | timeout (15s) |
+| France 24 English | 7 | live.france24.com | no | — | timeout (15s) |
+| France 24 English | 8 | mumbai-edge.smartplaytv.in | no | — | [URL] End of file |
+| France 24 English | 9 | a-cdn.klowdtv.com | no | — | timeout (15s) |
+| France 24 English | 10 | live.france24.com | no | — | timeout (15s) |
+| France 24 English | 11 | live.france24.com | no | — | timeout (15s) |
 | France 24 English | 12 | live.france24.com | yes | 640x360 | decoded |
-| France 24 English | 13 | live.france24.com | yes | 640x360 | decoded |
+| France 24 English | 13 | live.france24.com | no | — | timeout (15s) |
 | France 24 English | 14 | dash3.antik.sk | yes | 1280x720 | decoded |
 | DW English | 1 | amg01644-amg01644c1-amgplt0343.playout.now3.amagi.tv | yes | — | no decoded video frame |
 | DW English | 2 | dwamdstream102.akamaized.net | no | — | timeout (15s) |
-| DW English | 3 | freem3u.xyz | no | — | timeout (15s) |
+| DW English | 3 | freem3u.xyz | yes | 1920x1080 | decoded |
 | DW English | 4 | stream8.cinerama.uz | yes | 1920x1080 | decoded |
 | DW English | 5 | stream.mcquack.net | no | — | [URL] Server returned 403 Forbidden (access denied) |
 | DW English | 6 | cdn-7.pishow.tv | no | — | [URL] Input/output error |
@@ -150,17 +150,17 @@ Streams appear in listing order within each channel. A response counts when ffpr
 | DW English | 8 | mumt05.tangotv.in | yes | 720x720 | decoded |
 | DW English | 9 | tvsen6.aynaott.com | yes | 1280x720 | decoded |
 | NHK World-Japan | 1 | cdn.pishow.tv | no | — | timeout (15s) |
-| NHK World-Japan | 2 | masterpl.hls.nhkworld.jp | yes | 1920x1080 | decoded |
+| NHK World-Japan | 2 | masterpl.hls.nhkworld.jp | no | — | timeout (15s) |
 | NHK World-Japan | 3 | freem3u.xyz | yes | 1920x1080 | decoded |
 | NHK World-Japan | 4 | nhk.lls.pbs.org | no | — | timeout (15s) |
 | NHK World-Japan | 5 | media-osa.hls.nhkworld.jp | no | — | timeout (15s) |
 | NHK World-Japan | 6 | media-tyo.hls.nhkworld.jp | no | — | timeout (15s) |
-| NHK World-Japan | 7 | fta.ektv.in | no | — | timeout (15s) |
+| NHK World-Japan | 7 | fta.ektv.in | yes | 1920x1080 | decoded |
 | NHK World-Japan | 8 | mumt07.tangotv.in | yes | 720x720 | decoded |
 | Euronews English | 1 | jmp2.uk | no | — | timeout (15s) |
 | Euronews English | 2 | cdn-euronews.akamaized.net | no | — | timeout (15s) |
 | Euronews English | 3 | jmp2.uk | no | — | timeout (15s) |
-| Euronews English | 4 | jmp2.uk | no | — | timeout (15s) |
+| Euronews English | 4 | jmp2.uk | yes | 1280x720 | decoded |
 | Euronews English | 5 | a-cdn.klowdtv.com | yes | 1280x720 | decoded |
 | Euronews English | 6 | streams.sofast.tv | no | — | timeout (15s) |
 | Euronews English | 7 | dash4.antik.sk | yes | 1920x1080 | decoded |
