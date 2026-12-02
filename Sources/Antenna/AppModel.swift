@@ -19,7 +19,7 @@ final class AppModel: ObservableObject {
     private var availabilityTask: Task<Void, Never>?
     private var watchRecorded = false
 
-    @Published private(set) var catalog: Catalog
+    @Published private(set) var catalog: Catalog { didSet { availabilityCatalogRevision += 1 } }
     @Published private(set) var current: Channel?
     @Published var muted: Bool { didSet { applyAudio(); if persistAudio { prefs.muted = muted } } }
     @Published var volume: Float { didSet { applyAudio(); if persistAudio { prefs.volume = volume } } }
@@ -151,6 +151,15 @@ final class AppModel: ObservableObject {
         playerController.setAudio(muted: muted, volume: volume)
     }
 
+    private struct AvailabilityPriorityKey: Equatable {
+        var catalogRevision: Int
+        var directoryDate: Date?
+        var favorites: [String]
+        var visible: [String]
+        var active: [String]
+    }
+    private var availabilityCatalogRevision = 0
+    private var lastAvailabilityPriorities: AvailabilityPriorityKey?
     var availabilityDetails: DirectoryData?
     private var visibleAvailabilityRows: [String] = []
     private var activeAvailabilityRows: [String] = []
@@ -161,13 +170,17 @@ final class AppModel: ObservableObject {
         if let activeFilter { activeAvailabilityRows = activeFilter }
         let channels = catalog.channels, details = availabilityDetails, favorites = favorites
         let visible = visibleAvailabilityRows, active = activeAvailabilityRows
+        let key = AvailabilityPriorityKey(catalogRevision: availabilityCatalogRevision,
+            directoryDate: details?.fetchedAt, favorites: favorites, visible: visible, active: active)
+        guard key != lastAvailabilityPriorities else { return }
+        lastAvailabilityPriorities = key
         Task { await availabilityStore.updateChannels(channels, directory: details, favorites: favorites, onScreen: visible, activeFilter: active) }
     }
 
-    func popularityContext() -> PopularityContext {
+    func popularityContext(includeUnavailable: Bool = true) -> PopularityContext {
         PopularityContext(favorites: favorites, watched: popularityHistory.snapshot(), popular: popularityCatalog,
                           guideChannelIDs: Set(catalog.channels.filter { schedule.isCovered($0) }.map(\.id)),
-                          unavailableChannelIDs: Set(catalog.channels.filter { availability.status(for: $0).isUnavailable }.map(\.id)), now: Date())
+                          unavailableChannelIDs: includeUnavailable ? Set(catalog.channels.filter { availability.status(for: $0).isUnavailable }.map(\.id)) : [], now: Date())
     }
 
     // MARK: Favorites

@@ -56,7 +56,7 @@ final class GuideModel: ObservableObject {
         app.$favorites.dropFirst().sink { [weak self] _ in
             DispatchQueue.main.async { self?.recompute() }
         }.store(in: &cancellables)
-        app.$availability.dropFirst().sink { [weak self] _ in
+        app.$availability.dropFirst().throttle(for: .milliseconds(500), scheduler: RunLoop.main, latest: true).sink { [weak self] _ in
             DispatchQueue.main.async { self?.recompute(updateAvailability: false) }
         }.store(in: &cancellables)
         app.$popularityRevision.dropFirst().sink { [weak self] _ in
@@ -180,9 +180,9 @@ final class GuideModel: ObservableObject {
                 let detail = data.details[row.id]
                 extra[row.id] = [countryName(row.country ?? ""), detail?.network ?? "", detail?.city ?? ""] + (detail?.languages.map(\.name) ?? [])
             }
-            rows = PopularityRanking.rank(rows, query: filter.searchText, context: app.popularityContext(), additionalSearchFields: extra)
+            rows = PopularityRanking.rank(rows, query: filter.searchText, context: app.popularityContext(includeUnavailable: false), additionalSearchFields: extra)
         } else {
-            rows = PopularityRanking.rank(rows, context: app.popularityContext())
+            rows = PopularityRanking.rank(rows, context: app.popularityContext(includeUnavailable: false))
         }
         filteredRows = rows
         rows = app.availability.visibleChannels(rows)
