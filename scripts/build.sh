@@ -30,6 +30,7 @@ cp "$bin" "$app/Contents/MacOS/Antenna"
 [[ -f Resources/AppIcon.icns ]] || scripts/make-icon.sh Resources/icon-source.*(N[1])
 cp Resources/AppIcon.icns "$app/Contents/Resources/AppIcon.icns"
 cp Resources/guide-map.json "$app/Contents/Resources/guide-map.json"
+cp Resources/popular.json "$app/Contents/Resources/popular.json"
 version=$(cat VERSION 2>/dev/null || echo 1.0)
 cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
