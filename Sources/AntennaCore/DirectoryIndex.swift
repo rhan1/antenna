@@ -22,17 +22,34 @@ public struct DirectoryIndex: Sendable {
             counts[country, default: []].insert(identity)
             if let subdivision = detail?.subdivision { subs[subdivision, default: []].insert(identity) }
         }
-        let countryInfo = Dictionary(countries.map { ($0.code, $0) }, uniquingKeysWith: { a, _ in a })
-        let allCodes = Set(countries.map(\.code)).union(counts.keys).union(data.regions.flatMap(\.countries))
+        var countryInfo: [String: CatalogCountry] = [:]
+        var allCodes = Set<String>()
+        for country in countries {
+            if countryInfo[country.code] == nil { countryInfo[country.code] = country }
+            allCodes.insert(country.code)
+        }
+        for code in counts.keys { allCodes.insert(code) }
+        for region in data.regions { for code in region.countries { allCodes.insert(code) } }
         var nodes: [String: CountryNode] = [:]
         for code in allCodes {
-            let children = data.subdivisions.filter { $0.country == code }.map { SubdivisionNode(code: $0.code, name: $0.name, count: subs[$0.code]?.count ?? 0) }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+            var children: [SubdivisionNode] = []
+            for subdivision in data.subdivisions where subdivision.country == code {
+                children.append(SubdivisionNode(code: subdivision.code, name: subdivision.name, count: subs[subdivision.code]?.count ?? 0))
+            }
+            children.sort { (a: SubdivisionNode, b: SubdivisionNode) -> Bool in a.name.localizedStandardCompare(b.name) == .orderedAscending }
             nodes[code] = CountryNode(code: code, name: countryInfo[code]?.name ?? code, flag: countryInfo[code]?.flag ?? "", count: counts[code]?.count ?? 0, subdivisions: children)
         }
-        let regions = data.regions.map { region in
-            let children = region.countries.compactMap { nodes[$0] }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
-            return RegionNode(code: region.code, name: region.name, count: children.reduce(0) { $0 + $1.count }, countries: children)
-        }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        var regions: [RegionNode] = []
+        for region in data.regions {
+            var children: [CountryNode] = []
+            var total = 0
+            for code in region.countries {
+                if let node = nodes[code] { children.append(node); total += node.count }
+            }
+            children.sort { (a: CountryNode, b: CountryNode) -> Bool in a.name.localizedStandardCompare(b.name) == .orderedAscending }
+            regions.append(RegionNode(code: region.code, name: region.name, count: total, countries: children))
+        }
+        regions.sort { (a: RegionNode, b: RegionNode) -> Bool in a.name.localizedStandardCompare(b.name) == .orderedAscending }
         return DirectoryIndex(regions: regions, international: CountryNode(code: "", name: "International", flag: "", count: internationalIDs.count, subdivisions: []), countriesByCode: nodes)
     }
 }

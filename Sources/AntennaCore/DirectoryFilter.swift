@@ -15,10 +15,26 @@ public struct DirectoryFilter: Hashable, Sendable {
         self.searchText = searchText; self.favoritesOnly = favoritesOnly; self.region = region; self.country = country; self.subdivision = subdivision; self.category = category; self.language = language; self.minQualityLines = minQualityLines; self.hasGuideOnly = hasGuideOnly
     }
     public func apply(to channels: [Channel], data: DirectoryData, index: DirectoryIndex, favorites: [String], hasGuide: (Channel) -> Bool, sort: DirectorySort) -> [Channel] {
-        let regionCountries = region.map { Set(index.countries(inRegion: $0).map(\.code)) }
-        let favoriteOrder = favoritesOnly ? Dictionary(favorites.enumerated().map { ($0.element, $0.offset) }, uniquingKeysWith: { a, _ in a }) : [:]
-        let tokens = searchText.split(whereSeparator: { $0.isWhitespace }).map { String($0).folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current) }
-        let countryNames = (!tokens.isEmpty || sort == .country) ? Dictionary(index.regions.flatMap(\.countries).map { ($0.code, $0.name) }, uniquingKeysWith: { a, _ in a }) : [:]
+        var regionCountries: Set<String>?
+        if let region {
+            var codes = Set<String>()
+            for node in index.countries(inRegion: region) { codes.insert(node.code) }
+            regionCountries = codes
+        }
+        var favoriteOrder: [String: Int] = [:]
+        if favoritesOnly {
+            for (offset, id) in favorites.enumerated() where favoriteOrder[id] == nil { favoriteOrder[id] = offset }
+        }
+        var tokens: [String] = []
+        for part in searchText.split(whereSeparator: { $0.isWhitespace }) {
+            tokens.append(String(part).folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current))
+        }
+        var countryNames: [String: String] = [:]
+        if !tokens.isEmpty || sort == .country {
+            for regionNode in index.regions {
+                for node in regionNode.countries where countryNames[node.code] == nil { countryNames[node.code] = node.name }
+            }
+        }
         var results: [(Channel, Bool)] = []
         for row in channels {
             let details = data.details[row.id]
@@ -34,8 +50,16 @@ public struct DirectoryFilter: Hashable, Sendable {
             if hasGuideOnly && !guide { continue }
             if !tokens.isEmpty {
                 let haystack = DirectorySearchCache.shared.haystack(for: row, stamp: data.fetchedAt) {
-                    let fields = [row.name, rowCountry ?? "", rowCountry.flatMap { countryNames[$0] } ?? "", details?.network ?? "", details?.city ?? ""] + row.altNames + row.categories + (details?.languages.map(\.name) ?? [])
-                    return fields.map { $0.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current) }.joined(separator: "\u{1}")
+                    var fields: [String] = [row.name, rowCountry ?? ""]
+                    if let code = rowCountry, let countryName = countryNames[code] { fields.append(countryName) }
+                    fields.append(details?.network ?? "")
+                    fields.append(details?.city ?? "")
+                    fields.append(contentsOf: row.altNames)
+                    fields.append(contentsOf: row.categories)
+                    if let languages = details?.languages { for language in languages { fields.append(language.name) } }
+                    var folded: [String] = []
+                    for field in fields { folded.append(field.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current)) }
+                    return folded.joined(separator: "\u{1}")
                 }
                 if !tokens.allSatisfy({ haystack.contains($0) }) { continue }
             }
@@ -47,7 +71,10 @@ public struct DirectoryFilter: Hashable, Sendable {
             if favoritesOnly { return (favoriteOrder[a.0.id] ?? .max) < (favoriteOrder[b.0.id] ?? .max) }
             if sort == .hasGuideFirst && a.1 != b.1 { return a.1 }
             if sort == .country {
-                let ac = countryNames[a.0.country ?? ""] ?? a.0.country ?? "", bc = countryNames[b.0.country ?? ""] ?? b.0.country ?? ""
+                let aCode: String = a.0.country ?? ""
+                let bCode: String = b.0.country ?? ""
+                let ac: String = countryNames[aCode] ?? aCode
+                let bc: String = countryNames[bCode] ?? bCode
                 if ac != bc { return ac < bc }
             }
             return a.0.name < b.0.name

@@ -12,6 +12,7 @@ Swift, SwiftUI + AppKit + AVFoundation. macOS 26. No third-party code.
 There is no download; you build your own copy, which takes about a minute and avoids the "unidentified developer" warning.
 
 1. A Mac on macOS 26 with Apple's command-line tools: `xcode-select --install`
+   (developed with Swift 6.4; if your Swift is older and the build stops with a compile error, update the command-line tools or open an issue with the error)
 2. `git clone https://github.com/rhan1/antenna.git && cd antenna`
 3. `scripts/build.sh && cp -R build/Antenna.app /Applications/`
 
