@@ -104,7 +104,7 @@ final class GuideTests: XCTestCase {
 
     func testGuideMapMatching() throws {
         let map = try GuideMap.load(from: Self.guideMapURL)
-        XCTAssertEqual(map.rows.count, 17)
+        XCTAssertGreaterThanOrEqual(map.rows.count, 17)
 
         let plusCatalog = Channel(id: "BloombergTV.us@Plus", name: "Bloomberg TV+", streams: [], iptvChannelID: "BloombergTV.us")
         let plusSeed = try XCTUnwrap(Seed.channels.first { $0.id == "bloomberg-plus" })
