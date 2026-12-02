@@ -227,13 +227,13 @@ final class PlayerController: ObservableObject {
         guard let channel, channel.streams.indices.contains(streamIndex) else { return }
         detachItem()
         currentStreamIndex = streamIndex
+        resolvedFormatVariant = nil
         observedSuccess = false
         let stream = channel.streams[streamIndex]
         if mpvOnlyStreams.contains(streamIndex) || MPVEnginePolicy.initialEngine(for: stream.url, mpvAvailable: MPVEngine.isAvailable) == .mpv {
             startMPV(stream)
             return
         }
-        resolvedFormatVariant = nil
         // Check a 4K candidate before AVPlayer opens its media connections.
         // Other HLS streams retain the existing immediate AVPlayer path.
         let is4KCandidate = stream.url.absoluteString == Seed.plus4K ||
