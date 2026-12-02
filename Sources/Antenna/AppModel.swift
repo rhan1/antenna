@@ -48,7 +48,7 @@ final class AppModel: ObservableObject {
         self.schedule = schedule
         self.logos = logos
         self.persistAudio = !forceMuted
-        self.catalog = store.loadCached()
+        self.catalog = Self.playbackCatalog(store.loadCached())
         self.muted = forceMuted ? true : prefs.muted
         self.volume = prefs.volume
         self.favorites = prefs.favorites
@@ -98,7 +98,7 @@ final class AppModel: ObservableObject {
         Task {
             do {
                 let fresh = try await store.refresh(force: force)
-                self.catalog = fresh
+                self.catalog = Self.playbackCatalog(fresh)
                 self.catalogStatus = ""
                 self.updateAvailabilityPriorities()
             } catch {
@@ -107,11 +107,23 @@ final class AppModel: ObservableObject {
         }
     }
 
-    func setCatalogForTesting(_ c: Catalog) { catalog = c }
+    private static func playbackCatalog(_ value: Catalog) -> Catalog {
+        var catalog = value
+        catalog.channels = value.channels.map { original in
+            var channel = original
+            channel.streams = MPVEnginePolicy.streams(for: channel, mpvAvailable: MPVEngine.isAvailable)
+            return channel
+        }
+        return catalog
+    }
+
+    func setCatalogForTesting(_ c: Catalog) { catalog = Self.playbackCatalog(c) }
 
     // MARK: Playback
 
-    func play(_ channel: Channel) {
+    func play(_ original: Channel) {
+        var channel = original
+        channel.streams = MPVEnginePolicy.streams(for: channel, mpvAvailable: MPVEngine.isAvailable)
         current = channel
         watchRecorded = false
         prefs.noteWatched(channel.id)
