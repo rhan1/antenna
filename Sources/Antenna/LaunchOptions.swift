@@ -1,0 +1,96 @@
+import CoreGraphics
+import Foundation
+
+/// Command-line options. Normal launches pass none; `--self-test` is for unattended proof runs.
+struct LaunchOptions {
+    var selfTestSeconds: Double?
+    var muted = false
+    var channel: String?
+    var frame: CGRect?
+    var out: String?
+    var dataDir: String?
+    var refreshCatalog = false
+    var pointer: CGPoint?
+    var defaultsSuite: String?
+    var capture: String?
+    var captureAt: Double?
+    var showBrowser = false
+    var browserSearch: String?
+    var browserSection: String?
+    var browserSelect: String?
+    var captureBrowser: String?
+    var dumpMenus: String?
+    var offlineCatalog = false
+    var openGuide = false
+    var filterCountry: String?
+    var selectRow: Int?
+    var quickSwitch: String?
+    var shot: String?
+    var shotAt: Double?
+    var guideSize: CGSize?
+    var favoritesOnly = false
+    var popOutAt: Double?
+
+    var isSelfTest: Bool { selfTestSeconds != nil }
+
+    static func parse(_ args: [String]) -> LaunchOptions {
+        var o = LaunchOptions()
+        var i = 1
+        func value() -> String? {
+            guard i + 1 < args.count else { return nil }
+            i += 1
+            return args[i]
+        }
+        while i < args.count {
+            switch args[i] {
+            case "--self-test": o.selfTestSeconds = value().flatMap(Double.init)
+            case "--muted": o.muted = true
+            case "--channel": o.channel = value()
+            case "--frame":
+                if let v = value() {
+                    let p = v.split(separator: ",").compactMap { Double($0.trimmingCharacters(in: .whitespaces)) }
+                    if p.count == 4 { o.frame = CGRect(x: p[0], y: p[1], width: p[2], height: p[3]) }
+                }
+            case "--out": o.out = value()
+            case "--data-dir": o.dataDir = value()
+            case "--refresh-catalog": o.refreshCatalog = true
+            case "--offline-catalog": o.offlineCatalog = true
+            case "--pointer":
+                if let v = value() {
+                    let p = v.split(separator: ",").compactMap { Double($0.trimmingCharacters(in: .whitespaces)) }
+                    if p.count == 2 { o.pointer = CGPoint(x: p[0], y: p[1]) }
+                }
+            case "--defaults-suite": o.defaultsSuite = value()
+            case "--capture": o.capture = value()
+            case "--capture-at": o.captureAt = value().flatMap(Double.init)
+            case "--show-browser": o.showBrowser = true
+            case "--browser-search": o.browserSearch = value()
+            case "--browser-section": o.browserSection = value()
+            case "--browser-select": o.browserSelect = value()
+            case "--capture-browser": o.captureBrowser = value()
+            case "--open-guide": o.openGuide = true
+            case "--filter-country": o.filterCountry = value()
+            case "--select-row": o.selectRow = value().flatMap(Int.init)
+            case "--quick-switch": o.quickSwitch = value()
+            case "--shot": o.shot = value()
+            case "--shot-at": o.shotAt = value().flatMap(Double.init)
+            case "--guide-size":
+                if let v = value() {
+                    let p = v.split(separator: ",", omittingEmptySubsequences: false)
+                    if p.count == 2,
+                       let width = Double(p[0].trimmingCharacters(in: .whitespaces)),
+                       let height = Double(p[1].trimmingCharacters(in: .whitespaces)),
+                       width.isFinite, height.isFinite, width > 0, height > 0 {
+                        o.guideSize = CGSize(width: width, height: height)
+                    }
+                }
+            case "--favorites-only": o.favoritesOnly = true
+            case "--pop-out-at": o.popOutAt = value().flatMap(Double.init)
+            case "--dump-menus": o.dumpMenus = value()
+            default: break // Finder may pass -psn_… and similar; ignore anything unknown.
+            }
+            i += 1
+        }
+        return o
+    }
+}

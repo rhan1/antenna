@@ -1,0 +1,252 @@
+import AntennaCore
+import AppKit
+import Combine
+
+private final class QuickSwitchPanel: NSPanel {
+    var handleKey: ((NSEvent) -> Bool)?
+    override var canBecomeKey: Bool { true }
+    override func sendEvent(_ event: NSEvent) {
+        if event.type == .keyDown, handleKey?(event) == true { return }
+        super.sendEvent(event)
+    }
+}
+
+private final class QuickSwitchRow: NSView {
+    var onWatch: (() -> Void)?
+    weak var star: NSButton?
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        guard bounds.contains(convert(point, from: superview)) else { return nil }
+        if let star, star.frame.contains(convert(point, from: superview)) { return star }
+        return self
+    }
+
+    override func mouseDown(with event: NSEvent) { onWatch?() }
+}
+
+@MainActor
+final class QuickSwitchController: NSObject, NSWindowDelegate, NSTextFieldDelegate {
+    private let model: AppModel
+    private let nowTitle: (Channel) -> String?
+    private let flag: (String) -> String
+    private let openGuide: () -> Void
+    private let panel: QuickSwitchPanel
+    private let field = NSTextField()
+    private let scroll = NSScrollView()
+    private let rowsView = NSView()
+    private var results: [Channel] = []
+    private var selected = 0
+    private var screen: NSScreen?
+    private var cancellables: Set<AnyCancellable> = []
+    private let width: CGFloat = 520
+    private let headerHeight: CGFloat = 50
+    private let rowHeight: CGFloat = 48
+    private let footerHeight: CGFloat = 35
+    private let accent = NSColor(srgbRed: 46/255, green: 184/255, blue: 176/255, alpha: 1)
+
+    init(model: AppModel, nowTitle: @escaping (Channel) -> String?, flag: @escaping (String) -> String, openGuide: @escaping () -> Void) {
+        self.model = model
+        self.nowTitle = nowTitle
+        self.flag = flag
+        self.openGuide = openGuide
+        panel = QuickSwitchPanel(contentRect: NSRect(x: 0, y: 0, width: 520, height: 85), styleMask: [.borderless], backing: .buffered, defer: false)
+        super.init()
+        panel.delegate = self
+        panel.isReleasedWhenClosed = false
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = true
+        panel.level = .normal
+        panel.handleKey = { [weak self] in self?.handleKey($0) ?? false }
+
+        let background = NSVisualEffectView()
+        background.material = .hudWindow
+        background.blendingMode = .behindWindow
+        background.state = .active
+        background.appearance = NSAppearance(named: .darkAqua)
+        background.wantsLayer = true
+        background.layer?.cornerRadius = 12
+        background.layer?.masksToBounds = true
+        panel.contentView = background
+
+        field.placeholderString = "Search channels"
+        field.font = .systemFont(ofSize: 17, weight: .medium)
+        field.textColor = .white
+        field.isBordered = false
+        field.drawsBackground = false
+        field.focusRingType = .none
+        field.delegate = self
+        background.addSubview(field)
+
+        scroll.drawsBackground = false
+        scroll.hasVerticalScroller = true
+        scroll.autohidesScrollers = true
+        scroll.borderType = .noBorder
+        scroll.documentView = rowsView
+        background.addSubview(scroll)
+        model.$catalog.dropFirst().sink { [weak self] _ in
+            DispatchQueue.main.async { self?.refresh() }
+        }.store(in: &cancellables)
+        model.$favorites.dropFirst().sink { [weak self] _ in
+            DispatchQueue.main.async { self?.refresh() }
+        }.store(in: &cancellables)
+    }
+
+    var isOpen: Bool { panel.isVisible }
+    var panelWindow: NSWindow? { panel }
+    var panelLevelRawValue: Int { isOpen ? panel.level.rawValue : 0 }
+    var resultNames: [String] { results.map(\.name) }
+
+    func show(on screen: NSScreen?) {
+        self.screen = screen ?? NSScreen.main ?? NSScreen.screens.first
+        field.stringValue = ""
+        results = []
+        selected = 0
+        refresh()
+        panel.level = .floating
+        panel.makeKeyAndOrderFront(nil)
+        panel.makeFirstResponder(field)
+    }
+
+    func close() {
+        panel.orderOut(nil)
+        panel.level = .normal
+    }
+
+    func setQueryForTesting(_ text: String) {
+        field.stringValue = text
+        results = []
+        selected = 0
+        refresh()
+    }
+
+    func windowDidResignKey(_ notification: Notification) { close() }
+    func controlTextDidChange(_ notification: Notification) { results = []; selected = 0; refresh() }
+
+    private func refresh() {
+        let previousID = results.indices.contains(selected) ? results[selected].id : nil
+        results = QuickSwitchRanking.rank(model.catalog.channels, query: field.stringValue, favorites: model.favorites)
+        if let previousID, let index = results.firstIndex(where: { $0.id == previousID }) { selected = index }
+        else { selected = min(selected, max(0, results.count - 1)) }
+        render()
+    }
+
+    private func render() {
+        guard let background = panel.contentView else { return }
+        let height = headerHeight + CGFloat(min(results.count, 8)) * rowHeight + footerHeight
+        let visible = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: width, height: height)
+        panel.setFrame(NSRect(x: visible.midX - width / 2, y: visible.maxY - visible.height * 0.28 - height, width: width, height: height), display: true)
+        field.frame = NSRect(x: 38, y: height - headerHeight + 13, width: width - 54, height: 24)
+        background.subviews.filter { $0.identifier?.rawValue == "quick-switch-decoration" }.forEach { $0.removeFromSuperview() }
+        let searchIcon = label("⌕", size: 22, color: .lightGray)
+        searchIcon.identifier = NSUserInterfaceItemIdentifier("quick-switch-decoration")
+        searchIcon.frame = NSRect(x: 14, y: height - headerHeight + 11, width: 24, height: 27)
+        background.addSubview(searchIcon)
+        let footer = label("↑↓ choose · ↩ watch · ⌘↩ favorite · ⌘G guide · esc close", size: 11, color: .lightGray)
+        footer.identifier = NSUserInterfaceItemIdentifier("quick-switch-decoration")
+        footer.frame = NSRect(x: 14, y: 10, width: width - 28, height: 16)
+        background.addSubview(footer)
+        scroll.frame = NSRect(x: 0, y: footerHeight, width: width, height: CGFloat(min(results.count, 8)) * rowHeight)
+        rowsView.frame = NSRect(x: 0, y: 0, width: width, height: CGFloat(results.count) * rowHeight)
+        rowsView.subviews.forEach { $0.removeFromSuperview() }
+        for (index, channel) in results.enumerated() {
+            let row = makeRow(channel, index: index)
+            row.frame = NSRect(x: 0, y: CGFloat(results.count - index - 1) * rowHeight, width: width, height: rowHeight)
+            rowsView.addSubview(row)
+        }
+        if results.indices.contains(selected) {
+            rowsView.scrollToVisible(NSRect(x: 0, y: CGFloat(results.count - selected - 1) * rowHeight, width: width, height: rowHeight))
+        }
+    }
+
+    private func label(_ text: String, size: CGFloat, color: NSColor = .white, weight: NSFont.Weight = .regular) -> NSTextField {
+        let label = NSTextField(labelWithString: text)
+        label.font = .systemFont(ofSize: size, weight: weight)
+        label.textColor = color
+        label.lineBreakMode = .byTruncatingTail
+        return label
+    }
+
+    private func makeRow(_ channel: Channel, index: Int) -> NSView {
+        let row = QuickSwitchRow()
+        row.onWatch = { [weak self] in self?.watch(index) }
+        row.wantsLayer = true
+        row.layer?.backgroundColor = (index == selected ? accent.withAlphaComponent(0.25) : .clear).cgColor
+        let logo = NSImageView(frame: NSRect(x: 14, y: 10, width: 28, height: 28))
+        logo.imageScaling = .scaleProportionallyUpOrDown
+        logo.wantsLayer = true
+        logo.layer?.cornerRadius = 6
+        logo.layer?.backgroundColor = NSColor.white.withAlphaComponent(0.12).cgColor
+        let monogram = label(String(channel.name.prefix(1)).uppercased(), size: 15, weight: .bold)
+        monogram.alignment = .center
+        monogram.frame = NSRect(x: 0, y: 5, width: 28, height: 18)
+        logo.addSubview(monogram)
+        row.addSubview(logo)
+        if let url = channel.logoURL {
+            if let image = model.logos.cached(url) { logo.image = image; monogram.isHidden = true }
+            else {
+                Task { [weak logo, weak monogram, weak self] in
+                    guard let self, let image = await self.model.logos.image(for: url), let logo else { return }
+                    logo.image = image
+                    monogram?.isHidden = true
+                }
+            }
+        }
+        let title = label(channel.name + (channel.country.map { "  " + flag($0) } ?? ""), size: 14, weight: .semibold)
+        title.frame = NSRect(x: 52, y: 25, width: width - 110, height: 18)
+        row.addSubview(title)
+        var details: [String] = []
+        if let now = nowTitle(channel), !now.isEmpty { details.append("Now: \(now)") }
+        if let category = channel.categories.first, !category.isEmpty { details.append(category.capitalized) }
+        if let quality = channel.qualityLabel { details.append(quality) }
+        if !details.isEmpty {
+            let subtitle = label(details.joined(separator: " · "), size: 11, color: .lightGray)
+            subtitle.frame = NSRect(x: 52, y: 7, width: width - 110, height: 16)
+            row.addSubview(subtitle)
+        }
+        let star = NSButton(frame: NSRect(x: width - 42, y: 9, width: 30, height: 30))
+        star.isBordered = false
+        star.title = model.isFavorite(channel.id) ? "★" : "☆"
+        star.font = .systemFont(ofSize: 20)
+        star.contentTintColor = model.isFavorite(channel.id) ? accent : .lightGray
+        star.tag = index
+        star.target = self
+        star.action = #selector(toggleRow(_:))
+        row.addSubview(star)
+        row.star = star
+        return row
+    }
+
+    private func watch(_ index: Int) {
+        guard results.indices.contains(index) else { return }
+        model.play(results[index]); close()
+    }
+
+    @objc private func toggleRow(_ sender: NSButton) {
+        guard results.indices.contains(sender.tag) else { return }
+        selected = sender.tag
+        model.toggleFavorite(results[sender.tag].id)
+        refresh()
+    }
+
+    private func handleKey(_ event: NSEvent) -> Bool {
+        let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
+        if modifiers == .command, event.charactersIgnoringModifiers?.lowercased() == "g" {
+            close(); openGuide(); return true
+        }
+        if modifiers == .command, (event.keyCode == 36 || event.keyCode == 76) {
+            if results.indices.contains(selected) { model.toggleFavorite(results[selected].id); refresh() }
+            return true
+        }
+        guard modifiers.isEmpty else { return false }
+        switch event.keyCode {
+        case 53: close(); return true
+        case 126: selected = max(0, selected - 1); render(); return true
+        case 125: selected = min(max(0, results.count - 1), selected + 1); render(); return true
+        case 36, 76:
+            if results.indices.contains(selected) { model.play(results[selected]); close() }
+            return true
+        default: return false
+        }
+    }
+}

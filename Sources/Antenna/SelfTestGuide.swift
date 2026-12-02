@@ -1,0 +1,163 @@
+import AppKit
+import AVFoundation
+
+@MainActor protocol GuideSelfTestProbe: AnyObject {
+    var guideWindow: NSWindow? { get }
+    var isGuideOpen: Bool { get }
+    var dockedPictureSize: CGSize { get }
+    var rowsListed: Int { get }
+    var rowsWithGuide: Int { get }
+    var listedCountryCodes: [String?] { get }
+    func openGuideForTesting()
+    func applyCountryFilterForTesting(_ code: String)
+    func setFavoritesOnlyForTesting(_ on: Bool)
+    func selectRowForTesting(_ index: Int)
+    func popOutForTesting()
+    func setContentSizeForTesting(_ size: CGSize)
+}
+
+@MainActor protocol QuickSwitchSelfTestProbe: AnyObject {
+    var panelWindow: NSWindow? { get }
+    var isOpen: Bool { get }
+    var panelLevelRawValue: Int { get }
+    var resultNames: [String] { get }
+    func openForTesting(query: String)
+    func closeForTesting()
+}
+
+private final class ItemChangeCounter: @unchecked Sendable {
+    // KVO can deliver on the thread that replaces the item, outside the main actor.
+    private let lock = NSLock()
+    private var count = 0
+    func record() { lock.lock(); count += 1; lock.unlock() }
+    var hasChanged: Bool { lock.lock(); defer { lock.unlock() }; return count > 0 }
+}
+
+@MainActor final class PlayerContinuityProbe {
+    private let player: AVPlayer
+    private var playerID: ObjectIdentifier?
+    private var itemID: ObjectIdentifier?
+    private var changes = ItemChangeCounter()
+    private var observation: NSKeyValueObservation?
+
+    init(player: AVPlayer) { self.player = player }
+
+    func mark() {
+        observation = nil
+        playerID = ObjectIdentifier(player)
+        itemID = player.currentItem.map(ObjectIdentifier.init)
+        let counter = ItemChangeCounter()
+        changes = counter
+        observation = player.observe(\.currentItem, options: [.old, .new]) { _, change in
+            // Keep replacements latched even if the original item is later restored.
+            if change.oldValue.flatMap({ $0 }).map(ObjectIdentifier.init) != change.newValue.flatMap({ $0 }).map(ObjectIdentifier.init) {
+                counter.record()
+            }
+        }
+    }
+
+    var restarted: Bool {
+        guard let playerID else { return false }
+        return playerID != ObjectIdentifier(player) || itemID != player.currentItem.map(ObjectIdentifier.init) || changes.hasChanged
+    }
+}
+
+enum WindowShot {
+    @MainActor static func write(_ window: NSWindow, to path: String) -> Bool {
+        writeComposited(window, videoFrame: nil, videoRect: .zero, to: path)
+    }
+
+    @MainActor static func writeComposited(_ window: NSWindow, videoFrame: CGImage?, videoRect: CGRect, to path: String) -> Bool {
+        guard let content = window.contentView else { return false }
+        let view = content.superview ?? content
+        view.layoutSubtreeIfNeeded()
+        guard let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return false }
+        view.cacheDisplay(in: view.bounds, to: bitmap)
+        if let videoFrame {
+            guard let context = NSGraphicsContext(bitmapImageRep: bitmap) else { return false }
+            NSGraphicsContext.saveGraphicsState()
+            defer { NSGraphicsContext.restoreGraphicsState() }
+            NSGraphicsContext.current = context
+            // Conversion handles flipped content views and the frame's title bar inset.
+            // The bitmap context uses bottom-left coordinates and scales to backing pixels.
+            var rect = view.convert(videoRect, from: content)
+            rect.origin.x -= view.bounds.minX
+            rect.origin.y -= view.bounds.minY
+            if view.isFlipped { rect.origin.y = view.bounds.height - rect.maxY }
+            let image = NSImage(cgImage: videoFrame, size: rect.size)
+            image.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1)
+        }
+        guard let data = bitmap.representation(using: .png, properties: [:]) else { return false }
+        do { try data.write(to: URL(fileURLWithPath: path), options: .atomic); return true } catch { return false }
+    }
+}
+
+@MainActor enum SelfTestGuide {
+    // Retain query-time results because closing the panel may clear its model.
+    private static var quickSwitchResults: [String] = []
+
+    static func schedule(options: LaunchOptions, guide: GuideSelfTestProbe?, quickSwitch: QuickSwitchSelfTestProbe?, continuity: PlayerContinuityProbe, shotWindow: @escaping () -> NSWindow?, shotWriter: @escaping (NSWindow, String) -> Bool) {
+        quickSwitchResults = []
+        if options.openGuide {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                continuity.mark()
+                guide?.openGuideForTesting()
+            }
+        }
+        if let size = options.guideSize {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) { guide?.setContentSizeForTesting(size) }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
+            if let code = options.filterCountry { guide?.applyCountryFilterForTesting(code) }
+            if options.favoritesOnly { guide?.setFavoritesOnlyForTesting(true) }
+        }
+        if let row = options.selectRow {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 5) { guide?.selectRowForTesting(row) }
+        }
+        if let query = options.quickSwitch {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 5) {
+                quickSwitch?.openForTesting(query: query)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                    quickSwitchResults = Array((quickSwitch?.resultNames ?? []).prefix(10))
+                }
+            }
+        }
+        if let at = options.popOutAt, at.isFinite {
+            DispatchQueue.main.asyncAfter(deadline: .now() + max(0, at)) { guide?.popOutForTesting() }
+        }
+        if let path = options.shot {
+            let at = options.shotAt ?? ((options.selfTestSeconds ?? 30) - 2)
+            if at.isFinite {
+                DispatchQueue.main.asyncAfter(deadline: .now() + max(0, at)) {
+                    if let window = shotWindow() { _ = shotWriter(window, path) }
+                }
+            }
+        }
+    }
+
+    static func fields(guide: GuideSelfTestProbe?, quickSwitch: QuickSwitchSelfTestProbe?, continuity: PlayerContinuityProbe) -> [String: Any] {
+        if quickSwitch?.isOpen == true {
+            // Results as listed right before closing (the catalog may have arrived after the 1 s capture).
+            let live = Array((quickSwitch?.resultNames ?? []).prefix(10))
+            if !live.isEmpty { quickSwitchResults = live }
+            quickSwitch?.closeForTesting()
+        }
+        var counts: [String: Int] = [:]
+        for code in guide?.listedCountryCodes ?? [] { counts[code ?? "none", default: 0] += 1 }
+        let topCounts = Dictionary(uniqueKeysWithValues: counts.sorted {
+            $0.value == $1.value ? $0.key < $1.key : $0.value > $1.value
+        }.prefix(10).map { ($0.key, $0.value) })
+        let size = guide?.dockedPictureSize ?? .zero
+        return [
+            "guideOpen": guide?.isGuideOpen ?? false,
+            "dockedPictureSize": [Int(size.width), Int(size.height)],
+            "playerRestarted": continuity.restarted,
+            "rowsListed": guide?.rowsListed ?? 0,
+            "rowsWithGuide": guide?.rowsWithGuide ?? 0,
+            "rowsCountryCounts": topCounts,
+            "quickSwitchOpen": quickSwitch?.isOpen ?? false,
+            "quickSwitchLevel": quickSwitch?.panelLevelRawValue ?? 0,
+            "quickSwitchResults": quickSwitchResults,
+        ]
+    }
+}

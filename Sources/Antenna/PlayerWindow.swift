@@ -1,0 +1,501 @@
+import AVFoundation
+import AntennaCore
+import AppKit
+import Combine
+import SwiftUI
+
+/// Borderless, normal-level window that shows only the video.
+final class PlayerWindow: NSWindow {
+    static let cornerRadius: CGFloat = 10
+
+    init(frame: NSRect) {
+        super.init(contentRect: frame, styleMask: [.borderless, .resizable, .miniaturizable], backing: .buffered, defer: false)
+        level = .normal // never floating; no "always on top" exists in v1
+        isOpaque = false
+        backgroundColor = .clear
+        hasShadow = true
+        isMovableByWindowBackground = false // dragging is handled by PlayerRootView so the mute button never drags
+        isReleasedWhenClosed = false
+        title = "Antenna"
+        contentAspectRatio = NSSize(width: 16, height: 9)
+        minSize = NSSize(width: FrameRules.minSize.width, height: FrameRules.minSize.height)
+        collectionBehavior = [.managed, .participatesInCycle, .fullScreenNone]
+        tabbingMode = .disallowed
+    }
+
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { true }
+}
+
+// MARK: - Coordinate helpers
+
+enum ScreenGeometry {
+    /// Height of the primary display (the one at AppKit origin 0,0), used to flip between AppKit and Quartz coordinates.
+    static var primaryHeight: CGFloat {
+        (NSScreen.screens.first { $0.frame.origin == .zero } ?? NSScreen.screens.first)?.frame.height ?? 0
+    }
+
+    /// AppKit (bottom-left origin) -> global top-left origin.
+    static func topLeftRect(fromAppKit r: NSRect) -> CGRect {
+        CGRect(x: r.minX, y: primaryHeight - r.maxY, width: r.width, height: r.height)
+    }
+
+    /// Global top-left origin -> AppKit (bottom-left origin).
+    static func appKitRect(fromTopLeft r: CGRect) -> NSRect {
+        NSRect(x: r.minX, y: primaryHeight - r.minY - r.height, width: r.width, height: r.height)
+    }
+
+    static var displays: [DisplayInfo] {
+        NSScreen.screens.map {
+            DisplayInfo(name: $0.localizedName, frame: topLeftRect(fromAppKit: $0.frame), isMain: $0.frame.origin == .zero)
+        }
+    }
+}
+
+// MARK: - Root view
+
+/// Holds the video, the mute button, the hover bar and the "Channel unavailable" line.
+/// Handles dragging, edge resizing, pointer tracking and the player keys.
+final class PlayerRootView: NSView {
+    private let model: AppModel
+    private let videoView: VideoView
+    private let muteButton: MuteButtonView
+    private let barHost: PassThroughHostingView<HoverBarView>
+    private let unavailableHost: PassThroughHostingView<UnavailableView>
+    private let overlayState = OverlayState()
+    private var cancellables: Set<AnyCancellable> = []
+    private var fadeWork: DispatchWorkItem?
+    private var pointerInside = false
+    private var pointer: CGPoint? // top-left origin, view coordinates
+    /// Test hook: a simulated pointer location (top-left origin). When set, real pointer events are ignored.
+    var simulatedPointer: CGPoint? { didSet { pointerInside = simulatedPointer != nil; pointer = simulatedPointer; updateOverlays(animated: false) } }
+    var onOpenGuide: () -> Void = {}
+    var onQuickSwitch: () -> Void = {}
+    /// True while the view lives in the guide window: no window drag/resize, no hover bar; the mute button stays.
+    var isDocked = false {
+        didSet {
+            guard isDocked != oldValue else { return }
+            layer?.cornerRadius = isDocked ? 0 : PlayerWindow.cornerRadius
+            window?.invalidateCursorRects(for: self)
+            updateOverlays(animated: false)
+        }
+    }
+
+    static let resizeBand: CGFloat = 6
+
+    init(model: AppModel) {
+        self.model = model
+        videoView = VideoView(controller: model.playerController)
+        muteButton = MuteButtonView()
+        barHost = PassThroughHostingView(rootView: HoverBarView(model: model, overlay: overlayState, openGuide: {}, quickSwitch: {}))
+        unavailableHost = PassThroughHostingView(rootView: UnavailableView(retry: {}))
+        super.init(frame: .zero)
+        wantsLayer = true
+        layer?.cornerRadius = PlayerWindow.cornerRadius
+        layer?.masksToBounds = true
+        layer?.backgroundColor = NSColor.black.cgColor
+
+        barHost.rootView = HoverBarView(model: model, overlay: overlayState, openGuide: { [weak self] in self?.onOpenGuide() },
+                                        quickSwitch: { [weak self] in self?.onQuickSwitch() })
+        unavailableHost.rootView = UnavailableView(retry: { [weak model] in model?.playerController.retry() })
+        muteButton.onToggle = { [weak model] in model?.toggleMute() }
+
+        for v in [videoView, barHost, unavailableHost, muteButton] as [NSView] { addSubview(v) }
+        barHost.alphaValue = 0
+        unavailableHost.isHidden = true
+
+        model.objectWillChange.sink { [weak self] _ in
+            DispatchQueue.main.async { self?.updateOverlays(animated: true) }
+        }.store(in: &cancellables)
+        updateOverlays(animated: false)
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    override var isFlipped: Bool { true }
+    override var acceptsFirstResponder: Bool { true }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override var mouseDownCanMoveWindow: Bool { false }
+
+    var barVisible: Bool { barHost.alphaValue > 0.5 && !barHost.isHidden }
+    var muteVisible: Bool { !muteButton.isHidden }
+    var unavailableVisible: Bool { !unavailableHost.isHidden }
+
+    override func layout() {
+        super.layout()
+        videoView.frame = bounds
+        muteButton.frame = MuteButtonGeometry.rect(in: bounds.size) // flipped view: top-left origin
+        let barHeight = min(bounds.height, max(26, (bounds.height * 0.075).rounded()))
+        barHost.frame = NSRect(x: 0, y: 0, width: bounds.width, height: barHeight)
+        let u = NSSize(width: min(bounds.width, 240), height: 64)
+        unavailableHost.frame = NSRect(x: (bounds.width - u.width) / 2, y: (bounds.height - u.height) / 2, width: u.width, height: u.height)
+        updateOverlays(animated: false)
+    }
+
+    // MARK: Overlays
+
+    func updateOverlays(animated: Bool) {
+        muteButton.muted = model.muted
+        muteButton.isHidden = !HoverZone.showsMuteButton(pointerInside: pointerInside, muted: model.muted)
+        unavailableHost.isHidden = !model.playerController.isUnavailable
+        let wantBar = !isDocked && pointerInside && HoverZone.showsBar(at: pointer, in: bounds.size)
+        overlayState.barShown = wantBar
+        if wantBar {
+            fadeWork?.cancel()
+            fadeWork = nil
+            setBarAlpha(1, animated: animated)
+        } else if barHost.alphaValue > 0, fadeWork == nil {
+            if !animated || simulatedPointer != nil {
+                setBarAlpha(0, animated: false)
+            } else {
+                let work = DispatchWorkItem { [weak self] in
+                    self?.fadeWork = nil
+                    self?.setBarAlpha(0, animated: true)
+                }
+                fadeWork = work
+                DispatchQueue.main.asyncAfter(deadline: .now() + HoverZone.fadeDelay, execute: work)
+            }
+        }
+    }
+
+    private func setBarAlpha(_ a: CGFloat, animated: Bool) {
+        guard barHost.alphaValue != a else { return }
+        if animated {
+            NSAnimationContext.runAnimationGroup { ctx in
+                ctx.duration = 0.2
+                barHost.animator().alphaValue = a
+            }
+        } else {
+            barHost.alphaValue = a
+        }
+    }
+
+    // MARK: Pointer tracking
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        for t in trackingAreas { removeTrackingArea(t) }
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .mouseMoved, .activeAlways, .inVisibleRect, .cursorUpdate], owner: self))
+    }
+
+    private func pointerMoved(_ event: NSEvent, inside: Bool) {
+        guard simulatedPointer == nil else { return }
+        pointerInside = inside
+        pointer = inside ? convert(event.locationInWindow, from: nil) : nil
+        if !inside { fadeWork?.cancel(); fadeWork = nil }
+        updateOverlays(animated: true)
+    }
+
+    override func mouseEntered(with event: NSEvent) { pointerMoved(event, inside: true) }
+    override func mouseMoved(with event: NSEvent) { pointerMoved(event, inside: bounds.contains(convert(event.locationInWindow, from: nil))) }
+    override func mouseExited(with event: NSEvent) { pointerMoved(event, inside: false) }
+
+    // MARK: Resize cursors
+
+    override func resetCursorRects() {
+        guard !isDocked else { return }
+        let b = Self.resizeBand
+        let w = bounds.width, h = bounds.height
+        func add(_ r: NSRect, _ p: NSCursor.FrameResizePosition) {
+            addCursorRect(r, cursor: NSCursor.frameResize(position: p, directions: .all))
+        }
+        add(NSRect(x: b, y: 0, width: w - 2 * b, height: b), .top)
+        add(NSRect(x: b, y: h - b, width: w - 2 * b, height: b), .bottom)
+        add(NSRect(x: 0, y: b, width: b, height: h - 2 * b), .left)
+        add(NSRect(x: w - b, y: b, width: b, height: h - 2 * b), .right)
+        add(NSRect(x: 0, y: 0, width: b, height: b), .topLeft)
+        add(NSRect(x: w - b, y: 0, width: b, height: b), .topRight)
+        add(NSRect(x: 0, y: h - b, width: b, height: b), .bottomLeft)
+        add(NSRect(x: w - b, y: h - b, width: b, height: b), .bottomRight)
+    }
+
+    // MARK: Drag and resize
+
+    override func mouseDown(with event: NSEvent) {
+        guard let window, !isDocked else { return }
+        let p = convert(event.locationInWindow, from: nil)
+        let b = Self.resizeBand
+        let left = p.x < b, right = p.x > bounds.width - b
+        let top = p.y < b, bottom = p.y > bounds.height - b
+        if left || right || top || bottom {
+            resizeLoop(window: window, start: event, left: left, right: right, top: top, bottom: bottom)
+        } else {
+            window.performDrag(with: event)
+        }
+    }
+
+    private func resizeLoop(window: NSWindow, start: NSEvent, left: Bool, right: Bool, top: Bool, bottom: Bool) {
+        let startFrame = window.frame
+        let startPoint = NSEvent.mouseLocation
+        let minW = FrameRules.minSize.width
+        while let e = window.nextEvent(matching: [.leftMouseDragged, .leftMouseUp]) {
+            if e.type == .leftMouseUp { break }
+            let now = NSEvent.mouseLocation
+            let dx = now.x - startPoint.x
+            let dy = now.y - startPoint.y // AppKit: up is positive
+            var wFromX: CGFloat? = nil
+            var wFromY: CGFloat? = nil
+            if right { wFromX = startFrame.width + dx }
+            if left { wFromX = startFrame.width - dx }
+            if top { wFromY = (startFrame.height + dy) * 16 / 9 }
+            if bottom { wFromY = (startFrame.height - dy) * 16 / 9 }
+            var w = max(wFromX ?? 0, wFromY ?? 0)
+            if wFromX == nil { w = wFromY ?? startFrame.width }
+            if wFromY == nil { w = wFromX ?? startFrame.width }
+            w = max(minW, w.rounded())
+            let h = FrameRules.height(forWidth: w)
+            var f = NSRect(x: startFrame.minX, y: startFrame.maxY - h, width: w, height: h) // keep top-left fixed by default
+            if left { f.origin.x = startFrame.maxX - w }
+            if bottom == false && top { f.origin.y = startFrame.minY } // dragging the top edge keeps the bottom fixed
+            window.setFrame(f, display: true)
+        }
+    }
+
+    // MARK: Keys (only M and Up/Down; everything else does nothing and draws nothing)
+
+    override func keyDown(with event: NSEvent) {
+        let mods = event.modifierFlags.intersection([.command, .control, .option])
+        guard mods.isEmpty else { return }
+        switch event.keyCode {
+        case 126: model.nudgeVolume(0.05) // Up
+        case 125: model.nudgeVolume(-0.05) // Down
+        default:
+            if event.charactersIgnoringModifiers?.lowercased() == "m" { model.toggleMute() }
+        }
+    }
+}
+
+/// Shared overlay flags for SwiftUI views.
+final class OverlayState: ObservableObject {
+    @Published var barShown = false
+}
+
+/// Hosting view that takes the first click even when the window is inactive and never drags the window.
+final class PassThroughHostingView<Content: View>: NSHostingView<Content> {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override var mouseDownCanMoveWindow: Bool { false }
+}
+
+// MARK: - Video
+
+/// Shows the current item's frames. It pulls pixel buffers from AVPlayerItemVideoOutput on the display link
+/// instead of using AVPlayerLayer, because AVPlayerLayer caps the HLS variant at the layer's pixel size
+/// (a 668 x 376 window would never get past 720p); with a video output AVPlayer picks the variant by bandwidth,
+/// so the 2160p Bloomberg TV+ variant plays.
+final class VideoView: NSView {
+    private weak var controller: PlayerController?
+    private let frameLayer = CALayer()
+    private var link: CADisplayLink?
+
+    init(controller: PlayerController) {
+        self.controller = controller
+        super.init(frame: .zero)
+        wantsLayer = true
+        layer?.backgroundColor = NSColor.black.cgColor
+        frameLayer.contentsGravity = .resizeAspect
+        frameLayer.minificationFilter = .trilinear
+        frameLayer.magnificationFilter = .linear
+        frameLayer.backgroundColor = NSColor.black.cgColor
+        layer?.addSublayer(frameLayer)
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+    override var mouseDownCanMoveWindow: Bool { false }
+
+    override func layout() {
+        super.layout()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        frameLayer.frame = bounds
+        CATransaction.commit()
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        link?.invalidate()
+        link = nil
+        if window != nil {
+            let l = displayLink(target: self, selector: #selector(tick(_:)))
+            l.add(to: .main, forMode: .common)
+            link = l
+        }
+    }
+
+    /// Clears the picture (used when playback stops).
+    func clear() {
+        frameLayer.contents = nil
+    }
+
+    @objc private func tick(_ link: CADisplayLink) {
+        guard let output = controller?.videoOutput else {
+            if frameLayer.contents != nil { clear() }
+            return
+        }
+        let t = output.itemTime(forHostTime: CACurrentMediaTime())
+        guard output.hasNewPixelBuffer(forItemTime: t),
+              let pb = output.copyPixelBuffer(forItemTime: t, itemTimeForDisplay: nil),
+              let surface = CVPixelBufferGetIOSurface(pb)?.takeUnretainedValue() else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        frameLayer.contents = surface
+        CATransaction.commit()
+        controller?.lastFrameSize = CGSize(width: CVPixelBufferGetWidth(pb), height: CVPixelBufferGetHeight(pb))
+        controller?.lastPixelBuffer = pb
+    }
+}
+
+// MARK: - Mute button (same look and geometry as the mpv prototype)
+
+final class MuteButtonView: NSView {
+    var muted = false { didSet { if muted != oldValue { needsDisplay = true } } }
+    var onToggle: () -> Void = {}
+
+    override var isFlipped: Bool { true }
+    override var mouseDownCanMoveWindow: Bool { false }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func mouseDown(with event: NSEvent) {
+        // Consume the press so it never starts a window drag; toggle on release inside.
+        guard let window else { return }
+        while let e = window.nextEvent(matching: [.leftMouseDragged, .leftMouseUp]) {
+            if e.type == .leftMouseUp {
+                if bounds.contains(convert(e.locationInWindow, from: nil)) { onToggle() }
+                return
+            }
+        }
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let b = bounds.width
+        func P(_ u: CGFloat, _ v: CGFloat) -> NSPoint { NSPoint(x: u * b, y: v * b) }
+
+        NSColor(white: 0, alpha: MuteButtonGeometry.backgroundOpacity).setFill()
+        NSBezierPath(roundedRect: bounds, xRadius: b * MuteButtonGeometry.cornerFraction, yRadius: b * MuteButtonGeometry.cornerFraction).fill()
+
+        let speaker = NSBezierPath()
+        speaker.move(to: P(0.20, 0.40)); speaker.line(to: P(0.33, 0.40)); speaker.line(to: P(0.50, 0.25))
+        speaker.line(to: P(0.50, 0.75)); speaker.line(to: P(0.33, 0.60)); speaker.line(to: P(0.20, 0.60))
+        speaker.close()
+        NSColor.white.setFill()
+        speaker.fill()
+
+        let stroke = NSBezierPath()
+        stroke.lineWidth = max(1, b * 0.07)
+        stroke.lineCapStyle = .round
+        if muted {
+            stroke.move(to: P(0.60, 0.40)); stroke.line(to: P(0.80, 0.60))
+            stroke.move(to: P(0.80, 0.40)); stroke.line(to: P(0.60, 0.60))
+            NSColor(srgbRed: 1, green: 0x50 / 255.0, blue: 0x50 / 255.0, alpha: 1).setStroke()
+        } else {
+            stroke.move(to: P(0.60, 0.40)); stroke.curve(to: P(0.60, 0.60), controlPoint1: P(0.67, 0.45), controlPoint2: P(0.67, 0.55))
+            stroke.move(to: P(0.69, 0.30)); stroke.curve(to: P(0.69, 0.70), controlPoint1: P(0.83, 0.40), controlPoint2: P(0.83, 0.60))
+            NSColor.white.setStroke()
+        }
+        stroke.stroke()
+    }
+}
+
+// MARK: - SwiftUI overlays
+
+struct HoverBarView: View {
+    @ObservedObject var model: AppModel
+    @ObservedObject var overlay: OverlayState
+    var openGuide: () -> Void
+    var quickSwitch: () -> Void
+
+    var body: some View {
+        let favs = Array(model.favoriteChannels.prefix(Preferences.maxBarFavorites))
+        let labels = AppModel.pillLabels(for: favs.map(\.name))
+        HStack(spacing: 8) {
+            Button(action: quickSwitch) {
+                Text(model.current?.name ?? "")
+                    .font(.system(size: 12, weight: .semibold))
+                    .lineLimit(1)
+                    .fixedSize()
+            }
+            .buttonStyle(.plain)
+            .help("Quick switch (⌘K)")
+            .layoutPriority(3)
+            if let nn = model.nowNextText {
+                Text(nn)
+                    .font(.system(size: 11))
+                    .foregroundStyle(.white.opacity(0.75))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .frame(minWidth: 150, alignment: .leading)
+                    .layoutPriority(2)
+            }
+            Spacer(minLength: 4)
+            // As many favorite pills as fit (6, 4, 3, 2, 1 or none), so the schedule text keeps its room.
+            ViewThatFits(in: .horizontal) {
+                pills(favs, labels, 6)
+                pills(favs, labels, 4)
+                pills(favs, labels, 3)
+                pills(favs, labels, 2)
+                pills(favs, labels, 1)
+                Color.clear.frame(width: 0, height: 0)
+            }
+            .layoutPriority(1)
+            Button(action: openGuide) {
+                Text("Guide")
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 2)
+                    .background(Capsule().strokeBorder(.white.opacity(0.5), lineWidth: 1))
+            }
+            .buttonStyle(.plain)
+            .fixedSize()
+            .help("Program guide (⌘G)")
+            .layoutPriority(3)
+            if let cur = model.current {
+                let fav = model.isFavorite(cur.id)
+                Button { model.toggleFavorite(cur.id) } label: {
+                    Image(systemName: fav ? "star.fill" : "star")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(fav ? Color(red: 0x2E / 255.0, green: 0xB8 / 255.0, blue: 0xB0 / 255.0) : .white)
+                }
+                .buttonStyle(.plain)
+                .fixedSize()
+                .help(fav ? "Remove from Favorites (⌘D)" : "Add to Favorites (⌘D)")
+                .layoutPriority(3)
+            }
+        }
+        .foregroundStyle(.white)
+        .padding(.horizontal, 10)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color.black.opacity(0.55))
+    }
+
+    private func pills(_ favs: [Channel], _ labels: [String], _ n: Int) -> some View {
+        HStack(spacing: 4) {
+            ForEach(Array(favs.prefix(n).enumerated()), id: \.element.id) { i, ch in
+                Button { model.play(ch) } label: {
+                    Text(labels[i])
+                        .font(.system(size: 10.5, weight: .medium))
+                        .lineLimit(1)
+                        .fixedSize()
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 2)
+                        .background(Capsule().fill(.white.opacity(ch.id == model.current?.id ? 0.35 : 0.14)))
+                }
+                .buttonStyle(.plain)
+                .help(ch.name)
+            }
+        }
+        .fixedSize()
+    }
+}
+
+struct UnavailableView: View {
+    var retry: () -> Void
+    var body: some View {
+        VStack(spacing: 6) {
+            Text("Channel unavailable")
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(.white.opacity(0.9))
+            Button("Retry", action: retry)
+                .controlSize(.small)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}

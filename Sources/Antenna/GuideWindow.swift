@@ -1,0 +1,487 @@
+import AntennaCore
+import AppKit
+import Combine
+import SwiftUI
+
+/// The one "Antenna" guide window: the LIVE picture docked top-left, now-playing header and UP NEXT beside it,
+/// the filter row, then the program grid. Opening it moves the player's view in here (same AVPlayer, same video output);
+/// closing it or "Pop out player" hands the view back to the floating player window.
+@MainActor
+final class GuideWindowController: NSObject, NSWindowDelegate {
+    static let defaultSize = NSSize(width: 1260, height: 760)
+    static let minSize = NSSize(width: 980, height: 620)
+    static let pictureSize = NSSize(width: 480, height: 270)
+    private static let frameKey = "guideFrame"
+
+    let guide: GuideModel
+    let window: NSWindow
+    private let content: GuideContentView
+    let grid: GuideGridView
+    /// Called when the window closes or "Pop out player" is pressed; the app delegate re-hosts the picture.
+    var onPopOut: () -> Void = {}
+    private(set) var dockedView: NSView?
+    /// False until the window has a remembered frame; the first open then centers it on the player's display.
+    private(set) var hasSavedFrame = false
+
+    func center(on screen: NSScreen) {
+        let v = screen.visibleFrame
+        let f = window.frame
+        window.setFrameOrigin(NSPoint(x: (v.midX - f.width / 2).rounded(), y: (v.midY - f.height / 2).rounded()))
+    }
+
+    init(guide: GuideModel) {
+        self.guide = guide
+        grid = GuideGridView(guide: guide)
+        window = NSWindow(contentRect: NSRect(origin: .zero, size: Self.defaultSize),
+                          styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
+        content = GuideContentView(guide: guide, grid: grid)
+        super.init()
+        window.title = "Antenna"
+        window.appearance = NSAppearance(named: .darkAqua)
+        window.backgroundColor = GuideGridView.background
+        window.contentMinSize = Self.minSize
+        window.isReleasedWhenClosed = false
+        window.level = .normal
+        window.tabbingMode = .disallowed
+        window.collectionBehavior = [.managed, .participatesInCycle, .fullScreenPrimary]
+        window.contentView = content
+        window.delegate = self
+        content.onPopOut = { [weak self] in self?.onPopOut() }
+        // Frame remembered in the app's own defaults suite (self-test uses a temporary one), never NSWindow autosave.
+        if let s = guide.app.prefs.defaults.string(forKey: Self.frameKey) {
+            window.setFrame(from: s)
+            let f = window.frame
+            if f.width < Self.minSize.width || f.height < Self.minSize.height || !NSScreen.screens.contains(where: { $0.visibleFrame.intersects(f) }) {
+                window.setContentSize(Self.defaultSize)
+                window.center()
+            }
+            hasSavedFrame = true
+        } else {
+            window.center()
+        }
+        grid.onPlay = { [weak guide] c in guide?.app.play(c) }
+    }
+
+    var isOpen: Bool { window.isVisible }
+
+    func show(activate: Bool) {
+        if activate { window.makeKeyAndOrderFront(nil) } else { window.orderFrontRegardless() }
+        window.makeFirstResponder(grid)
+    }
+
+    /// Puts `view` (the player's root view) into the picture slot.
+    func dock(_ view: NSView) {
+        dockedView = view
+        content.setPicture(view)
+    }
+
+    /// Removes and returns the docked view.
+    func undock() -> NSView? {
+        let v = dockedView
+        v?.removeFromSuperview()
+        dockedView = nil
+        return v
+    }
+
+    /// Hides the window without triggering the pop-out callback.
+    func hideSilently() {
+        suppressPopOut = true
+        window.orderOut(nil)
+        suppressPopOut = false
+    }
+
+    private var suppressPopOut = false
+
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        onPopOut() // closing the guide puts the picture back in the floating window (and hides this one)
+        return false
+    }
+
+    func windowDidMove(_ notification: Notification) { saveFrame() }
+    func windowDidResize(_ notification: Notification) { saveFrame() }
+
+    private func saveFrame() {
+        guard window.isVisible else { return }
+        guide.app.prefs.defaults.set(window.frameDescriptor, forKey: Self.frameKey)
+        hasSavedFrame = true
+    }
+
+    // MARK: Test hooks
+
+    var pictureSize: CGSize { content.pictureFrame.size }
+    var debugLayout: [String: Any] { content.debugLayout }
+
+    func setContentSize(_ size: CGSize) {
+        window.setContentSize(size)
+        content.layoutSubtreeIfNeeded()
+    }
+}
+
+/// Flipped container that lays out the picture slot, header, filter row and grid.
+final class GuideContentView: NSView {
+    private let guide: GuideModel
+    private let grid: GuideGridView
+    private let pictureSlot = NSView()
+    private let header: NSHostingView<GuideHeaderView>
+    private let filterBar: NSHostingView<GuideFilterBar>
+    var onPopOut: () -> Void = {}
+
+    static let margin: CGFloat = 20
+    static let filterHeight: CGFloat = 44
+
+    init(guide: GuideModel, grid: GuideGridView) {
+        self.guide = guide
+        self.grid = grid
+        header = NSHostingView(rootView: GuideHeaderView(guide: guide, app: guide.app, popOut: {}))
+        filterBar = NSHostingView(rootView: GuideFilterBar(guide: guide))
+        super.init(frame: NSRect(origin: .zero, size: GuideWindowController.defaultSize))
+        header.rootView = GuideHeaderView(guide: guide, app: guide.app, popOut: { [weak self] in self?.onPopOut() })
+        wantsLayer = true
+        layer?.backgroundColor = GuideGridView.background.cgColor
+        pictureSlot.wantsLayer = true
+        pictureSlot.layer?.backgroundColor = NSColor.black.cgColor
+        pictureSlot.layer?.cornerRadius = 8
+        pictureSlot.layer?.masksToBounds = true
+        for v in [pictureSlot, header, filterBar, grid] as [NSView] { addSubview(v) }
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+    override var isFlipped: Bool { true }
+
+    var pictureFrame: NSRect { pictureSlot.frame }
+
+    var debugLayout: [String: Any] {
+        func d(_ v: NSView) -> [Any] { [v.frame.minX, v.frame.minY, v.frame.width, v.frame.height, v.isHidden] }
+        return ["picture": d(pictureSlot), "header": d(header), "filter": d(filterBar), "grid": d(grid)]
+    }
+
+    func setPicture(_ v: NSView) {
+        v.removeFromSuperview()
+        v.frame = pictureSlot.bounds
+        v.autoresizingMask = [.width, .height]
+        pictureSlot.addSubview(v)
+    }
+
+    override func layout() {
+        super.layout()
+        let m = Self.margin
+        let pic = GuideWindowController.pictureSize
+        pictureSlot.frame = NSRect(x: m, y: 16, width: pic.width, height: pic.height)
+        for v in pictureSlot.subviews { v.frame = pictureSlot.bounds }
+        header.frame = NSRect(x: m + pic.width + 24, y: 16, width: max(0, bounds.width - (m + pic.width + 24) - m), height: pic.height)
+        let fy = 16 + pic.height + 12
+        filterBar.frame = NSRect(x: m, y: fy, width: bounds.width - 2 * m, height: Self.filterHeight)
+        let gy = fy + Self.filterHeight + 8
+        grid.frame = NSRect(x: 0, y: gy, width: bounds.width, height: max(0, bounds.height - gy))
+    }
+}
+
+// MARK: - Header
+
+private let teal = Color(red: 0x2E / 255.0, green: 0xB8 / 255.0, blue: 0xB0 / 255.0)
+
+private let guideTimeFormatter: DateFormatter = {
+    let f = DateFormatter(); f.locale = Locale(identifier: "en_US"); f.dateFormat = "h:mm a"; return f
+}()
+
+private func timeRange(_ p: GridProgram) -> String {
+    "\(guideTimeFormatter.string(from: p.start)) – \(guideTimeFormatter.string(from: p.stop))"
+}
+
+struct GuideHeaderView: View {
+    @ObservedObject var guide: GuideModel
+    @ObservedObject var app: AppModel
+    var popOut: () -> Void
+
+    private var selectedChannel: Channel? {
+        guard let id = guide.selectedRowID else { return nil }
+        return guide.rows.first { $0.id == id } ?? app.channel(id: id)
+    }
+
+    var body: some View {
+        GeometryReader { geo in
+            let upNextWidth = min(250, max(170, geo.size.width * 0.34))
+            HStack(alignment: .top, spacing: 20) {
+                if let sel = selectedChannel {
+                    detailsPane(sel)
+                } else {
+                    nowPlayingPane
+                }
+                upNext(for: app.current)
+                    .frame(width: upNextWidth, alignment: .topLeading)
+            }
+            .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
+        }
+        .foregroundStyle(.white)
+    }
+
+    @ViewBuilder private var nowPlayingPane: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let c = app.current {
+                Text(c.name)
+                    .font(.system(size: 24, weight: .bold))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                if let p = guide.current(for: c) {
+                    Text("\(p.title) · \(timeRange(p))")
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundStyle(teal)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if let d = p.description, !d.isEmpty {
+                        Text(d)
+                            .font(.system(size: 13))
+                            .foregroundStyle(.white.opacity(0.7))
+                            .lineLimit(2...3)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                let facts = guide.factsLine(c)
+                if !facts.isEmpty {
+                    Text(facts)
+                        .font(.system(size: 13))
+                        .foregroundStyle(.white.opacity(0.85))
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                buttons(for: c)
+                    .padding(.top, 4)
+            } else {
+                Text("Nothing playing")
+                    .font(.system(size: 20, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.6))
+            }
+            Spacer(minLength: 0)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func buttons(for c: Channel) -> some View {
+        HStack(spacing: 10) {
+            let fav = app.isFavorite(c.id)
+            Button { app.toggleFavorite(c.id) } label: {
+                Label(fav ? "Favorited" : "Favorite", systemImage: fav ? "star.fill" : "star")
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(fav ? teal : .white)
+                    .padding(.horizontal, 12).padding(.vertical, 6)
+                    .background(Capsule().fill(.white.opacity(0.1)))
+            }
+            .buttonStyle(.plain)
+            Button(action: popOut) {
+                Text("Pop out player")
+                    .font(.system(size: 13, weight: .medium))
+                    .padding(.horizontal, 12).padding(.vertical, 6)
+                    .background(Capsule().fill(.white.opacity(0.1)))
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    /// Selected program (if any) and every channel fact; replaces the now-playing text until deselected.
+    private func detailsPane(_ c: Channel) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(c.name)
+                    .font(.system(size: 20, weight: .bold))
+                    .lineLimit(1)
+                Spacer(minLength: 4)
+                Button {
+                    guide.selectedRowID = nil; guide.selectedProgram = nil
+                } label: {
+                    Text("Done")
+                        .font(.system(size: 12, weight: .medium))
+                        .padding(.horizontal, 10).padding(.vertical, 3)
+                        .background(Capsule().fill(.white.opacity(0.1)))
+                }
+                .buttonStyle(.plain)
+            }
+            ScrollView(.vertical) {
+                VStack(alignment: .leading, spacing: 6) {
+                    if let p = guide.selectedProgram {
+                        Text(p.title)
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(teal)
+                            .fixedSize(horizontal: false, vertical: true)
+                        let meta = [timeRange(p), p.episode, p.categories.isEmpty ? nil : p.categories.joined(separator: ", ")]
+                            .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+                        Text(meta)
+                            .font(.system(size: 12))
+                            .foregroundStyle(.white.opacity(0.75))
+                        if let d = p.description, !d.isEmpty {
+                            Text(d)
+                                .font(.system(size: 12.5))
+                                .foregroundStyle(.white.opacity(0.85))
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        Divider().overlay(.white.opacity(0.15)).padding(.vertical, 2)
+                    }
+                    Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 3) {
+                        ForEach(Array(guide.allFacts(c).enumerated()), id: \.offset) { _, f in
+                            GridRow {
+                                Text(f.0)
+                                    .font(.system(size: 11.5, weight: .medium))
+                                    .foregroundStyle(.white.opacity(0.55))
+                                    .gridColumnAlignment(.trailing)
+                                Text(f.1)
+                                    .font(.system(size: 11.5))
+                                    .foregroundStyle(.white.opacity(0.9))
+                                    .textSelection(.enabled)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .scrollIndicators(.automatic)
+            // Fade the last lines instead of hard-cutting them where the facts list continues below.
+            .mask(VStack(spacing: 0) {
+                Color.black
+                LinearGradient(colors: [.black, .black.opacity(0)], startPoint: .top, endPoint: .bottom).frame(height: 18)
+            })
+            HStack(spacing: 10) {
+                Button { guide.app.play(c) } label: {
+                    Text(app.current?.id == c.id ? "Watching" : "Watch")
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .padding(.horizontal, 12).padding(.vertical, 5)
+                        .background(Capsule().fill(teal.opacity(app.current?.id == c.id ? 0.25 : 0.85)))
+                }
+                .buttonStyle(.plain)
+                let fav = app.isFavorite(c.id)
+                Button { app.toggleFavorite(c.id) } label: {
+                    Label(fav ? "Favorited" : "Favorite", systemImage: fav ? "star.fill" : "star")
+                        .font(.system(size: 12.5, weight: .medium))
+                        .foregroundStyle(fav ? teal : .white)
+                        .padding(.horizontal, 12).padding(.vertical, 5)
+                        .background(Capsule().fill(.white.opacity(0.1)))
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @ViewBuilder private func upNext(for c: Channel?) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("UP NEXT")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.55))
+            if let c, guide.hasGuide(c) {
+                let next = guide.upcoming(for: c, count: 3)
+                if next.isEmpty {
+                    Text("No more programs listed")
+                        .font(.system(size: 13))
+                        .foregroundStyle(.white.opacity(0.5))
+                }
+                ForEach(next, id: \.self) { p in
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(guideTimeFormatter.string(from: p.start))
+                            .font(.system(size: 13, weight: .medium).monospacedDigit())
+                            .foregroundStyle(.white.opacity(0.85))
+                            .fixedSize()
+                        Text(p.title)
+                            .font(.system(size: 13))
+                            .lineLimit(2)
+                    }
+                }
+            } else {
+                Text("No program guide for this channel")
+                    .font(.system(size: 13))
+                    .foregroundStyle(.white.opacity(0.5))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+        }
+    }
+}
+
+// MARK: - Filter row
+
+struct GuideFilterBar: View {
+    @ObservedObject var guide: GuideModel
+
+    var body: some View {
+        HStack(spacing: 8) {
+            HStack(spacing: 6) {
+                Image(systemName: "magnifyingglass").foregroundStyle(.white.opacity(0.5))
+                TextField("Search channels", text: $guide.filter.searchText)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 13))
+            }
+            .padding(.horizontal, 10)
+            .frame(minWidth: 150, maxWidth: 300, minHeight: 30)
+            .background(RoundedRectangle(cornerRadius: 8).fill(.white.opacity(0.08)))
+            .layoutPriority(1)
+
+            pill("Favorites", active: guide.filter.favoritesOnly) { guide.filter.favoritesOnly.toggle() }
+
+            menuPill(title: guide.filter.region.map { "Region: \(guide.regionName($0))" } ?? "Region", active: guide.filter.region != nil) {
+                Button("All Regions") { guide.filter.region = nil; guide.filter.country = nil }
+                Divider()
+                ForEach(guide.regionOptions, id: \.code) { r in
+                    Button("\(r.name) (\(r.count))") { guide.filter.region = r.code; guide.filter.country = nil; guide.filter.subdivision = nil }
+                }
+            }
+            menuPill(title: guide.filter.country.map { "Country: \(guide.countryName($0))" } ?? "Country", active: guide.filter.country != nil) {
+                Button("All Countries") { guide.filter.country = nil; guide.filter.subdivision = nil }
+                Divider()
+                ForEach(guide.countryOptions, id: \.code) { c in
+                    Button("\(c.flag) \(c.name) (\(c.count))") { guide.filter.country = c.code; guide.filter.subdivision = nil }
+                }
+            }
+            menuPill(title: guide.filter.category.map { "Category: \(guide.categoryName($0))" } ?? "Category", active: guide.filter.category != nil) {
+                Button("All Categories") { guide.filter.category = nil }
+                Divider()
+                ForEach(guide.categoryOptions, id: \.id) { c in
+                    Button(c.name) { guide.filter.category = c.id }
+                }
+            }
+            menuPill(title: guide.filter.language.map { "Language: \(guide.languageName($0))" } ?? "Language", active: guide.filter.language != nil) {
+                Button("All Languages") { guide.filter.language = nil }
+                Divider()
+                ForEach(guide.languageOptions, id: \.code) { l in
+                    Button(l.name) { guide.filter.language = l.code }
+                }
+            }
+            pill("Has guide", active: guide.filter.hasGuideOnly) { guide.filter.hasGuideOnly.toggle() }
+            Spacer(minLength: 6)
+            Text("\(guide.rows.count.formatted()) channels")
+                .font(.system(size: 12.5).monospacedDigit())
+                .foregroundStyle(.white.opacity(0.6))
+                .lineLimit(1)
+                .fixedSize()
+        }
+        .foregroundStyle(.white)
+        .frame(maxHeight: .infinity)
+    }
+
+    private func pill(_ title: String, active: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 12.5, weight: .medium))
+                .lineLimit(1)
+                .fixedSize()
+                .padding(.horizontal, 12).padding(.vertical, 6)
+                .background(Capsule().fill(active ? teal : .white.opacity(0.1)))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func menuPill<Content: View>(title: String, active: Bool, @ViewBuilder content: () -> Content) -> some View {
+        Menu {
+            content()
+        } label: {
+            // Pills size to their text; long selections are shortened so the row fits at the 980 pt minimum width.
+            Text((title.count > 24 ? String(title.prefix(23)) + "…" : title) + " ▾")
+                .font(.system(size: 12.5, weight: .medium))
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .padding(.horizontal, 12).padding(.vertical, 6)
+                .background(Capsule().fill(active ? teal : .white.opacity(0.1)))
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .fixedSize()
+    }
+}

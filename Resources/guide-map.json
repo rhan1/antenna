@@ -1,0 +1,104 @@
+[
+  {
+    "iptvChannel": "BloombergTV.us",
+    "feed": "Plus",
+    "source": "SG",
+    "sourceChannel": "GBBA3300033C2"
+  },
+  {
+    "iptvChannel": "BloombergTV.us",
+    "feed": "Plus",
+    "source": "PU",
+    "sourceChannel": "54ff7ba69222cb1c2624c584"
+  },
+  {
+    "iptvChannel": "BloombergTV.us",
+    "feed": "Plus",
+    "source": "PG",
+    "sourceChannel": "61559552dd585f0007321eca"
+  },
+  {
+    "iptvChannel": "BloombergTV.us",
+    "feed": "Europe",
+    "source": "XG",
+    "sourceChannel": "64305451fc3be5947773c339-61d73ab0a7b7c7f703418516"
+  },
+  {
+    "iptvChannel": "BloombergOriginals.us",
+    "feed": "SD",
+    "source": "SU",
+    "sourceChannel": "USAJ30000041W"
+  },
+  {
+    "iptvChannel": "CNNInternational.us",
+    "feed": null,
+    "source": "O",
+    "sourceChannel": "CNNInternational.uk"
+  },
+  {
+    "iptvChannel": "BBCNews.uk",
+    "feed": null,
+    "source": "O",
+    "sourceChannel": "BBCNews.uk"
+  },
+  {
+    "iptvChannel": "AlJazeera.qa",
+    "feed": "English",
+    "source": "O",
+    "sourceChannel": "AlJazeeraEnglish.uk"
+  },
+  {
+    "iptvChannel": "SkyNews.uk",
+    "feed": null,
+    "source": "PU",
+    "sourceChannel": "55b285cd2665de274553d66f"
+  },
+  {
+    "iptvChannel": "ABCNewsLive.us",
+    "feed": null,
+    "source": "PU",
+    "sourceChannel": "6508be683a0d700008c534e4"
+  },
+  {
+    "iptvChannel": "NBCNewsNOW.us",
+    "feed": null,
+    "source": "PU",
+    "sourceChannel": "5df97894467dfa00091c873c"
+  },
+  {
+    "iptvChannel": "EuronewsEnglish.fr",
+    "feed": null,
+    "source": "PG",
+    "sourceChannel": "5ca1da6c593a5d78f0e7edce"
+  },
+  {
+    "iptvChannel": "NHKWorldJapan.jp",
+    "feed": null,
+    "source": "O",
+    "sourceChannel": "NHKWorld.uk"
+  },
+  {
+    "iptvChannel": "TRTWorld.tr",
+    "feed": null,
+    "source": "O",
+    "sourceChannel": "TRTWorld.uk"
+  },
+  {
+    "iptvChannel": "NewsmaxTV.us",
+    "feed": null,
+    "source": "XG",
+    "sourceChannel": "64305451fc3be5947773c339-6abd4743e1b65dffbc995e44"
+  },
+  {
+    "iptvChannel": "LiveNOWfromFOX.us",
+    "feed": null,
+    "source": "PU",
+    "sourceChannel": "63d025db4e83e700086eaa96"
+  },
+  {
+    "iptvChannel": "ScrippsNews.us",
+    "feed": null,
+    "source": "PU",
+    "sourceChannel": "5459795fc9f133a519bc0bef"
+  }
+]

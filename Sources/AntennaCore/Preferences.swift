@@ -1,0 +1,101 @@
+import CoreGraphics
+import Foundation
+
+/// User settings, backed by an injectable UserDefaults suite (self-test and unit tests use a temporary suite).
+public final class Preferences: @unchecked Sendable {
+    public let defaults: UserDefaults
+    public static let maxRecents = 20
+    public static let maxBarFavorites = 6
+
+    private enum Key {
+        static let favorites = "favorites"
+        static let lastChannel = "lastChannel"
+        static let muted = "muted"
+        static let volume = "volume"
+        static let recents = "recents"
+        static let frame = "playerFrame"
+    }
+
+    public init(defaults: UserDefaults) { self.defaults = defaults }
+
+    public var favorites: [String] {
+        get { defaults.stringArray(forKey: Key.favorites) ?? Seed.favoriteIDs }
+        set { defaults.set(Self.dedup(newValue), forKey: Key.favorites) }
+    }
+
+    /// The channel that last started playing; nil before the first launch.
+    public var lastChannelID: String? {
+        get { defaults.string(forKey: Key.lastChannel) }
+        set { defaults.set(newValue, forKey: Key.lastChannel) }
+    }
+
+    public var muted: Bool {
+        get { defaults.bool(forKey: Key.muted) }
+        set { defaults.set(newValue, forKey: Key.muted) }
+    }
+
+    /// 0...1, defaults to 1.
+    public var volume: Float {
+        get { defaults.object(forKey: Key.volume) == nil ? 1 : min(1, max(0, defaults.float(forKey: Key.volume))) }
+        set { defaults.set(min(1, max(0, newValue)), forKey: Key.volume) }
+    }
+
+    public var recents: [String] {
+        get { defaults.stringArray(forKey: Key.recents) ?? [] }
+        set { defaults.set(Array(Self.dedup(newValue).prefix(Self.maxRecents)), forKey: Key.recents) }
+    }
+
+    /// Saved player frame in global top-left-origin coordinates.
+    public var savedFrame: CGRect? {
+        get {
+            guard let a = defaults.array(forKey: Key.frame) as? [Double], a.count == 4 else { return nil }
+            return CGRect(x: a[0], y: a[1], width: a[2], height: a[3])
+        }
+        set {
+            if let r = newValue {
+                defaults.set([Double(r.minX), Double(r.minY), Double(r.width), Double(r.height)], forKey: Key.frame)
+            } else {
+                defaults.removeObject(forKey: Key.frame)
+            }
+        }
+    }
+
+    public func isFavorite(_ id: String) -> Bool { favorites.contains(id) }
+
+    public func toggleFavorite(_ id: String) {
+        var f = favorites
+        if let i = f.firstIndex(of: id) { f.remove(at: i) } else { f.append(id) }
+        favorites = f
+    }
+
+    /// Move favorites (List.onMove semantics: `offsets` are source indices, `destination` is the insertion index before removal).
+    public func moveFavorites(from offsets: IndexSet, to destination: Int) {
+        var f = favorites
+        let moving = offsets.sorted().filter { $0 < f.count }.map { f[$0] }
+        let before = offsets.filter { $0 < destination }.count
+        for i in offsets.sorted(by: >) where i < f.count { f.remove(at: i) }
+        let insertAt = min(max(0, destination - before), f.count)
+        f.insert(contentsOf: moving, at: insertAt)
+        favorites = f
+    }
+
+    /// Called every time a channel starts: it becomes the launch channel and the top recent.
+    public func noteWatched(_ id: String) {
+        lastChannelID = id
+        var r = recents
+        r.removeAll { $0 == id }
+        r.insert(id, at: 0)
+        recents = r
+    }
+
+    /// Launch rule: the last channel watched when the catalog still has it; on the very first launch, or when
+    /// that channel no longer exists, Bloomberg TV+ (the seed default); else the first channel.
+    public func launchChannel(in catalog: Catalog) -> Channel? {
+        lastChannelID.flatMap { catalog.channel(id: $0) } ?? catalog.channel(id: Seed.defaultChannelID) ?? catalog.channels.first
+    }
+
+    private static func dedup(_ ids: [String]) -> [String] {
+        var seen = Set<String>()
+        return ids.filter { seen.insert($0).inserted }
+    }
+}

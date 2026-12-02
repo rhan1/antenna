@@ -1,0 +1,550 @@
+import AVFoundation
+import AntennaCore
+import AppKit
+import SwiftUI
+
+/// Catalog fetcher that always fails, for offline proofs.
+struct FailingFetcher: CatalogFetcher {
+    struct Offline: Error {}
+    func fetch(_ name: String) async throws -> Data { throw Offline() }
+}
+
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelegate {
+    let options: LaunchOptions
+    private(set) var model: AppModel!
+    private var playerWindow: PlayerWindow?
+    private var rootView: PlayerRootView?
+    private var guideModel: GuideModel?
+    private(set) var guideController: GuideWindowController?
+    private(set) var quickSwitchController: QuickSwitchController?
+    private var continuity: PlayerContinuityProbe?
+    private var quickSwitchProbe: QuickSwitchProbe?
+    private var dataDir: URL!
+    private var guideStore: GuideStore?
+    /// Player window frame when the picture moved into the guide; restored exactly on pop-out.
+    private var frameBeforeDock: NSRect?
+    private var channelMenu = NSMenu(title: "Channel")
+    private var tempDataDir: URL?
+
+    init(options: LaunchOptions) {
+        self.options = options
+        super.init()
+    }
+
+    // MARK: Launch
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        let defaults: UserDefaults
+        let dataDir: URL
+        if options.isSelfTest {
+            // Self-test never touches the real preferences or the real Application Support folder. Its defaults
+            // suite is a plist at an absolute path inside a scratch folder (removed at exit), so nothing is left
+            // in ~/Library/Preferences. `--defaults-suite <name or absolute path>` keeps a suite across runs.
+            let scratch = FileManager.default.temporaryDirectory.appendingPathComponent("antenna-selftest-\(ProcessInfo.processInfo.processIdentifier)", isDirectory: true)
+            try? FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
+            tempDataDir = scratch
+            if let named = options.defaultsSuite {
+                if named.hasPrefix("/") {
+                    try? FileManager.default.createDirectory(at: URL(fileURLWithPath: named).deletingLastPathComponent(), withIntermediateDirectories: true)
+                }
+                defaults = UserDefaults(suiteName: named)!
+            } else {
+                defaults = UserDefaults(suiteName: scratch.appendingPathComponent("defaults").path)!
+            }
+            if let d = options.dataDir {
+                dataDir = URL(fileURLWithPath: d, isDirectory: true)
+            } else {
+                dataDir = scratch.appendingPathComponent("data", isDirectory: true)
+            }
+        } else {
+            defaults = .standard
+            dataDir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Antenna", isDirectory: true)
+        }
+        self.dataDir = dataDir
+        let fetcher: CatalogFetcher = options.offlineCatalog ? FailingFetcher() : HTTPCatalogFetcher()
+        let store = CatalogStore(cacheDirectory: dataDir, fetcher: fetcher)
+        // One program guide store (G2) shared by the guide window and the hover bar's now/next.
+        guideStore = GuideModel.guideMapURL().map { GuideStore(cacheDirectory: dataDir, mapURL: $0) }
+        // The guide store goes first: it downloads each source file at most once per 6 h and shares it with the grid.
+        // Round 1's XMLTV provider stays as the fallback for any channel only it covers.
+        let schedule = ScheduleService(providers: (guideStore.map { [GuideScheduleProvider(store: $0)] } ?? [])
+                                       + ScheduleProviders.all(cacheDirectory: dataDir.appendingPathComponent("Schedules", isDirectory: true)))
+        model = AppModel(prefs: Preferences(defaults: defaults), store: store, schedule: schedule,
+                         logos: LogoCache(directory: dataDir.appendingPathComponent("Logos", isDirectory: true)),
+                         forceMuted: options.muted)
+        model.isSelfTest = options.isSelfTest
+
+        buildMainMenu()
+        showPlayerWindow(activate: !options.isSelfTest)
+        startPlayback()
+
+        if options.isSelfTest {
+            runSelfTest()
+        } else {
+            model.refreshCatalogIfNeeded()
+            NSApp.activate()
+        }
+    }
+
+    private func startPlayback() {
+        guard let ch = options.channel else { model.playLaunchChannel(); return }
+        if let c = model.channel(id: ch) {
+            model.play(c)
+        } else if let url = URL(string: ch), url.scheme?.hasPrefix("http") == true {
+            model.play(Channel(id: "custom:\(ch)", name: url.host ?? ch, streams: [StreamSource(url: url)]))
+        } else {
+            model.playLaunchChannel()
+        }
+    }
+
+    // MARK: Player window
+
+    private func initialFrame() -> CGRect {
+        if let f = options.frame { return f }
+        return FrameRules.launchFrame(saved: model.prefs.savedFrame, displays: ScreenGeometry.displays)
+    }
+
+    func showPlayerWindow(activate: Bool) {
+        if playerWindow == nil {
+            let w = PlayerWindow(frame: ScreenGeometry.appKitRect(fromTopLeft: initialFrame()))
+            let root = PlayerRootView(model: model)
+            root.onOpenGuide = { [weak self] in self?.openGuide(nil) }
+            root.onQuickSwitch = { [weak self] in self?.openQuickSwitch(nil) }
+            w.contentView = root
+            w.delegate = self
+            w.setFrame(ScreenGeometry.appKitRect(fromTopLeft: initialFrame()), display: false)
+            playerWindow = w
+            rootView = root
+            if let p = options.pointer { root.simulatedPointer = p }
+        }
+        guard let w = playerWindow else { return }
+        if activate {
+            w.makeKeyAndOrderFront(nil)
+        } else {
+            // Self-test: bring the window to the front of its (normal) level without activating the app or taking keyboard focus.
+            w.orderFrontRegardless()
+        }
+        w.makeFirstResponder(rootView)
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        if (notification.object as? NSWindow) === playerWindow {
+            model.stopPlayback() // no audio from a closed window
+        }
+    }
+
+    func windowDidMove(_ notification: Notification) { saveFrame(notification) }
+    func windowDidResize(_ notification: Notification) { saveFrame(notification) }
+
+    private func saveFrame(_ notification: Notification) {
+        guard let w = notification.object as? NSWindow, w === playerWindow, w.isVisible else { return }
+        model.prefs.savedFrame = ScreenGeometry.topLeftRect(fromAppKit: w.frame)
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if guideController?.isOpen == true {
+            guideController?.show(activate: true)
+        } else if playerWindow?.isVisible != true {
+            showPlayerWindow(activate: true)
+            model.resumeIfStopped()
+        }
+        return true
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+
+    // MARK: Actions
+
+    // MARK: Guide (docked picture)
+
+    private func ensureGuide() -> GuideWindowController {
+        if let g = guideController { return g }
+        let gm = GuideModel(app: model, dataDir: dataDir, offline: options.offlineCatalog, guideStore: guideStore)
+        let g = GuideWindowController(guide: gm)
+        g.onPopOut = { [weak self] in self?.popOutPlayer() }
+        guideModel = gm
+        guideController = g
+        return g
+    }
+
+    /// Moves the live picture from the floating window into the guide (same player, same video output) and hides the floating window.
+    @objc func openGuide(_ sender: Any?) {
+        let g = ensureGuide()
+        if g.isOpen, g.dockedView != nil { g.show(activate: !options.isSelfTest); return }
+        if playerWindow == nil { showPlayerWindow(activate: false) }
+        guard let w = playerWindow, let root = rootView else { return }
+        if model.playerController.player.currentItem == nil { model.resumeIfStopped() }
+        frameBeforeDock = w.frame
+        if !g.hasSavedFrame, let screen = w.screen ?? NSScreen.main { g.center(on: screen) }
+        let placeholder = NSView(frame: root.frame)
+        w.contentView = placeholder
+        root.isDocked = true
+        g.dock(root)
+        w.orderOut(nil)
+        g.show(activate: !options.isSelfTest)
+    }
+
+    /// Puts the picture back in the floating window at its saved frame and closes the guide.
+    @objc func popOutPlayer() {
+        guard let g = guideController, let root = g.undock() as? PlayerRootView, let w = playerWindow else {
+            guideController?.hideSilently()
+            return
+        }
+        root.isDocked = false
+        root.autoresizingMask = [.width, .height]
+        w.contentView = root
+        if let f = frameBeforeDock { w.setFrame(f, display: false) }
+        g.hideSilently()
+        if options.isSelfTest { w.orderFrontRegardless() } else { w.makeKeyAndOrderFront(nil) }
+        w.makeFirstResponder(root)
+    }
+
+    @objc func toggleGuide(_ sender: Any?) {
+        if guideController?.isOpen == true { popOutPlayer() } else { openGuide(sender) }
+    }
+
+    @objc func openQuickSwitch(_ sender: Any?) {
+        if quickSwitchController == nil {
+            let gm = guideModel
+            quickSwitchController = QuickSwitchController(
+                model: model,
+                nowTitle: { [weak self] c in (gm ?? self?.guideModel)?.current(for: c)?.title },
+                flag: { [weak self] code in self?.model.catalog.countries.first { $0.code == code }?.flag ?? "" },
+                openGuide: { [weak self] in self?.openGuide(nil) })
+        }
+        let screen = (guideController?.isOpen == true ? guideController?.window.screen : playerWindow?.screen) ?? NSScreen.main
+        quickSwitchController?.show(on: screen)
+    }
+
+    @objc func toggleFavoriteCurrent(_ sender: Any?) {
+        if let c = model.current { model.toggleFavorite(c.id) }
+    }
+
+    @objc func playFavoriteItem(_ sender: NSMenuItem) {
+        model.playFavorite(sender.tag)
+        if playerWindow?.isVisible != true && guideController?.isOpen != true { showPlayerWindow(activate: true) }
+    }
+
+    @objc func toggleMuteItem(_ sender: Any?) { model.toggleMute() }
+
+    @objc func actualSize(_ sender: Any?) { resizePlayer(to: FrameRules.defaultSize) }
+    @objc func doubleSize(_ sender: Any?) { resizePlayer(to: CGSize(width: FrameRules.defaultSize.width * 2, height: FrameRules.defaultSize.height * 2)) }
+
+    private func resizePlayer(to size: CGSize) {
+        guard let w = playerWindow else { return }
+        let f = w.frame
+        w.setFrame(NSRect(x: f.minX, y: f.maxY - size.height, width: size.width, height: size.height), display: true, animate: false)
+    }
+
+    // MARK: Menus
+
+    private func buildMainMenu() {
+        let main = NSMenu()
+
+        let appItem = NSMenuItem()
+        let appMenu = NSMenu(title: "Antenna")
+        appMenu.addItem(withTitle: "About Antenna", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        appMenu.addItem(.separator())
+        appMenu.addItem(withTitle: "Hide Antenna", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+        let hideOthers = appMenu.addItem(withTitle: "Hide Others", action: #selector(NSApplication.hideOtherApplications(_:)), keyEquivalent: "h")
+        hideOthers.keyEquivalentModifierMask = [.command, .option]
+        appMenu.addItem(withTitle: "Show All", action: #selector(NSApplication.unhideAllApplications(_:)), keyEquivalent: "")
+        appMenu.addItem(.separator())
+        appMenu.addItem(withTitle: "Quit Antenna", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        appItem.submenu = appMenu
+        main.addItem(appItem)
+
+        let editItem = NSMenuItem()
+        let edit = NSMenu(title: "Edit")
+        edit.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        edit.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        editItem.submenu = edit
+        main.addItem(editItem)
+
+        let channelItem = NSMenuItem()
+        channelMenu.delegate = self
+        channelItem.submenu = channelMenu
+        main.addItem(channelItem)
+        rebuildChannelMenu(channelMenu)
+
+        let viewItem = NSMenuItem()
+        let view = NSMenu(title: "View")
+        view.addItem(withTitle: "Actual Size (668 x 376)", action: #selector(actualSize(_:)), keyEquivalent: "0")
+        view.addItem(withTitle: "Double Size", action: #selector(doubleSize(_:)), keyEquivalent: "")
+        viewItem.submenu = view
+        main.addItem(viewItem)
+
+        let windowItem = NSMenuItem()
+        let window = NSMenu(title: "Window")
+        window.addItem(withTitle: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        window.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
+        window.addItem(.separator())
+        window.addItem(withTitle: "Bring All to Front", action: #selector(NSApplication.arrangeInFront(_:)), keyEquivalent: "")
+        windowItem.submenu = window
+        main.addItem(windowItem)
+        NSApp.windowsMenu = window
+
+        NSApp.mainMenu = main
+    }
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        if menu === channelMenu { rebuildChannelMenu(menu) }
+    }
+
+    private func favoriteItems(withShortcuts: Bool) -> [NSMenuItem] {
+        model.favoriteChannels.prefix(9).enumerated().map { i, ch in
+            let item = NSMenuItem(title: ch.name, action: #selector(playFavoriteItem(_:)), keyEquivalent: withShortcuts ? "\(i + 1)" : "")
+            item.target = self
+            item.tag = i
+            item.state = ch.id == model.current?.id ? .on : .off
+            return item
+        }
+    }
+
+    private func rebuildChannelMenu(_ menu: NSMenu) {
+        menu.removeAllItems()
+        for item in favoriteItems(withShortcuts: true) { menu.addItem(item) }
+        menu.addItem(.separator())
+        let isFav = model.current.map { model.isFavorite($0.id) } ?? false
+        let fav = NSMenuItem(title: isFav ? "Remove Current Channel from Favorites" : "Add Current Channel to Favorites",
+                             action: #selector(toggleFavoriteCurrent(_:)), keyEquivalent: "d")
+        fav.target = self
+        fav.isEnabled = model.current != nil
+        menu.addItem(fav)
+        menu.addItem(.separator())
+        let guide = NSMenuItem(title: "Guide…", action: #selector(openGuide(_:)), keyEquivalent: "g")
+        guide.target = self
+        menu.addItem(guide)
+        let qs = NSMenuItem(title: "Quick Switch…", action: #selector(openQuickSwitch(_:)), keyEquivalent: "k")
+        qs.target = self
+        menu.addItem(qs)
+        // Round-1 shortcuts Cmd-L and Cmd-F open the guide too, without extra visible menu items.
+        for key in ["l", "f"] {
+            let hidden = NSMenuItem(title: "Guide (\(key.uppercased()))", action: #selector(openGuide(_:)), keyEquivalent: key)
+            hidden.target = self
+            hidden.isHidden = true
+            hidden.allowsKeyEquivalentWhenHidden = true
+            menu.addItem(hidden)
+        }
+    }
+
+    func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
+        let menu = NSMenu()
+        for item in favoriteItems(withShortcuts: false) { menu.addItem(item) }
+        menu.addItem(.separator())
+        let mute = NSMenuItem(title: model.muted ? "Unmute" : "Mute", action: #selector(toggleMuteItem(_:)), keyEquivalent: "")
+        mute.target = self
+        menu.addItem(mute)
+        let guide = NSMenuItem(title: "Guide…", action: #selector(openGuide(_:)), keyEquivalent: "")
+        guide.target = self
+        menu.addItem(guide)
+        return menu
+    }
+
+    static func dump(_ menu: NSMenu, indent: String = "") -> String {
+        var out = ""
+        for item in menu.items {
+            if item.isSeparatorItem { out += "\(indent)----\n"; continue }
+            let sub = item.submenu?.title ?? ""
+            let title = sub.isEmpty ? item.title : sub
+            var line = indent + (item.state == .on ? "✓ " : "  ") + title
+            if !item.keyEquivalent.isEmpty {
+                var mods = ""
+                if item.keyEquivalentModifierMask.contains(.control) { mods += "⌃" }
+                if item.keyEquivalentModifierMask.contains(.option) { mods += "⌥" }
+                if item.keyEquivalentModifierMask.contains(.shift) { mods += "⇧" }
+                if item.keyEquivalentModifierMask.contains(.command) { mods += "⌘" }
+                line += "    \(mods)\(item.keyEquivalent.uppercased())"
+            }
+            if item.isHidden { line += "    (hidden; shortcut only)" }
+            out += line + "\n"
+            if let sub = item.submenu { out += dump(sub, indent: indent + "    ") }
+        }
+        return out
+    }
+
+    // MARK: Self-test
+
+    private func runSelfTest() {
+        let seconds = options.selfTestSeconds ?? 30
+        if options.refreshCatalog {
+            model.refreshCatalogIfNeeded(force: true)
+        } else if options.openGuide || options.quickSwitch != nil || options.showBrowser {
+            // The guide and quick switch need the full catalog; a fresh self-test data folder has only the 6 seed channels.
+            // Fetched once the stream is playing (as the guide's own downloads are), so it never slows the picture's start.
+            GuideModel.whenPlaying(model.playerController, maxWait: 6) { [weak self] in self?.model.refreshCatalogIfNeeded() }
+        }
+        if options.showBrowser {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [self] in
+                openGuide(nil)
+                if let q = options.browserSearch { guideModel?.filter.searchText = q }
+            }
+        }
+        if let path = options.capture {
+            let at = options.captureAt ?? max(1, seconds - 2)
+            DispatchQueue.main.asyncAfter(deadline: .now() + at) { [self] in
+                if let n = playerWindow?.windowNumber { Self.captureWindow(n, to: path) }
+            }
+        }
+        if let path = options.captureBrowser {
+            DispatchQueue.main.asyncAfter(deadline: .now() + max(2, seconds - 1)) { [self] in
+                if let n = guideController?.window.windowNumber { Self.captureWindow(n, to: path) }
+            }
+        }
+        let probe = PlayerContinuityProbe(player: model.playerController.player)
+        continuity = probe
+        let qs = QuickSwitchProbe(delegate: self)
+        quickSwitchProbe = qs
+        SelfTestGuide.schedule(options: options, guide: self, quickSwitch: options.quickSwitch == nil ? nil : qs, continuity: probe,
+                               shotWindow: { [weak self] in self?.shotTargetWindow() },
+                               shotWriter: { [weak self] w, path in self?.writeShot(w, to: path) ?? false })
+        if options.openGuide {
+            // Grid render timing: jump to row 5,000 once the full list, the directory and the guide data are loaded
+            // (1.5 s after the last of them, so the number is the grid's, not a concurrent JSON parse's).
+            let deadline = Date().addingTimeInterval(seconds - 2.5)
+            var readySince: Date?
+            func poll() {
+                guard let g = guideController, Date() < deadline else { measureJumps(); return }
+                let ready = g.guide.rows.count > 5000 && g.guide.directory != nil && g.guide.snapshot != nil
+                if ready { readySince = readySince ?? Date() } else { readySince = nil }
+                if let r = readySince, Date().timeIntervalSince(r) >= 1.5 { measureJumps(); return }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { poll() }
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 4) { poll() }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { [self] in finishSelfTest() }
+    }
+
+    private func measureJumps() {
+        guard jumpTimings.isEmpty, let g = guideController, g.guide.rows.count > 5000 else { return }
+        let saved = g.grid.offset
+        jumpTimings = [5000, 2500, 7500, 5000].map { row in
+            let ms = g.grid.measureJump(toRow: row)
+            let split = g.grid.lastJumpSplit
+            let drawMs: Double = (split.draw * 10).rounded() / 10
+            let flushMs: Double = (split.flush * 10).rounded() / 10
+            jumpSplits.append([Double(row), drawMs, flushMs])
+            return ms
+        }
+        jumpMeasuredAt = (Date().timeIntervalSince(launchTime) * 10).rounded() / 10
+        g.grid.setOffset(saved)
+        filterTimingMs = g.guide.lastFilterMs
+    }
+
+    private let launchTime = Date()
+    private var jumpMeasuredAt: Double = -1
+    private var jumpTimings: [Double] = []
+    private var jumpSplits: [[Double]] = []
+    private var filterTimingMs: Double = -1
+
+    /// The window a `--shot` captures: the open quick switch panel, else the guide, else the player.
+    private func shotTargetWindow() -> NSWindow? {
+        if let q = quickSwitchController, q.isOpen, let w = q.panelWindow { return w }
+        if let g = guideController, g.isOpen { return g.window }
+        return playerWindow
+    }
+
+    /// Writes the window's own image; the live picture is composited from the last decoded frame
+    /// (the IOSurface-backed video layer does not render through cacheDisplay).
+    private func writeShot(_ w: NSWindow, to path: String) -> Bool {
+        let frame = model.playerController.latestFrameImage()
+        if let root = rootView, root.window === w, let content = w.contentView {
+            let video = content.convert(root.bounds, from: root)
+            let fitted = GuideGridView.aspectFit(model.playerController.lastFrameSize, in: video)
+            return WindowShot.writeComposited(w, videoFrame: frame, videoRect: fitted, to: path)
+        }
+        return WindowShot.write(w, to: path)
+    }
+
+    static func captureWindow(_ number: Int, to path: String) {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+        p.arguments = ["-x", "-o", "-l", "\(number)", path]
+        try? p.run()
+        p.waitUntilExit()
+    }
+
+    private func finishSelfTest() {
+        let pc = model.playerController
+        let player = pc.player
+        let size = player.currentItem?.presentationSize ?? .zero
+        let now = player.currentTime().seconds
+        let advanced = pc.firstPlayingMediaTime.map { now.isFinite ? max(0, now - $0) : 0 } ?? 0
+        let playing: Bool = {
+            if case .playing = pc.phase { return player.timeControlStatus == .playing }
+            return false
+        }()
+        let frame = playerWindow.map { ScreenGeometry.topLeftRect(fromAppKit: $0.frame) } ?? .zero
+        let playerWindows = NSApp.windows.filter { $0 is PlayerWindow }.count
+        var result: [String: Any] = [
+            "playing": playing,
+            "presentationWidth": Int(size.width),
+            "presentationHeight": Int(size.height),
+            "secondsAdvanced": (advanced * 10).rounded() / 10,
+            "muted": player.isMuted,
+            "windowLevel": playerWindow?.level.rawValue ?? -1,
+            "frame": [frame.minX, frame.minY, frame.width, frame.height],
+            "cornerRadius": rootView?.layer?.cornerRadius ?? 0,
+            "channel": model.current?.id ?? "",
+            "channelName": model.current?.name ?? "",
+            "errors": pc.errors,
+            "unavailable": pc.isUnavailable,
+            "nowNextText": model.nowNextText ?? "",
+            "lastFrameWidth": Int(pc.lastFrameSize.width),
+            "lastFrameHeight": Int(pc.lastFrameSize.height),
+            "accessLog": (player.currentItem?.accessLog()?.events ?? []).suffix(4).map {
+                ["indicatedBitrate": Int($0.indicatedBitrate), "observedBitrate": Int($0.observedBitrate), "switchBitrate": Int($0.switchBitrate), "stalls": $0.numberOfStalls, "dropped": $0.numberOfDroppedVideoFrames, "seconds": Int($0.durationWatched)]
+            },
+            "startupSeconds": pc.startupSeconds.map { ($0 * 10).rounded() / 10 } ?? -1,
+            "everUnavailable": pc.everUnavailable,
+            "playerWindowCount": playerWindows,
+            "windowNumber": playerWindow?.windowNumber ?? -1,
+            "barVisible": rootView?.barVisible ?? false,
+            "muteButtonVisible": rootView?.muteVisible ?? false,
+            "unavailableLineVisible": rootView?.unavailableVisible ?? false,
+            "catalogChannels": model.catalog.channels.count,
+            "savedMuted": model.prefs.muted,
+            "lastChannelSaved": model.prefs.lastChannelID ?? "",
+        ]
+        if let c = continuity {
+            result.merge(SelfTestGuide.fields(guide: self, quickSwitch: quickSwitchProbe, continuity: c)) { _, new in new }
+        }
+        if let g = guideController {
+            result["guideWindowLevel"] = g.window.level.rawValue
+            result["guideLayout"] = g.debugLayout
+            result["guideFrame"] = { let f = ScreenGeometry.topLeftRect(fromAppKit: g.window.frame); return [f.minX, f.minY, f.width, f.height] }()
+            result["guideContentSize"] = [g.window.contentLayoutRect.width, g.window.contentLayoutRect.height]
+            result["guideRevision"] = g.guide.revision
+            result["guideSnapshotLoaded"] = g.guide.snapshot != nil
+            result["directoryLoaded"] = g.guide.directory != nil
+            result["selectedRow"] = g.guide.selectedRowID ?? ""
+            result["selectedProgram"] = g.guide.selectedProgram?.title ?? ""
+            result["filterMs"] = (filterTimingMs * 10).rounded() / 10
+            result["firstRows"] = g.guide.rows.prefix(8).map(\.name)
+        }
+        result["jumpRenderMs"] = jumpTimings.map { ($0 * 10).rounded() / 10 }
+        result["jumpSplitsRowDrawFlush"] = jumpSplits
+        result["jumpMeasuredAtSeconds"] = jumpMeasuredAt
+        if let f = frameBeforeDock {
+            let t = ScreenGeometry.topLeftRect(fromAppKit: f)
+            result["frameBeforeDock"] = [t.minX, t.minY, t.width, t.height]
+        }
+        result["playerWindowVisible"] = playerWindow?.isVisible ?? false
+        if let path = options.dumpMenus {
+            rebuildChannelMenu(channelMenu)
+            var text = "MAIN MENU\n" + Self.dump(NSApp.mainMenu ?? NSMenu())
+            if let dock = applicationDockMenu(NSApp) { text += "\nDOCK MENU\n" + Self.dump(dock) }
+            try? text.write(toFile: path, atomically: true, encoding: .utf8)
+        }
+        if let out = options.out, let data = try? JSONSerialization.data(withJSONObject: result, options: [.prettyPrinted, .sortedKeys]) {
+            try? data.write(to: URL(fileURLWithPath: out))
+        }
+        model.stopPlayback()
+        model.prefs.defaults.synchronize()
+        if let d = tempDataDir { try? FileManager.default.removeItem(at: d) }
+        exit(0)
+    }
+}
