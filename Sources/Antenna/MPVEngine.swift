@@ -219,6 +219,7 @@ private final class MPVEngineCore: @unchecked Sendable {
                 try Self.check(mpv_set_option_string(handle, name, option), "option \(name)")
             }
             try Self.check(mpv_initialize(handle), "initialize")
+            if selfTest { mpv_request_log_messages(handle, "warn") }
             value.muted = muted
             value.volume = MPVEngine.clampedVolume(volume)
         } catch {
@@ -392,6 +393,11 @@ private final class MPVEngineCore: @unchecked Sendable {
         guard !closed else { return }
         while let event = mpv_wait_event(handle, 0), event.pointee.event_id != MPV_EVENT_NONE {
             switch event.pointee.event_id {
+            case MPV_EVENT_LOG_MESSAGE:
+                if selfTest, let entry = event.pointee.data?.assumingMemoryBound(to: mpv_event_log_message.self).pointee,
+                   let message = entry.text {
+                    print("libmpv: " + String(cString: message).trimmingCharacters(in: .whitespacesAndNewlines))
+                }
             case MPV_EVENT_START_FILE:
                 awaitingStart = false
                 currentEntry = event.pointee.data?.assumingMemoryBound(to: mpv_event_start_file.self).pointee.playlist_entry_id
