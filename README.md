@@ -1,4 +1,5 @@
-# Antenna
+<p align="center"><img src="Resources/icon-source.png" width="220" alt="Antenna app icon: a wood-cabinet TV showing color bars"></p>
+<h1 align="center">Antenna</h1>
 
 A small native Mac TV app. It shows live TV in a borderless 16:9 window (no title bar, rounded corners, normal window level) with a click-to-mute button in the bottom-right corner, a hover bar for switching channels, a program guide window that docks the live picture above a TV-style channel grid, and a quick-switch search panel over the free [iptv-org](https://github.com/iptv-org/iptv) catalog. Bloomberg TV+ is the first-launch channel; after that Antenna opens the last channel you watched.
 
