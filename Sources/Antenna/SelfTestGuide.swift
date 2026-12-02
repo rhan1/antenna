@@ -30,35 +30,70 @@ private final class ItemChangeCounter: @unchecked Sendable {
     private let lock = NSLock()
     private var count = 0
     func record() { lock.lock(); count += 1; lock.unlock() }
-    var hasChanged: Bool { lock.lock(); defer { lock.unlock() }; return count > 0 }
+    var total: Int { lock.lock(); defer { lock.unlock() }; return count }
+    var hasChanged: Bool { total > 0 }
 }
 
 @MainActor final class PlayerContinuityProbe {
     private let player: AVPlayer
+    private weak var engineProbe: PlaybackEngineSelfTestProbe?
     private var playerID: ObjectIdentifier?
     private var itemID: ObjectIdentifier?
+    private var markedEngineLoadCount = 0
+    private var markedSessionCount = 0
+    private var markedEngineName = "av"
     private var changes = ItemChangeCounter()
     private var observation: NSKeyValueObservation?
 
     init(player: AVPlayer) { self.player = player }
 
+    func attachEngineProbe(_ probe: PlaybackEngineSelfTestProbe?) {
+        engineProbe = probe
+    }
+
     func mark() {
         observation = nil
         playerID = ObjectIdentifier(player)
         itemID = player.currentItem.map(ObjectIdentifier.init)
+        markedEngineLoadCount = engineProbe?.alternateEngineLoadCount ?? 0
+        markedSessionCount = engineProbe?.playbackSessionCount ?? 0
+        markedEngineName = engineProbe?.activeEngineName ?? "av"
         let counter = ItemChangeCounter()
         changes = counter
         observation = player.observe(\.currentItem, options: [.old, .new]) { _, change in
-            // Keep replacements latched even if the original item is later restored.
-            if change.oldValue.flatMap({ $0 }).map(ObjectIdentifier.init) != change.newValue.flatMap({ $0 }).map(ObjectIdentifier.init) {
+            let oldID = change.oldValue.flatMap({ $0 }).map(ObjectIdentifier.init)
+            let newID = change.newValue.flatMap({ $0 }).map(ObjectIdentifier.init)
+            // Count each newly loaded AVPlayerItem once (ignore the intermediate replaceCurrentItem(with: nil)).
+            if newID != nil, oldID != newID {
                 counter.record()
             }
         }
     }
 
+    /// Explicit channel switches since the picture handoff began. A first
+    /// automatic AV-to-mpv decode fallback is a load, not a restarted stream.
+    var switchCount: Int {
+        guard playerID != nil else { return 0 }
+        return max(0, (engineProbe?.playbackSessionCount ?? markedSessionCount) - markedSessionCount)
+    }
+
     var restarted: Bool {
         guard let playerID else { return false }
-        return playerID != ObjectIdentifier(player) || itemID != player.currentItem.map(ObjectIdentifier.init) || changes.hasChanged
+        if playerID != ObjectIdentifier(player) || switchCount > 0 { return true }
+        let engine = engineProbe?.activeEngineName ?? "av"
+        let loads = engineProbe?.alternateEngineLoadCount ?? 0
+        if engine == "mpv" {
+            let initialFallback = markedEngineName == "av" && markedEngineLoadCount == 0 ? 1 : 0
+            return loads - markedEngineLoadCount > initialFallback
+        }
+        return itemID != player.currentItem.map(ObjectIdentifier.init) || changes.hasChanged
+    }
+
+    func checkpoint() -> PlayerContinuityProbe {
+        let probe = PlayerContinuityProbe(player: player)
+        probe.attachEngineProbe(engineProbe)
+        probe.mark()
+        return probe
     }
 }
 
@@ -98,7 +133,8 @@ enum WindowShot {
 
     static func schedule(options: LaunchOptions, guide: GuideSelfTestProbe?, quickSwitch: QuickSwitchSelfTestProbe?, continuity: PlayerContinuityProbe, shotWindow: @escaping () -> NSWindow?, shotWriter: @escaping (NSWindow, String) -> Bool) {
         quickSwitchResults = []
-        if options.openGuide {
+        SelfTestProofV3.schedule(options: options, guide: guide, continuity: continuity)
+        if options.openGuide && !options.runsGuideCycles {
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
                 continuity.mark()
                 guide?.openGuideForTesting()
@@ -148,7 +184,7 @@ enum WindowShot {
             $0.value == $1.value ? $0.key < $1.key : $0.value > $1.value
         }.prefix(10).map { ($0.key, $0.value) })
         let size = guide?.dockedPictureSize ?? .zero
-        return [
+        var result: [String: Any] = [
             "guideOpen": guide?.isGuideOpen ?? false,
             "dockedPictureSize": [Int(size.width), Int(size.height)],
             "playerRestarted": continuity.restarted,
@@ -159,5 +195,7 @@ enum WindowShot {
             "quickSwitchLevel": quickSwitch?.panelLevelRawValue ?? 0,
             "quickSwitchResults": quickSwitchResults,
         ]
+        result.merge(SelfTestProofV3.fields(guide: guide, continuity: continuity)) { _, new in new }
+        return result
     }
 }

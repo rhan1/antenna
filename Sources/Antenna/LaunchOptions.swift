@@ -30,6 +30,13 @@ struct LaunchOptions {
     var guideSize: CGSize?
     var favoritesOnly = false
     var popOutAt: Double?
+    var guideCloseRoute: String?
+    var guideCycles: Int?
+    var runsGuideCycles: Bool { guideCycles != nil || guideCloseRoute != nil }
+    var checkAvailability = false
+    var clickRow: Int?
+    var filterCategory: String?
+    var hideUnavailable: Bool?
 
     var isSelfTest: Bool { selfTestSeconds != nil }
 
@@ -87,6 +94,27 @@ struct LaunchOptions {
             case "--favorites-only": o.favoritesOnly = true
             case "--pop-out-at": o.popOutAt = value().flatMap(Double.init)
             case "--dump-menus": o.dumpMenus = value()
+            case "--guide-close-route": o.guideCloseRoute = value()?.lowercased() ?? ""
+            case "--guide-cycles": o.guideCycles = value().flatMap(Int.init) ?? 0
+            case "--check-availability": o.checkAvailability = true
+            case "--click-row": o.clickRow = value().flatMap(Int.init)
+            case "--filter-category": o.filterCategory = value()
+            case "--show-unavailable": o.hideUnavailable = false
+            case "--hide-unavailable":
+                if i + 1 < args.count {
+                    switch args[i + 1].lowercased() {
+                    case "0", "false", "no", "off":
+                        i += 1
+                        o.hideUnavailable = false
+                    case "1", "true", "yes", "on":
+                        i += 1
+                        o.hideUnavailable = true
+                    default:
+                        o.hideUnavailable = true
+                    }
+                } else {
+                    o.hideUnavailable = true
+                }
             default: break // Finder may pass -psn_… and similar; ignore anything unknown.
             }
             i += 1

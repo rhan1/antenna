@@ -5,7 +5,7 @@ set -euo pipefail
 root=${0:A:h:h}
 cd "$root"
 
-tmp_dir=$(mktemp -d /tmp/antenna-v2-g6-XXXXXX)
+tmp_dir=$(mktemp -d "${TMPDIR:-/tmp}/antenna-probe-XXXXXX")
 trap 'rm -rf "$tmp_dir"' EXIT INT TERM
 
 curl -fsSL --max-time 60 "https://iptv-org.github.io/api/channels.json" -o "$tmp_dir/channels.json" &
@@ -24,6 +24,7 @@ import datetime
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import urllib.parse
@@ -32,9 +33,29 @@ root = sys.argv[1]
 tmp_dir = sys.argv[2]
 exact_cmd = sys.argv[3]
 
-FFPROBE = "/opt/homebrew/bin/ffprobe"
+FFPROBE = shutil.which("ffprobe") or "/opt/homebrew/bin/ffprobe"
 TIMEOUT_SECS = 15
 MAX_WORKERS = 6
+
+
+def detect_mpv_available():
+    if os.environ.get("ANTENNA_NO_MPV") == "1":
+        return False
+    pkg_config = shutil.which("pkg-config")
+    if pkg_config:
+        if subprocess.run([pkg_config, "--exists", "mpv"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0:
+            return True
+    brew = shutil.which("brew")
+    if brew:
+        proc = subprocess.run([brew, "--prefix"], capture_output=True, text=True)
+        if proc.returncode == 0:
+            prefix = proc.stdout.strip()
+            if prefix and os.path.isfile(os.path.join(prefix, "lib", "libmpv.dylib")):
+                return True
+    return os.path.isfile("/opt/homebrew/lib/libmpv.dylib") or os.path.isfile("/usr/local/lib/libmpv.dylib")
+
+
+MPV_AVAILABLE = detect_mpv_available()
 
 
 def load_json(path):
@@ -67,7 +88,7 @@ def is_listable_stream_url(url_str):
         return False
     if not parts.hostname:
         return False
-    if not (parts.path or "").lower().endswith(".m3u8"):
+    if not MPV_AVAILABLE and not (parts.path or "").lower().endswith(".m3u8"):
         return False
     if is_bare_ip_host(parts.hostname):
         return False
@@ -102,6 +123,9 @@ def load_seed_channels():
             "feed": "Plus",
             "is_seed": True,
             "streams": [
+                {"url": plus_4k, "user_agent": None, "referrer": None, "quality": "2160p", "labels": []},
+                {"url": plus_h264, "user_agent": None, "referrer": None, "quality": "1080p", "labels": []},
+            ] if MPV_AVAILABLE else [
                 {"url": plus_h264, "user_agent": None, "referrer": None, "quality": "1080p", "labels": []},
                 {"url": plus_4k, "user_agent": None, "referrer": None, "quality": "2160p", "labels": []},
             ],
@@ -227,47 +251,15 @@ def build_catalog(channels_data, feeds_data, streams_data):
 
 def load_guide_lookup():
     guide_map_path = os.path.join(root, "Resources", "guide-map.json")
-    if os.path.isfile(guide_map_path):
-        data = load_json(guide_map_path)
-        rows = data if isinstance(data, list) else data.get("entries", data.get("channels", []))
+    rows = load_json(guide_map_path)
 
-        def lookup(iptv_id, feed):
-            codes = []
-            for r in rows:
-                rcid = r.get("iptvChannel") or r.get("iptvChannelID") or r.get("channel") or r.get("iptv_channel_id")
-                rfeed = r.get("feed") if "feed" in r else r.get("iptvFeedID")
-                code = r.get("source") or r.get("code") or r.get("sourceCode") or r.get("guide")
-                if rcid == iptv_id and (rfeed is None or rfeed == feed):
-                    if code and code not in codes:
-                        codes.append(str(code))
-            return f"yes ({','.join(codes)})" if codes else "no"
-
-        return lookup
-
-    fallback = {
-        ("BloombergTV.us", "Plus"): "SG,PU,PG",
-        ("BloombergTV.us", "Europe"): "XG",
-        ("BloombergOriginals.us", None): "SU",
-        ("CNNInternational.us", None): "O",
-        ("BBCNews.uk", None): "O",
-        ("AlJazeera.qa", "English"): "O",
-        ("SkyNews.uk", None): "PU",
-        ("ABCNewsLive.us", None): "PU",
-        ("NBCNewsNOW.us", None): "PU",
-        ("EuronewsEnglish.fr", None): "PG",
-        ("NHKWorldJapan.jp", None): "O",
-        ("TRTWorld.tr", None): "O",
-        ("NewsmaxTV.us", None): "XG",
-        ("LiveNOWfromFOX.us", None): "PU",
-        ("ScrippsNews.us", None): "PU",
-    }
-
-    def lookup(iptv_id, feed):
-        if (iptv_id, feed) in fallback:
-            return f"yes ({fallback[(iptv_id, feed)]})"
-        if (iptv_id, None) in fallback:
-            return f"yes ({fallback[(iptv_id, None)]})"
-        return "no"
+    def lookup(iptv_id, feeds):
+        codes = list(dict.fromkeys(row["source"] for row in rows if row["iptvChannel"] == iptv_id
+                                   and (row.get("feed") is None or row["feed"] in feeds)))
+        if not codes:
+            return "no"
+        suffix = f",+{len(codes) - 4}" if len(codes) > 4 else ""
+        return f"yes ({','.join(codes[:4])}{suffix})"
 
     return lookup
 
@@ -295,7 +287,11 @@ def probe_stream(stream_key):
         FFPROBE,
         "-v", "error",
         "-rw_timeout", "15000000",
-        "-show_entries", "stream=codec_type,codec_name,width,height",
+        "-threads", "1",
+        "-select_streams", "v",
+        "-read_intervals", "%+#48",
+        "-show_frames",
+        "-show_entries", "frame=width,height:format=format_name",
         "-of", "json",
     ]
     if ua:
@@ -308,24 +304,16 @@ def probe_stream(stream_key):
     if proc.returncode == 0:
         try:
             payload = json.loads(proc.stdout or "{}")
-            streams = payload.get("streams")
-            if isinstance(streams, list):
-                videos = [
-                    s for s in streams
-                    if s.get("codec_type") == "video" and s.get("codec_name")
-                ]
-                best_w, best_h = 0, 0
-                for v in videos:
-                    w = int(v.get("width") or 0)
-                    h = int(v.get("height") or 0)
-                    if w * h > best_w * best_h:
-                        best_w, best_h = w, h
+            if payload.get("format", {}).get("format_name"):
+                frames = [(frame["width"], frame["height"]) for frame in payload.get("frames", [])
+                          if frame.get("width", 0) > 0 and frame.get("height", 0) > 0]
+                width, height = max(frames, key=lambda size: size[0] * size[1], default=(0, 0))
                 return {
                     "answered": True,
-                    "decodes_video": len(videos) > 0,
-                    "best_w": best_w,
-                    "best_h": best_h,
-                    "error": None if videos else "no video stream",
+                    "decodes_video": bool(frames),
+                    "best_w": width,
+                    "best_h": height,
+                    "error": None if frames else "no decoded video frame",
                 }
         except json.JSONDecodeError:
             pass
@@ -474,7 +462,7 @@ with concurrent.futures.ThreadPoolExecutor(max_workers=MAX_WORKERS) as pool:
         results_by_key[k] = fut.result()
         result = results_by_key[k]
         status = "video" if result["decodes_video"] else (result["error"] or "no video")
-        print(f"Probe {completed}/{len(unique_keys)}: {k[0]} — {status}", flush=True)
+        print(f"Probe {completed}/{len(unique_keys)}: {urllib.parse.urlsplit(k[0]).hostname} — {status}", flush=True)
 
 rows_out = []
 in_catalog_count = 0
@@ -511,7 +499,10 @@ for ch in target_list:
         playing_names.append(ch["name"])
 
     best_res = f"{best_w}x{best_h}" if (best_w > 0 and best_h > 0) else "—"
-    guide_val = guide_lookup(ch["iptv_id"], ch["guide_feed"])
+    feeds = [ch["guide_feed"]] if ch["feed_display"] != "any" else [
+        feed for station_id, feed in groups if station_id == ch["iptv_id"]
+    ]
+    guide_val = guide_lookup(ch["iptv_id"], feeds)
 
     notes = []
     if not ch["in_catalog"] and listed == 0:
@@ -521,9 +512,9 @@ for ch in target_list:
             notes.append(", ".join(labels))
         if not decodes_any and errors:
             notes.append(errors[0])
-        elif errors and answering < listed:
+        elif answering < listed:
             # All-good primary vs partial fallback errors
-            notes.append(f"{listed - answering}/{listed} failed: {errors[0]}")
+            notes.append(f"{listed - answering}/{listed} could not be opened")
 
     note_str = "; ".join(notes) if notes else "—"
     note_str = note_str.replace("|", "/")
@@ -541,7 +532,7 @@ for ch in target_list:
     })
 
 now_utc = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
-now_local = datetime.datetime.now().astimezone().strftime("%Y-%m-%d %H:%M:%S %Z")
+
 
 total_channels = len(target_list)
 bloomberg_playing = [n for n in playing_names if n.startswith("Bloomberg")]
@@ -558,7 +549,7 @@ def fmt_list(items):
 summary = (
     f"Of the {total_channels} channels in the fixed list, {in_catalog_count} are in the iptv-org catalog "
     f"under Antenna's listing rules, and {playing_count} have at least one stream that answers and decodes video "
-    f"within the 15-second ffprobe timeout, based on a detected video codec; ffprobe does not verify playback. "
+    f"within the 15-second ffprobe timeout. Resolution is the largest frame decoded in the sample. "
     f"Playable Bloomberg channels: {fmt_list(bloomberg_playing)}. "
     f"Playable CNN channels: {fmt_list(cnn_playing)}. "
     f"Other playable news channels: {fmt_list(other_playing)}."
@@ -567,8 +558,9 @@ summary = (
 lines = [
     "# Channel Playability and Coverage Report",
     "",
-    f"- **Run date/time:** {now_local} ({now_utc})",
+    f"- **Run date/time:** {now_utc}",
     f"- **Command:** `{exact_cmd}`",
+    f"- **Listing mode:** {'HLS + non-HLS (libmpv detected)' if MPV_AVAILABLE else 'HLS only (no libmpv)'}",
     "",
     summary,
     "",
@@ -582,6 +574,18 @@ for r in rows_out:
         f"{r['answering']} | {r['decodes']} | {r['best_res']} | {r['guide']} | {r['note']} |"
     )
 
+lines.extend(["", "## Individual streams", "",
+              "Streams appear in listing order within each channel. A response counts when ffprobe opens the media container. "
+              "Each sample reads up to 48 video packets. A timeout can also reflect startup latency.", "",
+              "| Channel | Stream | Host | Opened | Decoded frame | Result |",
+              "|---|---:|---|---|---|---|"])
+for ch in target_list:
+    for index, stream in enumerate(ch["streams"], 1):
+        res = results_by_key[(stream["url"], stream.get("user_agent") or None, stream.get("referrer") or None)]
+        host = urllib.parse.urlsplit(stream["url"]).hostname
+        size = f"{res['best_w']}x{res['best_h']}" if res["decodes_video"] else "—"
+        result = (res["error"] or "decoded").replace("|", "/")
+        lines.append(f"| {ch['name']} | {index} | {host} | {'yes' if res['answered'] else 'no'} | {size} | {result} |")
 lines.append("")
 
 report_path = os.path.join(root, "docs", "channel-report.md")

@@ -20,6 +20,72 @@ extension AppDelegate: GuideSelfTestProbe {
     func setContentSizeForTesting(_ size: CGSize) { guideController?.setContentSize(size) }
 }
 
+extension AppDelegate: SelfTestProofV3Probe {
+    var engineProbe: PlaybackEngineSelfTestProbe? { model.playerController }
+    var availabilityProbe: AvailabilitySelfTestProbe? { self }
+    var playerWindowForProof: NSWindow? { NSApp.windows.first { $0 is PlayerWindow } }
+
+    var playerRootViewForProof: NSView? {
+        if let docked = guideController?.dockedView as? PlayerRootView { return docked }
+        return playerWindowForProof?.contentView as? PlayerRootView
+    }
+
+    var currentChannelIDForProof: String? { model.current?.id }
+    var listedIDsForProof: [String] { guideController?.guide.rows.map(\.id) ?? [] }
+    var selectedIDForProof: String? { guideController?.guide.selectedRowID }
+
+    func closeForTesting(_ route: GuideCloseRoute) {
+        guard let guideController else { return }
+        switch route {
+        case .closeButton: guideController.window.standardWindowButton(.closeButton)?.performClick(nil)
+        case .escape: guideController.window.cancelOperation(nil)
+        case .popOut: guideController.onPopOut()
+        }
+    }
+
+    var catalogChannelCountForProof: Int { model.catalog.channels.count }
+
+    func applyCategoryFilterForTesting(_ category: String) {
+        guideController?.guide.filter.category = category.lowercased()
+    }
+
+    func channelInfoForTesting(atRow index: Int) -> (id: String, name: String)? {
+        guard let rows = guideController?.guide.rows, rows.indices.contains(index) else { return nil }
+        return (rows[index].id, rows[index].name)
+    }
+
+    func clickRowForTesting(_ index: Int) {
+        guard let g = guideController, g.guide.rows.indices.contains(index) else { return }
+        g.grid.activateRow(index)
+    }
+}
+
+extension AppDelegate: AvailabilitySelfTestProbe {
+    var availabilityCounts: AvailabilityCounts {
+        let rows = guideController?.guide.filteredRows ?? model.catalog.channels
+        return model.availability.counts(for: rows)
+    }
+    var hiddenUnavailableCount: Int { guideController?.guide.hiddenCount ?? 0 }
+    var hideUnavailableEnabled: Bool { model.availability.hideUnavailable }
+    var availabilityPeakConcurrency: Int { model.availabilityPeakConcurrency }
+    var availabilityCheckElapsedSeconds: Double { model.availabilityCheckStartedAt.map { Date().timeIntervalSince($0) } ?? 0 }
+    var availabilityNamedStatus: [String: String] {
+        var result: [String: String] = [:]
+        for row in model.catalog.channels where row.id == "bloomberg-plus" || row.iptvChannelID == "CNNHeadlines.us" {
+            result[row.name] = model.availability.status(for: row).rawValue
+        }
+        return result
+    }
+    func setHideUnavailableForTesting(_ on: Bool) {
+        Task { await model.availabilityStore.setHideUnavailable(on) }
+    }
+    func startAvailabilityCheckForTesting() {
+        guard options.checkAvailability else { return }
+        model.availabilityCheckStartedAt = Date()
+        Task { await model.availabilityStore.start() }
+    }
+}
+
 /// Wraps the lazily created quick switch controller for the self-test.
 @MainActor
 final class QuickSwitchProbe: QuickSwitchSelfTestProbe {

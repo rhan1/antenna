@@ -1,0 +1,188 @@
+import Foundation
+import XCTest
+@testable import AntennaCore
+
+/// Fake dual-engine player exercising `MPVEnginePolicy` together with `PlaybackStateMachine`.
+private final class FakeDualEnginePlayer {
+    struct LoadEvent: Equatable {
+        var streamIndex: Int
+        var url: URL
+        var engine: MPVEnginePolicy.Engine
+    }
+
+    let mpvAvailable: Bool
+    var machine = PlaybackStateMachine()
+    var streams: [StreamSource] = []
+    var activeEngine: MPVEnginePolicy.Engine = .av
+    var currentStreamIndex = 0
+    var mpvTriedForCurrentStream = false
+    var loads: [LoadEvent] = []
+    var unavailableShown = false
+
+    init(mpvAvailable: Bool) {
+        self.mpvAvailable = mpvAvailable
+    }
+
+    func play(_ channel: Channel) {
+        streams = MPVEnginePolicy.streams(for: channel, mpvAvailable: mpvAvailable)
+        mpvTriedForCurrentStream = false
+        apply(machine.handle(.start(streamCount: streams.count)))
+    }
+
+    func avStartedPlaying() {
+        apply(machine.handle(.didStartPlaying))
+    }
+
+    func avFailed(_ failure: MPVEnginePolicy.AVFailure, message: String) {
+        if let fallback = MPVEnginePolicy.fallbackEngine(
+            current: activeEngine,
+            failure: failure,
+            mpvAvailable: mpvAvailable,
+            mpvAlreadyTried: mpvTriedForCurrentStream
+        ) {
+            // Retry the SAME URL once with mpv before forwarding to the retry state machine.
+            activeEngine = fallback
+            mpvTriedForCurrentStream = true
+            loads.append(LoadEvent(streamIndex: currentStreamIndex, url: streams[currentStreamIndex].url, engine: fallback))
+            return
+        }
+        switch failure {
+        case .noDecodableVideo, .unsupportedFormat:
+            apply(machine.handle(.unplayable(message)))
+        case .other:
+            apply(machine.handle(.failed(message)))
+        }
+    }
+
+    func mpvStartedPlaying() {
+        apply(machine.handle(.didStartPlaying))
+    }
+
+    func mpvFailed(_ message: String) {
+        apply(machine.handle(.unplayable(message)))
+    }
+
+    private func apply(_ actions: [PlaybackStateMachine.Action]) {
+        for action in actions {
+            switch action {
+            case .load(let index, _):
+                guard streams.indices.contains(index) else { continue }
+                if index != currentStreamIndex {
+                    mpvTriedForCurrentStream = false
+                }
+                currentStreamIndex = index
+                let url = streams[index].url
+                let engine = MPVEnginePolicy.initialEngine(for: url, mpvAvailable: mpvAvailable)
+                activeEngine = engine
+                if engine == .mpv { mpvTriedForCurrentStream = true }
+                loads.append(LoadEvent(streamIndex: index, url: url, engine: engine))
+            case .showUnavailable:
+                unavailableShown = true
+            case .hideUnavailable:
+                unavailableShown = false
+            case .armTimer, .cancelTimer, .stopPlayer:
+                break
+            }
+        }
+    }
+}
+
+final class K1EngineV3Tests: XCTestCase {
+    private let hlsURL = URL(string: "https://www.bloomberg.com/media-manifest/streams/us.m3u8")!
+    private let dashURL = URL(string: "https://example.test/live/stream.mpd")!
+    private let bareIPDashURL = URL(string: "http://23.237.104.106:8080/live/stream.mpd")!
+
+    func testPlayableHLSStaysOnAVPlayerEvenWhenMPVIsAvailable() {
+        let player = FakeDualEnginePlayer(mpvAvailable: true)
+        let us = Channel(id: "bloomberg-us", name: "Bloomberg TV US", streams: [StreamSource(url: hlsURL, quality: "720p")], isSeed: true)
+
+        player.play(us)
+        player.avStartedPlaying()
+
+        XCTAssertEqual(player.activeEngine, .av)
+        XCTAssertEqual(player.loads, [.init(streamIndex: 0, url: hlsURL, engine: .av)])
+        XCTAssertEqual(player.machine.phase, .playing(stream: 0))
+    }
+
+    func testBloombergPlus4KOrderingAndUnplayableHandoffToMPV() throws {
+        let plus = try XCTUnwrap(Seed.channels.first { $0.id == "bloomberg-plus" })
+        let plus4KURL = URL(string: Seed.plus4K)!
+        let plusH264URL = URL(string: Seed.plusH264)!
+
+        // RED (no libmpv): existing v2 order (1080p H.264 first), no mpv handoff.
+        XCTAssertEqual(MPVEnginePolicy.streams(for: plus, mpvAvailable: false).first?.url, plusH264URL)
+
+        // GREEN (with libmpv): 2160p Wurl first, 1080p H.264 second.
+        let mpvStreams = MPVEnginePolicy.streams(for: plus, mpvAvailable: true)
+        XCTAssertEqual(mpvStreams.prefix(2).map(\.url), [plus4KURL, plusH264URL])
+
+        // Fake player tries AVPlayer on 2160p -> no decodable video -> switches to mpv on SAME URL.
+        let player = FakeDualEnginePlayer(mpvAvailable: true)
+        player.play(plus)
+        XCTAssertEqual(player.loads.first, .init(streamIndex: 0, url: plus4KURL, engine: .av))
+
+        player.avFailed(.noDecodableVideo, message: "no decodable video track")
+        player.mpvStartedPlaying()
+
+        XCTAssertEqual(player.activeEngine, .mpv)
+        XCTAssertEqual(player.loads, [
+            .init(streamIndex: 0, url: plus4KURL, engine: .av),
+            .init(streamIndex: 0, url: plus4KURL, engine: .mpv),
+        ])
+        XCTAssertEqual(player.machine.phase, .playing(stream: 0))
+    }
+
+    func testMPVFailureAdvancesToNextStreamWithoutLooping() throws {
+        let plus = try XCTUnwrap(Seed.channels.first { $0.id == "bloomberg-plus" })
+        let plus4KURL = URL(string: Seed.plus4K)!
+        let plusH264URL = URL(string: Seed.plusH264)!
+
+        let player = FakeDualEnginePlayer(mpvAvailable: true)
+        player.play(plus)
+        player.avFailed(.unsupportedFormat, message: "unsupported format")
+        XCTAssertEqual(player.activeEngine, .mpv)
+
+        // Second failure after mpv was already tried advances to stream 1 (1080p H.264 on AVPlayer).
+        player.mpvFailed("mpv decode failed")
+        player.avStartedPlaying()
+
+        XCTAssertEqual(player.activeEngine, .av)
+        XCTAssertEqual(player.loads, [
+            .init(streamIndex: 0, url: plus4KURL, engine: .av),
+            .init(streamIndex: 0, url: plus4KURL, engine: .mpv),
+            .init(streamIndex: 1, url: plusH264URL, engine: .av),
+        ])
+        XCTAssertEqual(player.machine.phase, .playing(stream: 1))
+    }
+
+    func testNetworkErrorDoesNotRouteToMPV() {
+        let player = FakeDualEnginePlayer(mpvAvailable: true)
+        let ch = Channel(id: "net.test@SD", name: "Net", streams: [StreamSource(url: hlsURL)])
+
+        player.play(ch)
+        player.avFailed(.other, message: "NSURLErrorDomain -1001: timed out")
+
+        XCTAssertEqual(player.activeEngine, .av)
+        XCTAssertEqual(player.loads.map(\.engine), [.av, .av])
+        XCTAssertEqual(player.machine.phase, .loading(stream: 0, attempt: 1))
+    }
+
+    func testNonHLSStreamSelectionAndListingPolicyRedGreen() {
+        // RED: without libmpv, non-HLS (.mpd) is NOT listable and never selects mpv.
+        XCTAssertFalse(MPVEnginePolicy.isListableStreamURL(dashURL, mpvAvailable: false))
+        XCTAssertEqual(MPVEnginePolicy.initialEngine(for: dashURL, mpvAvailable: false), .av)
+
+        // GREEN: with libmpv, non-HLS (.mpd) is listable and starts directly on mpv.
+        XCTAssertTrue(MPVEnginePolicy.isListableStreamURL(dashURL, mpvAvailable: true))
+        XCTAssertEqual(MPVEnginePolicy.initialEngine(for: dashURL, mpvAvailable: true), .mpv)
+
+        // RED: bare-IP non-HLS streams remain rejected even with libmpv.
+        XCTAssertFalse(MPVEnginePolicy.isListableStreamURL(bareIPDashURL, mpvAvailable: true))
+
+        let player = FakeDualEnginePlayer(mpvAvailable: true)
+        let dashChannel = Channel(id: "dash.test@HD", name: "DASH", streams: [StreamSource(url: dashURL)])
+        player.play(dashChannel)
+        player.mpvStartedPlaying()
+        XCTAssertEqual(player.loads, [.init(streamIndex: 0, url: dashURL, engine: .mpv)])
+    }
+}
