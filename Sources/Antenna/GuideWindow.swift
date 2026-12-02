@@ -437,8 +437,9 @@ struct GuideFilterBar: View {
             pill("Favorites", active: guide.filter.favoritesOnly) { guide.filter.favoritesOnly.toggle() }
 
                 pill("Has guide", active: guide.filter.hasGuideOnly) { guide.filter.hasGuideOnly.toggle() }
+                pill("Hide unavailable", active: guide.hideUnavailable) { guide.setHideUnavailable(!guide.hideUnavailable) }
                 Spacer(minLength: 6)
-                Text("\(guide.rows.count.formatted()) channels")
+                Text(guide.countText)
                     .font(.system(size: 12.5).monospacedDigit())
                     .foregroundStyle(.white.opacity(0.6))
                     .lineLimit(1)

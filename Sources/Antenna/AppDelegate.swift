@@ -64,7 +64,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
         self.dataDir = dataDir
         let fetcher: CatalogFetcher = options.offlineCatalog ? FailingFetcher() : HTTPCatalogFetcher()
-        let store = CatalogStore(cacheDirectory: dataDir, fetcher: fetcher)
+        let store = CatalogStore(cacheDirectory: dataDir, fetcher: fetcher, includeNonHLS: MPVEngine.isAvailable)
         // One program guide store (G2) shared by the guide window and the hover bar's now/next.
         guideStore = GuideModel.guideMapURL().map { GuideStore(cacheDirectory: dataDir, mapURL: $0) }
         // The guide store goes first: it downloads each source file at most once per 6 h and shares it with the grid.
@@ -73,8 +73,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                                        + ScheduleProviders.all(cacheDirectory: dataDir.appendingPathComponent("Schedules", isDirectory: true)))
         model = AppModel(prefs: Preferences(defaults: defaults), store: store, schedule: schedule,
                          logos: LogoCache(directory: dataDir.appendingPathComponent("Logos", isDirectory: true)),
-                         forceMuted: options.muted)
+                         forceMuted: options.muted, availabilityStore: AvailabilityStore(cacheDirectory: dataDir, isSelfTest: options.isSelfTest, checkAvailability: options.checkAvailability))
         model.isSelfTest = options.isSelfTest
+        model.playerController.selfTest = options.isSelfTest
 
         buildMainMenu()
         showPlayerWindow(activate: !options.isSelfTest)
@@ -172,10 +173,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     /// Moves the live picture from the floating window into the guide (same player, same video output) and hides the floating window.
     @objc func openGuide(_ sender: Any?) {
         let g = ensureGuide()
+        Task { await model.availabilityStore.setGuideOpen(true) }
         if g.isOpen, g.dockedView != nil { g.show(activate: !options.isSelfTest); return }
         if playerWindow == nil { showPlayerWindow(activate: false) }
         guard let w = playerWindow, let root = rootView else { return }
-        if model.playerController.player.currentItem == nil { model.resumeIfStopped() }
+        if !model.playerController.hasActivePlayback { model.resumeIfStopped() }
         frameBeforeDock = w.frame
         displayBeforeDock = w.screen?.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber
         if !g.hasSavedFrame, let screen = w.screen ?? NSScreen.main { g.center(on: screen) }
@@ -189,6 +191,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     /// Puts the picture back in the floating window at its saved frame and closes the guide.
     @objc func popOutPlayer() {
+        Task { await model.availabilityStore.setGuideOpen(false) }
         guard let g = guideController, let root = g.undock() as? PlayerRootView, let w = playerWindow else {
             guideController?.hideSilently()
             return
@@ -479,16 +482,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private func finishSelfTest() {
         let pc = model.playerController
         let player = pc.player
-        let size = player.currentItem?.presentationSize ?? .zero
+        let size = pc.presentationSize
         let now = player.currentTime().seconds
-        let advanced = pc.firstPlayingMediaTime.map { now.isFinite ? max(0, now - $0) : 0 } ?? 0
+        let advanced = pc.secondsAdvanced
         let playing: Bool = {
-            if case .playing = pc.phase { return player.timeControlStatus == .playing }
+            if case .playing = pc.phase { return pc.isPlaying }
             return false
         }()
         let frame = playerWindow.map { ScreenGeometry.topLeftRect(fromAppKit: $0.frame) } ?? .zero
         let playerWindows = NSApp.windows.filter { $0 is PlayerWindow }.count
         var result: [String: Any] = [
+            "engine": pc.engineName,
+            "engineLoadCount": pc.mpvEngine?.snapshot.loadCount ?? 0,
+            "styleMask": playerWindow?.styleMask.rawValue ?? 0,
+            "muteButtonRect": { let r = MuteButtonGeometry.rect(in: frame.size); return [r.minX, r.minY, r.width, r.height] }(),
             "playing": playing,
             "presentationWidth": Int(size.width),
             "presentationHeight": Int(size.height),

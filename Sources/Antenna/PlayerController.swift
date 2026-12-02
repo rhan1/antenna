@@ -8,6 +8,42 @@ import Foundation
 @MainActor
 final class PlayerController: ObservableObject {
     let player = AVPlayer()
+    @Published private(set) var engineName = "av"
+    private(set) var mpvEngine: MPVEngine?
+    var selfTest = false
+    var onPlaybackObservation: ((StreamSource, Bool) -> Void)?
+    private var audioMuted = true
+    private var audioVolume: Float = 1
+    private var currentStreamIndex = 0
+    private var mpvOnlyStreams = Set<Int>()
+    private var mpvLoadRequests = 0
+    private var observedSuccess = false
+    private var observedMPVFailure = false
+    var hasActivePlayback: Bool { player.currentItem != nil || (engineName == "mpv" && mpvEngine != nil) }
+    var presentationSize: CGSize { engineName == "mpv" ? (mpvEngine?.snapshot.presentationSize ?? .zero) : (player.currentItem?.presentationSize ?? .zero) }
+    var secondsAdvanced: Double {
+        if engineName == "mpv" { return mpvEngine?.snapshot.secondsAdvanced ?? 0 }
+        let now = player.currentTime().seconds
+        return firstPlayingMediaTime.map { now.isFinite ? max(0, now - $0) : 0 } ?? 0
+    }
+    var isPlaying: Bool {
+        if engineName == "mpv" { return mpvEngine?.snapshot.state == .playing }
+        return player.timeControlStatus == .playing
+    }
+    func setAudio(muted: Bool, volume: Float) {
+        audioMuted = muted; audioVolume = volume
+        player.isMuted = muted; player.volume = volume
+        mpvEngine?.setAudio(muted: muted, volume: volume)
+    }
+    func recordDecodedFrame() {
+        guard !observedSuccess, let stream = currentStream else { return }
+        observedSuccess = true
+        onPlaybackObservation?(stream, true)
+    }
+    private var currentStream: StreamSource? {
+        guard let channel, channel.streams.indices.contains(currentStreamIndex) else { return nil }
+        return channel.streams[currentStreamIndex]
+    }
     @Published private(set) var phase: PlaybackStateMachine.Phase = .idle
     @Published private(set) var channel: Channel?
     /// Frames of the current item, pulled by VideoView.
@@ -18,6 +54,7 @@ final class PlayerController: ObservableObject {
     var lastPixelBuffer: CVPixelBuffer?
 
     func latestFrameImage() -> CGImage? {
+        if engineName == "mpv" { return mpvEngine?.latestFrameImage() }
         guard let pb = lastPixelBuffer else { return nil }
         let ci = CIImage(cvPixelBuffer: pb)
         return CIContext(options: nil).createCGImage(ci, from: ci.extent)
@@ -52,7 +89,10 @@ final class PlayerController: ObservableObject {
     var isUnavailable: Bool { phase == .unavailable }
 
     func play(_ channel: Channel) {
+        var channel = channel
+        channel.streams = MPVEnginePolicy.streams(for: channel, mpvAvailable: MPVEngine.isAvailable)
         self.channel = channel
+        mpvOnlyStreams.removeAll()
         everUnavailable = false
         firstPlayingMediaTime = nil
         startupSeconds = nil
@@ -108,10 +148,67 @@ final class PlayerController: ObservableObject {
     }
 
     private func send(_ event: PlaybackStateMachine.Event) {
+        if case .unplayable = event, tryMPVFallback(.noDecodableVideo) { return }
+        switch event {
+        case .failed, .unplayable, .timerFired:
+            if let stream = currentStream { onPlaybackObservation?(stream, false) }
+        default: break
+        }
         apply(machine.handle(event))
     }
 
+    private func tryMPVFallback(_ failure: MPVEnginePolicy.AVFailure) -> Bool {
+        guard MPVEnginePolicy.fallbackEngine(current: engineName == "mpv" ? .mpv : .av,
+              failure: failure, mpvAvailable: MPVEngine.isAvailable,
+              mpvAlreadyTried: mpvOnlyStreams.contains(currentStreamIndex)) != nil,
+              let stream = currentStream else { return false }
+        mpvOnlyStreams.insert(currentStreamIndex)
+        detachItem()
+        startMPV(stream)
+        return true
+    }
+
+    private func handleAVFailure(_ error: Error?, message: String) {
+        if let error, MPVEngine.isAVFormatError(error), tryMPVFallback(.unsupportedFormat) { return }
+        send(.failed(message))
+    }
+
+    private func startMPV(_ stream: StreamSource) {
+        do {
+            if mpvEngine == nil { mpvEngine = try MPVEngine(muted: audioMuted, volume: audioVolume, selfTest: selfTest) }
+            guard let engine = mpvEngine else { return }
+            engineName = "mpv"
+            observedSuccess = false; observedMPVFailure = false
+            hasPlayedCurrentItem = false
+            engine.setAudio(muted: audioMuted, volume: audioVolume)
+            mpvLoadRequests += 1
+            engine.onUpdate = { [weak self] value in
+                guard let self, self.engineName == "mpv", value.loadCount == self.mpvLoadRequests else { return }
+                self.lastFrameSize = value.presentationSize
+                self.startupSeconds = value.startupSeconds
+                switch value.state {
+                case .playing:
+                    if !self.hasPlayedCurrentItem { self.hasPlayedCurrentItem = true; self.send(.didStartPlaying) }
+                    else if case .stalled = self.phase { self.send(.stallEnded) }
+                    if value.presentationSize.width > 0 { self.recordDecodedFrame() }
+                case .stalled: self.send(.stallBegan)
+                case .failed:
+                    guard !self.observedMPVFailure else { return }
+                    self.observedMPVFailure = true
+                    self.send(.failed(value.errors.last ?? "libmpv playback failed"))
+                default: break
+                }
+            }
+            engine.load(stream)
+        } catch { send(.unplayable(error.localizedDescription)) }
+    }
+
     private func detachItem() {
+        engineName = "av"
+        mpvEngine?.stop()
+        mpvEngine?.view.isHidden = true
+        lastFrameSize = .zero
+        lastPixelBuffer = nil
         itemObservers.removeAll()
         for t in notificationTokens { NotificationCenter.default.removeObserver(t) }
         notificationTokens.removeAll()
@@ -123,7 +220,13 @@ final class PlayerController: ObservableObject {
     private func load(streamIndex: Int) {
         guard let channel, channel.streams.indices.contains(streamIndex) else { return }
         detachItem()
+        currentStreamIndex = streamIndex
+        observedSuccess = false
         let stream = channel.streams[streamIndex]
+        if mpvOnlyStreams.contains(streamIndex) || MPVEnginePolicy.initialEngine(for: stream.url, mpvAvailable: MPVEngine.isAvailable) == .mpv {
+            startMPV(stream)
+            return
+        }
         var options: [String: Any] = [:]
         if let ua = stream.userAgent, !ua.isEmpty { options[AVURLAssetHTTPUserAgentKey] = ua }
         let headers = stream.httpHeaders
@@ -144,13 +247,13 @@ final class PlayerController: ObservableObject {
         itemObservers.append(item.observe(\.status, options: [.new]) { [weak self] it, _ in
             guard it.status == .failed else { return }
             let message = it.error.map { Self.describe($0) } ?? "player item failed"
-            Task { @MainActor in self?.send(.failed(message)) }
+            Task { @MainActor in self?.handleAVFailure(it.error, message: message) }
         })
         let nc = NotificationCenter.default
         notificationTokens.append(nc.addObserver(forName: AVPlayerItem.failedToPlayToEndTimeNotification, object: item, queue: .main) { [weak self] n in
             let err = n.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? Error
             let message = err.map { Self.describe($0) } ?? "failed to play"
-            Task { @MainActor in self?.send(.failed(message)) }
+            Task { @MainActor in self?.handleAVFailure(err, message: message) }
         })
         notificationTokens.append(nc.addObserver(forName: AVPlayerItem.didPlayToEndTimeNotification, object: item, queue: .main) { [weak self] _ in
             Task { @MainActor in self?.send(.failed("stream ended")) }

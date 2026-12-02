@@ -16,11 +16,13 @@ public struct HTTPCatalogFetcher: CatalogFetcher {
     }
 }
 public final class CatalogStore: @unchecked Sendable {
+    private let includeNonHLS: Bool
     private let directory: URL
     private let fetcher: any CatalogFetcher
     private let now: @Sendable () -> Date
     private var cacheURL: URL { directory.appendingPathComponent("catalog.json") }
-    public init(cacheDirectory: URL, fetcher: any CatalogFetcher, now: @escaping @Sendable () -> Date = Date.init) {
+    public init(cacheDirectory: URL, fetcher: any CatalogFetcher, now: @escaping @Sendable () -> Date = Date.init, includeNonHLS: Bool = false) {
+        self.includeNonHLS = includeNonHLS
         self.directory = cacheDirectory; self.fetcher = fetcher; self.now = now
     }
     private func readCache() -> Catalog? {
@@ -41,7 +43,7 @@ public final class CatalogStore: @unchecked Sendable {
         async let logos = fetcher.fetch("logos")
         async let categories = fetcher.fetch("categories")
         async let countries = fetcher.fetch("countries")
-        let catalog = try await CatalogBuilder.build(channels: channels, feeds: feeds, streams: streams, logos: logos, categories: categories, countries: countries, fetchedAt: now())
+        let catalog = try await CatalogBuilder.build(channels: channels, feeds: feeds, streams: streams, logos: logos, categories: categories, countries: countries, fetchedAt: now(), includeNonHLS: includeNonHLS)
         let encoder = JSONEncoder(); encoder.dateEncodingStrategy = .iso8601
         let data = try encoder.encode(catalog)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)

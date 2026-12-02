@@ -11,6 +11,13 @@ final class AppModel: ObservableObject {
     let schedule: ScheduleService
     let logos: LogoCache
     let playerController = PlayerController()
+    let availabilityStore: AvailabilityStore
+    let popularityHistory: PopularityHistoryStore
+    let popularityCatalog: PopularityCatalog
+    @Published private(set) var availability = AvailabilitySnapshot()
+    @Published private(set) var popularityRevision = 0
+    private var availabilityTask: Task<Void, Never>?
+    private var watchRecorded = false
 
     @Published private(set) var catalog: Catalog
     @Published private(set) var current: Channel?
@@ -28,7 +35,12 @@ final class AppModel: ObservableObject {
     private var cancellables: Set<AnyCancellable> = []
     private var scheduleTimer: Timer?
 
-    init(prefs: Preferences, store: CatalogStore, schedule: ScheduleService, logos: LogoCache, forceMuted: Bool) {
+    init(prefs: Preferences, store: CatalogStore, schedule: ScheduleService, logos: LogoCache, forceMuted: Bool, availabilityStore: AvailabilityStore) {
+        self.availabilityStore = availabilityStore
+        self.popularityHistory = PopularityHistoryStore(defaults: prefs.defaults)
+        let resource = Bundle.main.url(forResource: "popular", withExtension: "json")
+            ?? URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Resources/popular.json")
+        self.popularityCatalog = (try? PopularityCatalog.load(from: resource)) ?? (try! PopularityCatalog())
         self.prefs = prefs
         self.store = store
         self.schedule = schedule
@@ -41,6 +53,29 @@ final class AppModel: ObservableObject {
         self.recents = prefs.recents
         playerController.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &cancellables)
         applyAudio()
+        availabilityTask = Task { [weak self, availabilityStore] in
+            for await snapshot in await availabilityStore.updates() {
+                guard let self else { return }
+                self.availability = snapshot
+            }
+        }
+        playerController.onPlaybackObservation = { [weak self] stream, succeeded in
+            guard let self else { return }
+            if succeeded && !self.watchRecorded, let id = self.current?.id {
+                self.watchRecorded = true
+                try? self.popularityHistory.noteWatched(id)
+                self.popularityRevision += 1
+            }
+            let detail = self.availabilityDetails?.details[self.current?.id ?? ""]
+            let request = AvailabilityStream.streams(for: self.current ?? Channel(id: "", name: "", streams: []), details: detail)
+                .first { $0.source.url == stream.url } ?? AvailabilityStream(source: stream)
+            Task { await availabilityStore.recordPlayback(request, succeeded: succeeded) }
+        }
+        updateAvailabilityPriorities()
+        Task {
+            await availabilityStore.setGuideOpen(false)
+            await availabilityStore.start()
+        }
         scheduleTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.refreshNowNext() }
         }
@@ -62,6 +97,7 @@ final class AppModel: ObservableObject {
                 let fresh = try await store.refresh(force: force)
                 self.catalog = fresh
                 self.catalogStatus = ""
+                self.updateAvailabilityPriorities()
             } catch {
                 self.catalogStatus = "Offline — showing saved channels"
             }
@@ -74,6 +110,7 @@ final class AppModel: ObservableObject {
 
     func play(_ channel: Channel) {
         current = channel
+        watchRecorded = false
         prefs.noteWatched(channel.id)
         recents = prefs.recents
         nowNext = (nil, nil)
@@ -101,7 +138,7 @@ final class AppModel: ObservableObject {
 
     func resumeIfStopped() {
         guard let c = current else { playLaunchChannel(); return }
-        if playerController.player.currentItem == nil { play(c) }
+        if !playerController.hasActivePlayback { play(c) }
     }
 
     func toggleMute() { muted.toggle() }
@@ -111,8 +148,26 @@ final class AppModel: ObservableObject {
     }
 
     private func applyAudio() {
-        playerController.player.isMuted = muted
-        playerController.player.volume = volume
+        playerController.setAudio(muted: muted, volume: volume)
+    }
+
+    var availabilityDetails: DirectoryData?
+    private var visibleAvailabilityRows: [String] = []
+    private var activeAvailabilityRows: [String] = []
+
+    func updateAvailabilityPriorities(directory: DirectoryData? = nil, onScreen: [String]? = nil, activeFilter: [String]? = nil) {
+        if let directory { availabilityDetails = directory }
+        if let onScreen { visibleAvailabilityRows = onScreen }
+        if let activeFilter { activeAvailabilityRows = activeFilter }
+        let channels = catalog.channels, details = availabilityDetails, favorites = favorites
+        let visible = visibleAvailabilityRows, active = activeAvailabilityRows
+        Task { await availabilityStore.updateChannels(channels, directory: details, favorites: favorites, onScreen: visible, activeFilter: active) }
+    }
+
+    func popularityContext() -> PopularityContext {
+        PopularityContext(favorites: favorites, watched: popularityHistory.snapshot(), popular: popularityCatalog,
+                          guideChannelIDs: Set(catalog.channels.filter { schedule.isCovered($0) }.map(\.id)),
+                          unavailableChannelIDs: Set(catalog.channels.filter { availability.status(for: $0).isUnavailable }.map(\.id)), now: Date())
     }
 
     // MARK: Favorites
@@ -122,11 +177,13 @@ final class AppModel: ObservableObject {
     func toggleFavorite(_ id: String) {
         prefs.toggleFavorite(id)
         favorites = prefs.favorites
+        updateAvailabilityPriorities()
     }
 
     func moveFavorites(from offsets: IndexSet, to destination: Int) {
         prefs.moveFavorites(from: offsets, to: destination)
         favorites = prefs.favorites
+        updateAvailabilityPriorities()
     }
 
     // MARK: Schedule

@@ -56,6 +56,12 @@ final class GuideModel: ObservableObject {
         app.$favorites.dropFirst().sink { [weak self] _ in
             DispatchQueue.main.async { self?.recompute() }
         }.store(in: &cancellables)
+        app.$availability.dropFirst().sink { [weak self] _ in
+            DispatchQueue.main.async { self?.recompute(updateAvailability: false) }
+        }.store(in: &cancellables)
+        app.$popularityRevision.dropFirst().sink { [weak self] _ in
+            DispatchQueue.main.async { self?.recompute(updateAvailability: false) }
+        }.store(in: &cancellables)
         // Picture first: the large directory and guide downloads wait until the stream is playing (at most 8 s),
         // and the directory is fetched once, after the full catalog is in.
         GuideModel.whenPlaying(app.playerController, maxWait: 8) { [weak self] in
@@ -142,17 +148,35 @@ final class GuideModel: ObservableObject {
         }
     }
 
-    func recompute() {
+    func recompute(updateAvailability: Bool = true) {
         let t0 = CACurrentMediaTime()
         let data = directory ?? DirectoryData()
         guard let index else { rows = []; return }
         rows = filter.apply(to: app.catalog.channels, data: data, index: index, favorites: app.favorites,
                             hasGuide: { [guideStore] in guideStore?.hasGuide($0) ?? false }, sort: .name)
+        if !filter.searchText.isEmpty {
+            var extra: [String: [String]] = [:]
+            for row in rows {
+                let detail = data.details[row.id]
+                extra[row.id] = [countryName(row.country ?? ""), detail?.network ?? "", detail?.city ?? ""] + (detail?.languages.map(\.name) ?? [])
+            }
+            rows = PopularityRanking.rank(rows, query: filter.searchText, context: app.popularityContext(), additionalSearchFields: extra)
+        } else {
+            rows = PopularityRanking.rank(rows, context: app.popularityContext())
+        }
+        filteredRows = rows
+        rows = app.availability.visibleChannels(rows)
+        if updateAvailability { app.updateAvailabilityPriorities(directory: directory, activeFilter: filteredRows.map(\.id)) }
         lastFilterMs = (CACurrentMediaTime() - t0) * 1000
         if let sel = selectedRowID, !rows.contains(where: { $0.id == sel }) { selectedRowID = nil; selectedProgram = nil }
         revision += 1
     }
 
+    private(set) var filteredRows: [Channel] = []
+    var hiddenCount: Int { app.availability.hideUnavailable ? app.availability.counts(for: filteredRows).unavailable : 0 }
+    var countText: String { app.availability.countText(for: filteredRows) }
+    var hideUnavailable: Bool { app.availability.hideUnavailable }
+    func setHideUnavailable(_ hide: Bool) { Task { await app.availabilityStore.setHideUnavailable(hide) } }
     private(set) var lastFilterMs: Double = 0
 
     // MARK: Queries used by the grid and header

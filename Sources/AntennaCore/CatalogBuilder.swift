@@ -27,13 +27,13 @@ public enum CatalogBuilder {
         let parts = host.split(separator: ".", omittingEmptySubsequences: false)
         return parts.count == 4 && parts.allSatisfy { !$0.isEmpty && $0.allSatisfy(\.isNumber) && (Int($0).map { $0 <= 255 } ?? false) }
     }
-    public static func isListableStreamURL(_ url: URL) -> Bool {
+    public static func isListableStreamURL(_ url: URL, includeNonHLS: Bool = false) -> Bool {
         guard let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
               let scheme = components.scheme?.lowercased(), ["http", "https"].contains(scheme),
               let host = components.host, !host.isEmpty else { return false }
-        return components.path.lowercased().hasSuffix(".m3u8") && !isBareIPHost(url)
+        return (includeNonHLS || components.path.lowercased().hasSuffix(".m3u8")) && !isBareIPHost(url)
     }
-    public static func build(channels: Data, feeds: Data, streams: Data, logos: Data, categories: Data, countries: Data, fetchedAt: Date?) throws -> Catalog {
+    public static func build(channels: Data, feeds: Data, streams: Data, logos: Data, categories: Data, countries: Data, fetchedAt: Date?, includeNonHLS: Bool = false) throws -> Catalog {
         let stations = try decode(Station.self, channels)
         let feedRows = try decode(Feed.self, feeds)
         let streamRows = try decode(Stream.self, streams)
@@ -44,7 +44,7 @@ public enum CatalogBuilder {
         var groups: [Key: [StreamSource]] = [:]
         var loose: [Channel] = []
         for row in streamRows {
-            guard let url = URL(string: row.url), isListableStreamURL(url) else { continue }
+            guard let url = URL(string: row.url), isListableStreamURL(url, includeNonHLS: includeNonHLS) else { continue }
             let source = StreamSource(url: url, userAgent: row.user_agent, referrer: row.referrer, quality: row.quality, title: row.title)
             guard let channelID = row.channel else {
                 var hash: UInt64 = 14695981039346656037

@@ -327,6 +327,19 @@ final class VideoView: NSView {
     }
 
     @objc private func tick(_ link: CADisplayLink) {
+        if let controller, let engine = controller.mpvEngine {
+            let view = engine.view
+            if view.superview !== self {
+                view.frame = bounds
+                view.autoresizingMask = [.width, .height]
+                addSubview(view)
+            }
+            view.isHidden = controller.engineName != "mpv"
+            if controller.engineName == "mpv" {
+                clear()
+                return
+            }
+        }
         guard let output = controller?.videoOutput else {
             if frameLayer.contents != nil { clear() }
             return
@@ -341,6 +354,7 @@ final class VideoView: NSView {
         CATransaction.commit()
         controller?.lastFrameSize = CGSize(width: CVPixelBufferGetWidth(pb), height: CVPixelBufferGetHeight(pb))
         controller?.lastPixelBuffer = pb
+        controller?.recordDecodedFrame()
     }
 }
 

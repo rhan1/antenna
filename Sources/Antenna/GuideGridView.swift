@@ -202,6 +202,7 @@ final class GuideGridView: NSView {
 
     private func loadVisibleLogos() {
         let range = visibleRowRange
+        app.updateAvailabilityPriorities(onScreen: range.map { rows[$0].id })
         for i in range {
             guard let url = rows[i].logoURL, app.logos.cached(url) == nil else { continue }
             Task { @MainActor [weak self] in
@@ -358,9 +359,11 @@ final class GuideGridView: NSView {
                 m.draw(at: NSPoint(x: logoRect.midX - s.width / 2, y: logoRect.midY - s.height / 2), withAttributes: Self.monoAttrs)
             }
             let textX: CGFloat = 80, textW = Self.channelColumnWidth - textX - 18
-            (c.name as NSString).draw(in: NSRect(x: textX, y: top + 9, width: textW, height: 17), withAttributes: Self.titleAttrs)
+            let unavailable = app.availability.status(for: c)
+            let nameAttrs = unavailable.isUnavailable ? Self.subAttrs : Self.titleAttrs
+            (c.name as NSString).draw(in: NSRect(x: textX, y: top + 9, width: textW, height: 17), withAttributes: nameAttrs)
             let flag = guide.flag(c.country)
-            let sub = [flag, guide.rowSubtitle(c)].filter { !$0.isEmpty }.joined(separator: " ")
+            let sub = [flag, unavailable.label ?? guide.rowSubtitle(c)].filter { !$0.isEmpty }.joined(separator: " ")
             (sub as NSString).draw(in: NSRect(x: textX, y: top + 28, width: textW, height: 15), withAttributes: Self.subAttrs)
             Self.separator.setFill()
             NSRect(x: 0, y: top + Self.rowHeight - 1, width: Self.channelColumnWidth, height: 1).fill()

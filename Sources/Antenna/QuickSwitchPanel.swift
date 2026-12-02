@@ -87,6 +87,12 @@ final class QuickSwitchController: NSObject, NSWindowDelegate, NSTextFieldDelega
         model.$catalog.dropFirst().sink { [weak self] _ in
             DispatchQueue.main.async { self?.refresh() }
         }.store(in: &cancellables)
+        model.$availability.dropFirst().sink { [weak self] _ in
+            DispatchQueue.main.async { self?.refresh() }
+        }.store(in: &cancellables)
+        model.$popularityRevision.dropFirst().sink { [weak self] _ in
+            DispatchQueue.main.async { self?.refresh() }
+        }.store(in: &cancellables)
         model.$favorites.dropFirst().sink { [weak self] _ in
             DispatchQueue.main.async { self?.refresh() }
         }.store(in: &cancellables)
@@ -125,7 +131,7 @@ final class QuickSwitchController: NSObject, NSWindowDelegate, NSTextFieldDelega
 
     private func refresh() {
         let previousID = results.indices.contains(selected) ? results[selected].id : nil
-        results = QuickSwitchRanking.rank(model.catalog.channels, query: field.stringValue, favorites: model.favorites)
+        results = PopularityRanking.rank(model.catalog.channels, query: field.stringValue, context: model.popularityContext(), limit: 50)
         if let previousID, let index = results.firstIndex(where: { $0.id == previousID }) { selected = index }
         else { selected = min(selected, max(0, results.count - 1)) }
         render()
