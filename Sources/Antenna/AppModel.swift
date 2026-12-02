@@ -11,6 +11,8 @@ final class AppModel: ObservableObject {
     let schedule: ScheduleService
     let logos: LogoCache
     let playerController = PlayerController()
+    var availabilityCheckStartedAt: Date?
+    private(set) var availabilityPeakConcurrency = 0
     let availabilityStore: AvailabilityStore
     let popularityHistory: PopularityHistoryStore
     let popularityCatalog: PopularityCatalog
@@ -57,6 +59,7 @@ final class AppModel: ObservableObject {
             for await snapshot in await availabilityStore.updates() {
                 guard let self else { return }
                 self.availability = snapshot
+                self.availabilityPeakConcurrency = await availabilityStore.peakConcurrentRequests
             }
         }
         playerController.onPlaybackObservation = { [weak self] stream, succeeded in

@@ -7,6 +7,7 @@ import Foundation
 /// Drives AVPlayer for the current channel through `PlaybackStateMachine` (retries, fallback streams, "Channel unavailable").
 @MainActor
 final class PlayerController: ObservableObject {
+    private(set) var playSessionCount = 0
     let player = AVPlayer()
     @Published private(set) var engineName = "av"
     private(set) var mpvEngine: MPVEngine?
@@ -89,6 +90,7 @@ final class PlayerController: ObservableObject {
     var isUnavailable: Bool { phase == .unavailable }
 
     func play(_ channel: Channel) {
+        playSessionCount += 1
         var channel = channel
         channel.streams = MPVEnginePolicy.streams(for: channel, mpvAvailable: MPVEngine.isAvailable)
         self.channel = channel
