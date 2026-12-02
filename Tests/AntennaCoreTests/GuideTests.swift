@@ -295,8 +295,8 @@ final class GuideTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: dir) }
 
         let map = try GuideMap.load(from: Self.guideMapURL)
-        let store = GuideStore(cacheDirectory: dir, mapURL: Self.guideMapURL)
-        let snapshot = await store.loadAll()
+        let store = GuideSourcesStore(cacheDirectory: dir, mapURL: Self.guideMapURL)
+        let snapshot = await store.ensureLoaded(sourceCodes: map.referencedSourceCodes)
 
         var resolving = 0
         for row in map.rows {
