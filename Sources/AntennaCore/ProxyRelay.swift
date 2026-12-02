@@ -31,8 +31,8 @@ public struct ProxyRelayStats: Sendable, Equatable {
 
 /// A tiny HTTP server on 127.0.0.1 that fetches remote URLs (optionally through `ProxyConfig`) and rewrites HLS playlists.
 public final class ProxyRelay: @unchecked Sendable {
-    public let config: ProxyConfig?
-    public let headers: [String: String]
+    public var config: ProxyConfig? { lock.lock(); defer { lock.unlock() }; return _config }
+    public var headers: [String: String] { lock.lock(); defer { lock.unlock() }; return _headers }
     public private(set) var port: UInt16 = 0
 
     private let listener: NWListener
@@ -40,32 +40,24 @@ public final class ProxyRelay: @unchecked Sendable {
     private let lock = NSLock()
     private var _stats = ProxyRelayStats()
     private var hostSet = Set<String>()
-    let session: URLSession
+    private var _config: ProxyConfig?
+    private var _headers: [String: String]
+    private var _session: URLSession
+    var session: URLSession { lock.lock(); defer { lock.unlock() }; return _session }
     let delegateQueue: OperationQueue
 
     public var stats: ProxyRelayStats { lock.lock(); defer { lock.unlock() }; return _stats }
 
     /// - Parameter headers: sent upstream on every request (e.g. `User-Agent`, `Referer` from `Stream.httpHeaders`).
     public init(config: ProxyConfig?, headers: [String: String] = [:]) throws {
-        self.config = config
-        self.headers = headers
-        let sc = URLSessionConfiguration.ephemeral
-        sc.timeoutIntervalForRequest = 30
-        sc.requestCachePolicy = .reloadIgnoringLocalCacheData
-        sc.httpShouldSetCookies = false
-        if let c = config {
-            let endpoint = NWEndpoint.hostPort(host: NWEndpoint.Host(c.host), port: NWEndpoint.Port(rawValue: UInt16(c.port)) ?? 8080)
-            var pc = ProxyConfiguration(httpCONNECTProxy: endpoint, tlsOptions: c.scheme == .https ? NWProtocolTLS.Options() : nil)
-            if let u = c.username, let p = c.password { pc.applyCredential(username: u, password: p) }
-            pc.allowFailover = false
-            sc.proxyConfigurations = [pc]
-        }
+        self._config = config
+        self._headers = headers
         let dq = OperationQueue()
         dq.maxConcurrentOperationCount = 1
         dq.name = "antenna.proxyrelay.delegate"
         delegateQueue = dq
         // The delegate is per task (RelayExchange); the session itself needs none.
-        session = URLSession(configuration: sc, delegate: nil, delegateQueue: dq)
+        _session = URLSession(configuration: Self.sessionConfiguration(config), delegate: nil, delegateQueue: dq)
 
         let params = NWParameters.tcp
         params.requiredInterfaceType = .loopback
@@ -85,6 +77,31 @@ public final class ProxyRelay: @unchecked Sendable {
         if let e = box.error { throw e }
         guard let p = listener.port?.rawValue else { throw URLError(.cannotConnectToHost) }
         port = p
+    }
+
+    static func sessionConfiguration(_ config: ProxyConfig?) -> URLSessionConfiguration {
+        let sc = URLSessionConfiguration.ephemeral
+        sc.timeoutIntervalForRequest = 30
+        sc.requestCachePolicy = .reloadIgnoringLocalCacheData
+        sc.httpShouldSetCookies = false
+        if let c = config {
+            let endpoint = NWEndpoint.hostPort(host: NWEndpoint.Host(c.host), port: NWEndpoint.Port(rawValue: UInt16(c.port)) ?? 8080)
+            var pc = ProxyConfiguration(httpCONNECTProxy: endpoint, tlsOptions: c.scheme == .https ? NWProtocolTLS.Options() : nil)
+            if let u = c.username, let p = c.password { pc.applyCredential(username: u, password: p) }
+            pc.allowFailover = false
+            sc.proxyConfigurations = [pc]
+        }
+        return sc
+    }
+
+    /// Switches the upstream proxy (and forwarded headers) for all subsequent requests; in-flight requests finish on the old session.
+    public func reconfigure(config: ProxyConfig?, headers: [String: String]) {
+        let fresh = URLSession(configuration: Self.sessionConfiguration(config), delegate: nil, delegateQueue: delegateQueue)
+        lock.lock()
+        let old = _session
+        _session = fresh; _config = config; _headers = headers
+        lock.unlock()
+        old.finishTasksAndInvalidate()
     }
 
     private final class StartBox: @unchecked Sendable { var error: NWError? }
