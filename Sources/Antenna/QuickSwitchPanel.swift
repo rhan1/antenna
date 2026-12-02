@@ -21,7 +21,7 @@ private final class QuickSwitchRow: NSView {
         return self
     }
 
-    override func mouseDown(with event: NSEvent) { onWatch?() }
+    override func mouseDown(with event: NSEvent) { if event.clickCount == 1 { onWatch?() } }
 }
 
 @MainActor

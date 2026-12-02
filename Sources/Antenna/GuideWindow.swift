@@ -358,6 +358,7 @@ struct GuideHeaderView: View {
                     Text(app.current?.id == c.id ? "Watching" : "Watch")
                         .font(.system(size: 12.5, weight: .semibold))
                         .padding(.horizontal, 12).padding(.vertical, 5)
+                        .foregroundStyle(app.current?.id == c.id ? Color.white : Color.black)
                         .background(Capsule().fill(teal.opacity(app.current?.id == c.id ? 0.25 : 0.85)))
                 }
                 .buttonStyle(.plain)
