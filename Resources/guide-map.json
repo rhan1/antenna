@@ -128,21 +128,21 @@
   {
     "iptvChannel": "16AnnieIncinta.de",
     "feed": "IT",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-it",
     "sourceChannel": "60940a07d88ba90007b9cb71",
     "method": "id"
   },
   {
     "iptvChannel": "2900Happiness.se",
     "feed": "DK",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-dk",
     "sourceChannel": "6720bc6cdaad7f000872a6e2",
     "method": "id"
   },
   {
     "iptvChannel": "48Hours.us",
     "feed": "CA",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ca",
     "sourceChannel": "62e925bc68d18a00077bb990",
     "method": "id"
   },
@@ -161,6 +161,13 @@
     "method": "id"
   },
   {
+    "iptvChannel": "5Cops.us",
+    "feed": "UK",
+    "source": "PG",
+    "sourceChannel": "5d2c571faeb3e2738ae27933",
+    "method": "id"
+  },
+  {
     "iptvChannel": "70sCinema.us",
     "feed": "SD",
     "source": "PU",
@@ -170,21 +177,21 @@
   {
     "iptvChannel": "7thHeaven.se",
     "feed": "DK",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-dk",
     "sourceChannel": "6728c9c85534bb0008b320a4",
     "method": "id"
   },
   {
     "iptvChannel": "7thHeaven.se",
     "feed": "NO",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-no",
     "sourceChannel": "6728ca75529ac9000830ab14",
     "method": "id"
   },
   {
     "iptvChannel": "7thHeaven.se",
     "feed": "SE",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-se",
     "sourceChannel": "6728cab6e482950008b76d8c",
     "method": "id"
   },
@@ -198,7 +205,7 @@
   {
     "iptvChannel": "90210.de",
     "feed": "DACH",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-de",
     "sourceChannel": "65a67dd13af63d0008257f17",
     "method": "id"
   },
@@ -233,7 +240,7 @@
   {
     "iptvChannel": "AcapulcoShore.us",
     "feed": "LatAm",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ar",
     "sourceChannel": "61a52615cbef2500072876e2",
     "method": "id"
   },
@@ -247,28 +254,28 @@
   {
     "iptvChannel": "Actualidad360.es",
     "feed": "SD",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-es",
     "sourceChannel": "67517fae5534bb0008187997",
     "method": "id"
   },
   {
     "iptvChannel": "AdrenalinaPuraTV.us",
     "feed": "Brazil",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-br",
     "sourceChannel": "61b790b985706b00072cb797",
     "method": "id"
   },
   {
     "iptvChannel": "AdrenalinaPuraTV.us",
     "feed": "SD",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ar",
     "sourceChannel": "61b793ccf571b80007b7a610",
     "method": "id"
   },
   {
     "iptvChannel": "AlerteaMalibu.us",
     "feed": "France",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-fr",
     "sourceChannel": "60afaa535580be0007ac9ee4",
     "method": "id"
   },
@@ -282,14 +289,14 @@
   {
     "iptvChannel": "AllehassenChris.de",
     "feed": "DACH",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-de",
     "sourceChannel": "622f6e1e2792150007e0b2ff",
     "method": "id"
   },
   {
     "iptvChannel": "AmericasNextTopModel.us",
     "feed": "CA",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ca",
     "sourceChannel": "68679fc6bb46d0bdd38ac9a4",
     "method": "id"
   },
@@ -317,29 +324,29 @@
   {
     "iptvChannel": "Anaylos7.us",
     "feed": "Spain",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-es",
     "sourceChannel": "5f1acce7f17797000718f9be",
     "method": "id"
   },
   {
     "iptvChannel": "Andromeda.us",
     "feed": "Italy",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-it",
     "sourceChannel": "60802d37ee238e0007c94e64",
     "method": "id"
   },
   {
     "iptvChannel": "Andromeda.us",
     "feed": "Spain",
-    "source": "imjh-plutotv-all",
-    "sourceChannel": "6177fb39b68ef1000725e59e",
+    "source": "imjh-plutotv-ca",
+    "sourceChannel": "6850335b5965a2fd49f7e36d",
     "method": "id"
   },
   {
     "iptvChannel": "AngerManagementChannel.us",
     "feed": "SD",
-    "source": "imjh-plutotv-all",
-    "sourceChannel": "655ca57e4261ca00080b3a04",
+    "source": "imjh-plutotv-ca",
+    "sourceChannel": "65cf8bdaa25d5e00081e1e5d",
     "method": "id"
   },
   {
@@ -352,7 +359,7 @@
   {
     "iptvChannel": "AnthonyBourdainPartsUnknown.us",
     "feed": "UK",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ca",
     "sourceChannel": "69173ce8abd4703b27f71d44",
     "method": "id"
   },
@@ -373,105 +380,105 @@
   {
     "iptvChannel": "ArchivosForenses.us",
     "feed": "Spain",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ar",
     "sourceChannel": "5efb8c19b2678b000780d032",
     "method": "id"
   },
   {
     "iptvChannel": "AreWeThereYet.us",
     "feed": "SD",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ca",
     "sourceChannel": "65cf8b9328730900087c5324",
     "method": "id"
   },
   {
     "iptvChannel": "AreYouTheOne.se",
     "feed": "DK",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-dk",
     "sourceChannel": "61c091c39863900007ac9e8f",
     "method": "id"
   },
   {
     "iptvChannel": "AreYouTheOne.se",
     "feed": "NO",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-no",
     "sourceChannel": "61c1db8ed6d97900076ea15c",
     "method": "id"
   },
   {
     "iptvChannel": "AreYouTheOne.se",
     "feed": "SE",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-se",
     "sourceChannel": "61c0ac242bb0cf0007015f89",
     "method": "id"
   },
   {
     "iptvChannel": "AuctionHunters.de",
     "feed": "DACH",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-de",
     "sourceChannel": "5ede45d077746000072be0fe",
     "method": "id"
   },
   {
     "iptvChannel": "AuctionHunters.se",
     "feed": "DK",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-dk",
     "sourceChannel": "62da73c4ec46c000070f4cb1",
     "method": "id"
   },
   {
     "iptvChannel": "AuctionHunters.se",
     "feed": "NO",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-no",
     "sourceChannel": "62da7159ca8f220008032730",
     "method": "id"
   },
   {
     "iptvChannel": "AuctionHunters.se",
     "feed": "SE",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-se",
     "sourceChannel": "62da7380478a5b0007e610d9",
     "method": "id"
   },
   {
     "iptvChannel": "Avatar.se",
     "feed": "DK",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-dk",
     "sourceChannel": "61c09b48d6d97900076e91c5",
     "method": "id"
   },
   {
     "iptvChannel": "AvatarAlendadeAang.us",
     "feed": "BR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-br",
     "sourceChannel": "6759eeb1bd523200083b4f29",
     "method": "id"
   },
   {
     "iptvChannel": "AvatarLaLeyendadeAang.us",
     "feed": "LatAm",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ar",
     "sourceChannel": "6759ee82bd523200083b4f0f",
     "method": "id"
   },
   {
     "iptvChannel": "Awkward.de",
     "feed": "DACH",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-de",
     "sourceChannel": "62bc1784120ba80007935aaa",
     "method": "id"
   },
   {
     "iptvChannel": "Awkward.se",
     "feed": "DK",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-dk",
     "sourceChannel": "61c0925c738ecd000882450a",
     "method": "id"
   },
   {
     "iptvChannel": "BBCDrama.uk",
     "feed": "Spain",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-fr",
     "sourceChannel": "60d35a74c63c3c0008df6a90",
     "method": "id"
   },
@@ -485,28 +492,28 @@
   {
     "iptvChannel": "BBCTravel.us",
     "feed": "Germany",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-de",
     "sourceChannel": "60e4519e6873180007d3cddb",
     "method": "id"
   },
   {
     "iptvChannel": "BET.se",
     "feed": "DK",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-dk",
     "sourceChannel": "61c1939b8929e40007ff6382",
     "method": "id"
   },
   {
     "iptvChannel": "BET.se",
     "feed": "NO",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-no",
     "sourceChannel": "61dd5bf8db0b8e00080804ff",
     "method": "id"
   },
   {
     "iptvChannel": "BET.se",
     "feed": "SE",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-se",
     "sourceChannel": "61c187ef1efe1b0007571711",
     "method": "id"
   },
@@ -534,7 +541,7 @@
   {
     "iptvChannel": "BETPlutoTV.us",
     "feed": "BR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-br",
     "sourceChannel": "5ff768b6a4c8b80008498610",
     "method": "id"
   },
@@ -562,14 +569,14 @@
   {
     "iptvChannel": "BIGBROTHERCLASSIC.de",
     "feed": "DACH",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-de",
     "sourceChannel": "663e09e4b18d700008e48dcf",
     "method": "id"
   },
   {
     "iptvChannel": "BMCNews.br",
     "feed": "SD",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-br",
     "sourceChannel": "666c9c60a7efd40008f552f0",
     "method": "id"
   },
@@ -583,7 +590,7 @@
   {
     "iptvChannel": "BarRescue.us",
     "feed": "CA",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ca",
     "sourceChannel": "655f2ee6c0fc88000877d26c",
     "method": "id"
   },
@@ -604,56 +611,56 @@
   {
     "iptvChannel": "Baywatch.us",
     "feed": "US",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ca",
     "sourceChannel": "62bdae69a47b6c00076af298",
     "method": "id"
   },
   {
     "iptvChannel": "BeavisandButtHead.se",
     "feed": "DK",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-dk",
     "sourceChannel": "6486e8984cfc2c0008b6844e",
     "method": "id"
   },
   {
     "iptvChannel": "BeavisandButtHead.se",
     "feed": "NO",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-no",
     "sourceChannel": "6486e8328e3c0a0008e5686c",
     "method": "id"
   },
   {
     "iptvChannel": "BeavisandButtHead.se",
     "feed": "SE",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-se",
     "sourceChannel": "6486e8b48e3c0a0008e56914",
     "method": "id"
   },
   {
     "iptvChannel": "Becker.de",
     "feed": "DACH",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-de",
     "sourceChannel": "630348a54c48ce00077eb6c7",
     "method": "id"
   },
   {
     "iptvChannel": "Becker.se",
     "feed": "DK",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-dk",
     "sourceChannel": "672e157d7d5da5000812872d",
     "method": "id"
   },
   {
     "iptvChannel": "Becker.se",
     "feed": "NO",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-no",
     "sourceChannel": "672e1634e482950008c759a5",
     "method": "id"
   },
   {
     "iptvChannel": "Becker.se",
     "feed": "SE",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-se",
     "sourceChannel": "672e16f5daad7f0008929a0d",
     "method": "id"
   },
@@ -667,63 +674,63 @@
   {
     "iptvChannel": "BestofDrPhil.us",
     "feed": "SD",
-    "source": "PU",
-    "sourceChannel": "60f760bbdf090700075d7bfe",
+    "source": "PG",
+    "sourceChannel": "65a7b01907e03a0008913e8f",
     "method": "id"
   },
   {
     "iptvChannel": "BestofMTV.se",
     "feed": "DK",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-dk",
     "sourceChannel": "632aff5e44111b00076ad9b1",
     "method": "id"
   },
   {
     "iptvChannel": "BestofMTV.se",
     "feed": "NO",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-no",
     "sourceChannel": "632afc466699570007ed1106",
     "method": "id"
   },
   {
     "iptvChannel": "BestofMTV.se",
     "feed": "SE",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-se",
     "sourceChannel": "632afdf820e83e000710ea12",
     "method": "id"
   },
   {
     "iptvChannel": "BestofParadiseHotelFinalveckan.se",
     "feed": "SE",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-se",
     "sourceChannel": "65e97d41f7f0af0008da2543",
     "method": "id"
   },
   {
     "iptvChannel": "BestofParadiseHotelKyssarkarlek.se",
     "feed": "SE",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-se",
     "sourceChannel": "65b1077e0d9ab40008245b20",
     "method": "id"
   },
   {
     "iptvChannel": "BestofParadiseHotelPandorasAsk.se",
     "feed": "SE",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-se",
     "sourceChannel": "65e97d760d456100082da660",
     "method": "id"
   },
   {
     "iptvChannel": "BestofParadiseHotelSkolveckan.se",
     "feed": "SE",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-se",
     "sourceChannel": "65e97cd118036500082ed0ce",
     "method": "id"
   },
   {
     "iptvChannel": "BestofTheDrewBarrymoreShow.us",
     "feed": "CA",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ca",
     "sourceChannel": "6310cbee5a8ad300070fdb7c",
     "method": "id"
   },
@@ -739,6 +746,13 @@
     "feed": "SD",
     "source": "PU",
     "sourceChannel": "5f4d83e0a382c00007bc02e7",
+    "method": "id"
+  },
+  {
+    "iptvChannel": "BeyondBeliefFactorFiction.us",
+    "feed": "UK",
+    "source": "PG",
+    "sourceChannel": "611f85396abc84000738417b",
     "method": "id"
   },
   {
@@ -786,56 +800,56 @@
   {
     "iptvChannel": "BobEsponja.de",
     "feed": "ES",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-es",
     "sourceChannel": "5f1aca0b4e448e00075e7c5e",
     "method": "id"
   },
   {
     "iptvChannel": "BobEsponjaCalcaQuadrada.us",
     "feed": "BR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-br",
     "sourceChannel": "62545c0b002f4b0007688b61",
     "method": "id"
   },
   {
     "iptvChannel": "BobEsponjaPantalonesCuadrados.us",
     "feed": "LatAm",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ar",
     "sourceChannel": "6254598f5083f800076d8563",
     "method": "id"
   },
   {
     "iptvChannel": "Bobleponge.us",
     "feed": "CA",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ca",
     "sourceChannel": "66588931a3865300085ca800",
     "method": "id"
   },
   {
     "iptvChannel": "Boligjakten.se",
     "feed": "NO",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-no",
     "sourceChannel": "61c1dc21b9587d0007e3fc15",
     "method": "id"
   },
   {
     "iptvChannel": "Boligkjopiblinde.se",
     "feed": "NO",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-no",
     "sourceChannel": "63c6a1c46d126a000760b91c",
     "method": "id"
   },
   {
     "iptvChannel": "Boligkobiblinde.se",
     "feed": "DK",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-dk",
     "sourceChannel": "63c6a27a4faf1c0007b48f7b",
     "method": "id"
   },
   {
     "iptvChannel": "Bonanza.us",
     "feed": "CA",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ca",
     "sourceChannel": "696e647b07ea70192d49f6a5",
     "method": "id"
   },
@@ -849,7 +863,7 @@
   {
     "iptvChannel": "BondiRescue.us",
     "feed": "CA",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ca",
     "sourceChannel": "66166989635c7500084105a2",
     "method": "id"
   },
@@ -870,84 +884,84 @@
   {
     "iptvChannel": "BritainsNextTopModel.se",
     "feed": "DK",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-dk",
     "sourceChannel": "67a09ddc21af380008088dc3",
     "method": "id"
   },
   {
     "iptvChannel": "BritainsNextTopModel.se",
     "feed": "NO",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-no",
     "sourceChannel": "67a09e25c070cf00083c40fa",
     "method": "id"
   },
   {
     "iptvChannel": "BritainsNextTopModel.se",
     "feed": "SE",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-se",
     "sourceChannel": "67a09e5921af38000808900a",
     "method": "id"
   },
   {
     "iptvChannel": "BritishComedy.us",
     "feed": "CA",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ca",
     "sourceChannel": "638e11951177840007fdd6b2",
     "method": "id"
   },
   {
     "iptvChannel": "BroadCity.se",
     "feed": "DK",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-dk",
     "sourceChannel": "65cba73611ced700082123bc",
     "method": "id"
   },
   {
     "iptvChannel": "BroadCity.se",
     "feed": "NO",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-no",
     "sourceChannel": "65cba778ec452d0008acbe86",
     "method": "id"
   },
   {
     "iptvChannel": "BroadCity.se",
     "feed": "SE",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-se",
     "sourceChannel": "65cba7b1ec452d0008acbed8",
     "method": "id"
   },
   {
     "iptvChannel": "BrondbyTV.se",
     "feed": "DK",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-dk",
     "sourceChannel": "685029cda1e091e16ff57fc8",
     "method": "id"
   },
   {
     "iptvChannel": "Bull.se",
     "feed": "DK",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-dk",
     "sourceChannel": "6964b982ca459f9b939da8e6",
     "method": "id"
   },
   {
     "iptvChannel": "Bull.se",
     "feed": "NO",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-no",
     "sourceChannel": "6964b9b97d2afdec4f9390f6",
     "method": "id"
   },
   {
     "iptvChannel": "Bull.se",
     "feed": "SE",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-se",
     "sourceChannel": "6964b9e19bf57be1537fc7d7",
     "method": "id"
   },
   {
     "iptvChannel": "BuyingBlindDenmark.se",
     "feed": "SE",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-se",
     "sourceChannel": "63c6a7544faf1c0007b496d7",
     "method": "id"
   },
@@ -1066,7 +1080,7 @@
   {
     "iptvChannel": "CCPlutoTV.de",
     "feed": "DACH",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-de",
     "sourceChannel": "5d4947590ba40f75dc29c26b",
     "method": "id"
   },
@@ -1087,14 +1101,14 @@
   {
     "iptvChannel": "CSIMiami.us",
     "feed": "BR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-br",
     "sourceChannel": "63eb9c5351f5d000085e8d7e",
     "method": "id"
   },
   {
     "iptvChannel": "CSIMiami.us",
     "feed": "LatAm",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ar",
     "sourceChannel": "63eb9255c111bc0008fe6ec4",
     "method": "id"
   },
@@ -1134,16 +1148,23 @@
     "method": "id"
   },
   {
+    "iptvChannel": "CagneyLacey.de",
+    "feed": "GB",
+    "source": "PG",
+    "sourceChannel": "6960c5a906d76f50db2816dc",
+    "method": "id"
+  },
+  {
     "iptvChannel": "CampKulinaris.se",
     "feed": "NO",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-no",
     "sourceChannel": "61c1dce2fb9ae40007d0ac15",
     "method": "id"
   },
   {
     "iptvChannel": "CampKulinaris.se",
     "feed": "SE",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-se",
     "sourceChannel": "6400bf66dff38e00083f4ee8",
     "method": "id"
   },
@@ -1157,63 +1178,63 @@
   {
     "iptvChannel": "CarolineintheCity.se",
     "feed": "DK",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-dk",
     "sourceChannel": "66a7aa44cd0d31000843942b",
     "method": "id"
   },
   {
     "iptvChannel": "CarolineintheCity.se",
     "feed": "NO",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-no",
     "sourceChannel": "66a7aac9d512590008ab2dcb",
     "method": "id"
   },
   {
     "iptvChannel": "CarolineintheCity.se",
     "feed": "SE",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-se",
     "sourceChannel": "66a7ab4dcd0d3100084395b4",
     "method": "id"
   },
   {
     "iptvChannel": "ChaosCity.us",
     "feed": "Germany",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-de",
     "sourceChannel": "60afbad343e3840007164348",
     "method": "id"
   },
   {
     "iptvChannel": "ChappellesShow.se",
     "feed": "DK",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-dk",
     "sourceChannel": "65e976ad0d456100082d9b74",
     "method": "id"
   },
   {
     "iptvChannel": "ChappellesShow.se",
     "feed": "NO",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-no",
     "sourceChannel": "65e977a618036500082ec972",
     "method": "id"
   },
   {
     "iptvChannel": "ChappellesShow.se",
     "feed": "SE",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-se",
     "sourceChannel": "65e9783b0d456100082d9e05",
     "method": "id"
   },
   {
     "iptvChannel": "Charterfeber.se",
     "feed": "NO",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-no",
     "sourceChannel": "61c1dda0fe470d00080f85b8",
     "method": "id"
   },
   {
     "iptvChannel": "Cheers.us",
     "feed": "CA",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ca",
     "sourceChannel": "62bdb7f0db2eb30007376d4d",
     "method": "id"
   },
@@ -1227,21 +1248,21 @@
   {
     "iptvChannel": "CinCin.de",
     "feed": "IT",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-it",
     "sourceChannel": "65cb78b83a116800079e2e35",
     "method": "id"
   },
   {
     "iptvChannel": "Cine666byPlutoTV.de",
     "feed": "FR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-fr",
     "sourceChannel": "6823648580b2665220d9e69a",
     "method": "id"
   },
   {
     "iptvChannel": "CineActionbyPlutoTV.de",
     "feed": "FR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-fr",
     "sourceChannel": "5f8ed1ff5c39700007e2204a",
     "method": "id"
   },
@@ -1262,14 +1283,14 @@
   {
     "iptvChannel": "CineCatastrophebyPlutoTV.de",
     "feed": "FR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-fr",
     "sourceChannel": "65a69ef53af63d000825e0ee",
     "method": "id"
   },
   {
     "iptvChannel": "CineHorreurbyPlutoTV.de",
     "feed": "FR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-fr",
     "sourceChannel": "66e1978babec540008ce41ac",
     "method": "id"
   },
@@ -1283,35 +1304,35 @@
   {
     "iptvChannel": "CineRetrobyPlutoTV.de",
     "feed": "FR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-fr",
     "sourceChannel": "5f8ed168f72fcd0007e56269",
     "method": "id"
   },
   {
     "iptvChannel": "CineRomancebyPlutoTV.de",
     "feed": "FR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-fr",
     "sourceChannel": "60812fc8539963000707d1e1",
     "method": "id"
   },
   {
     "iptvChannel": "CineSciFibyPlutoTV.de",
     "feed": "FR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-fr",
     "sourceChannel": "60c34592c911890007f29a73",
     "method": "id"
   },
   {
     "iptvChannel": "CineTerror.us",
     "feed": "BR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-br",
     "sourceChannel": "5f12111c9e6c2c00078ef3bb",
     "method": "id"
   },
   {
     "iptvChannel": "CineTerror.us",
     "feed": "LatAm",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ar",
     "sourceChannel": "5dcddf1ed95e740009fef7ab",
     "method": "id"
   },
@@ -1325,14 +1346,14 @@
   {
     "iptvChannel": "CineThrillersbyPlutoTV.de",
     "feed": "FR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-fr",
     "sourceChannel": "60c3472a51a2050008dad272",
     "method": "id"
   },
   {
     "iptvChannel": "CineWesternbyPlutoTV.de",
     "feed": "FR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-fr",
     "sourceChannel": "65cca3e2ec452d0008af3a65",
     "method": "id"
   },
@@ -1346,14 +1367,14 @@
   {
     "iptvChannel": "CinebyPlutoTV.de",
     "feed": "FR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-fr",
     "sourceChannel": "5f8ed0f17564a300082b676a",
     "method": "id"
   },
   {
     "iptvChannel": "CinedAsiebyPlutoTV.de",
     "feed": "FR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-fr",
     "sourceChannel": "62f3e2d000418d00070f7dbc",
     "method": "id"
   },
@@ -1367,7 +1388,7 @@
   {
     "iptvChannel": "ClaroSports.mx",
     "feed": "SD",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ar",
     "sourceChannel": "6320d2755e54db000783fd87",
     "method": "id"
   },
@@ -1409,7 +1430,7 @@
   {
     "iptvChannel": "ClassicTVFamilies.us",
     "feed": "CA",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ca",
     "sourceChannel": "62e91af00c43540007f2bb43",
     "method": "id"
   },
@@ -1430,49 +1451,49 @@
   {
     "iptvChannel": "ComediaalobestiadePlutoTV.de",
     "feed": "ES",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-es",
     "sourceChannel": "68de3db35fc0afe85de0b843",
     "method": "id"
   },
   {
     "iptvChannel": "ComedyCentral.se",
     "feed": "DK",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-dk",
     "sourceChannel": "61c0989431084d0007eab12d",
     "method": "id"
   },
   {
     "iptvChannel": "ComedyCentral.se",
     "feed": "SE",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-se",
     "sourceChannel": "61c0b550e0d3a700072b6a2a",
     "method": "id"
   },
   {
     "iptvChannel": "ComedyCentral.us",
     "feed": "CA",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ca",
     "sourceChannel": "64f8a408bd341e000818fcda",
     "method": "id"
   },
   {
     "iptvChannel": "ComedyCentralAnimation.us",
     "feed": "SD",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ca",
     "sourceChannel": "64f8a949f5b5e4000862467c",
     "method": "id"
   },
   {
     "iptvChannel": "ComedyCentralPlutoTV.us",
     "feed": "BR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-br",
     "sourceChannel": "5f357e91b18f0b00073583d2",
     "method": "id"
   },
   {
     "iptvChannel": "ComedyCentralPlutoTV.us",
     "feed": "LatAm",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ar",
     "sourceChannel": "5ffcc21a432945000762d06b",
     "method": "id"
   },
@@ -1486,21 +1507,21 @@
   {
     "iptvChannel": "ComedyCentralRoast.se",
     "feed": "DK",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-dk",
     "sourceChannel": "6641fd41b18d700008e7e2b8",
     "method": "id"
   },
   {
     "iptvChannel": "ComedyCentralSouthPark.us",
     "feed": "BR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-br",
     "sourceChannel": "609ae66b359b270007869ff1",
     "method": "id"
   },
   {
     "iptvChannel": "ComedyCentralSouthPark.us",
     "feed": "LatAm",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ar",
     "sourceChannel": "609ae5cd48d3200007b0a98e",
     "method": "id"
   },
@@ -1528,14 +1549,14 @@
   {
     "iptvChannel": "Crime360.us",
     "feed": "SD",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-dk",
     "sourceChannel": "657880c46e4f6a00087404d0",
     "method": "id"
   },
   {
     "iptvChannel": "CrimenHistoria.es",
     "feed": "SD",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-es",
     "sourceChannel": "64ddcbb14c5ed80008fad416",
     "method": "id"
   },
@@ -1556,35 +1577,35 @@
   {
     "iptvChannel": "CuriosityChannel.de",
     "feed": "SD",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-de",
     "sourceChannel": "6576c20fb3801200084786c9",
     "method": "id"
   },
   {
     "iptvChannel": "CurroJimenez.us",
     "feed": "Spain",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-es",
     "sourceChannel": "5f1acd36779de70007a680d1",
     "method": "id"
   },
   {
     "iptvChannel": "DAZNCombat.uk",
     "feed": "SD",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-fr",
     "sourceChannel": "64d626ac9b414d000820e2fc",
     "method": "id"
   },
   {
     "iptvChannel": "DAZNDartsxPlutoTV.de",
     "feed": "DACH",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-de",
     "sourceChannel": "64b67f0424ade50008a3be17",
     "method": "id"
   },
   {
     "iptvChannel": "DAZNHeldinnenxPlutoTV.de",
     "feed": "DACH",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-de",
     "sourceChannel": "64afe50c5dc16600087f3227",
     "method": "id"
   },
@@ -1598,28 +1619,28 @@
   {
     "iptvChannel": "DallasCowboysCheerleaders.se",
     "feed": "DK",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-dk",
     "sourceChannel": "64e87c6b28cec700088ceb55",
     "method": "id"
   },
   {
     "iptvChannel": "DallasCowboysCheerleaders.se",
     "feed": "NO",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-no",
     "sourceChannel": "64e77016324d190008291c13",
     "method": "id"
   },
   {
     "iptvChannel": "DallasCowboysCheerleaders.se",
     "feed": "SE",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-se",
     "sourceChannel": "64e7715c4c5ed800081230e4",
     "method": "id"
   },
   {
     "iptvChannel": "Daria.us",
     "feed": "LatAm",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ar",
     "sourceChannel": "62d0895ebe7a970008785244",
     "method": "id"
   },
@@ -1640,21 +1661,21 @@
   {
     "iptvChannel": "DatingNakedUK.se",
     "feed": "DK",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-dk",
     "sourceChannel": "692edc78d52ea9e4858cf78f",
     "method": "id"
   },
   {
     "iptvChannel": "DatingNakedUK.se",
     "feed": "NO",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-no",
     "sourceChannel": "692edcff77f0147d69f19498",
     "method": "id"
   },
   {
     "iptvChannel": "DatingNakedUK.se",
     "feed": "SE",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-se",
     "sourceChannel": "692edd6bdb8695f63e14f3b9",
     "method": "id"
   },
@@ -1675,42 +1696,42 @@
   {
     "iptvChannel": "DengulesofamedAllanSindberg.se",
     "feed": "DK",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-dk",
     "sourceChannel": "66b22714d512590008c3d573",
     "method": "id"
   },
   {
     "iptvChannel": "DetectiveConan.us",
     "feed": "France",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-fr",
     "sourceChannel": "62f3e8ad2a8e8000077b013d",
     "method": "id"
   },
   {
     "iptvChannel": "DetectiveConan.us",
     "feed": "Spain",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-es",
     "sourceChannel": "629a066860ef810008267b70",
     "method": "id"
   },
   {
     "iptvChannel": "DetetivesMedicos.us",
     "feed": "BR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-br",
     "sourceChannel": "638df93ae2f2a3000737c168",
     "method": "id"
   },
   {
     "iptvChannel": "DiffrentStrokesArnold.us",
     "feed": "Brazil",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-br",
     "sourceChannel": "61f1d27a189ed10007b7393e",
     "method": "id"
   },
   {
     "iptvChannel": "DocMartin.us",
     "feed": "CA",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ca",
     "sourceChannel": "62e922f6675f71000736db3b",
     "method": "id"
   },
@@ -1731,28 +1752,28 @@
   {
     "iptvChannel": "DoraTV.us",
     "feed": "CA",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ca",
     "sourceChannel": "62e951258a26d40007b3034c",
     "method": "id"
   },
   {
     "iptvChannel": "DossiersFBI.us",
     "feed": "France",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-fr",
     "sourceChannel": "5f8edad922b10b000753bc37",
     "method": "id"
   },
   {
     "iptvChannel": "DrakeJosh.de",
     "feed": "DACH",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-de",
     "sourceChannel": "65a67c494a10d800085cab06",
     "method": "id"
   },
   {
     "iptvChannel": "DuckDynasty.us",
     "feed": "UK",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ca",
     "sourceChannel": "6540fe6fbfbaec0008a583ae",
     "method": "id"
   },
@@ -1766,35 +1787,35 @@
   {
     "iptvChannel": "ElComisario.us",
     "feed": "Spain",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-es",
     "sourceChannel": "60c343007bcabe0007242aa6",
     "method": "id"
   },
   {
     "iptvChannel": "ElMueble.es",
     "feed": "SD",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-es",
     "sourceChannel": "690dd10a37b131228d76d5b1",
     "method": "id"
   },
   {
     "iptvChannel": "Elencantadordeperros.us",
     "feed": "Spain",
-    "source": "imjh-plutotv-all",
-    "sourceChannel": "60e45687313c5f0007bc8e94",
+    "source": "imjh-plutotv-ar",
+    "sourceChannel": "61099f2b40d0640007fc5aa2",
     "method": "id"
   },
   {
     "iptvChannel": "Empenosalobestia.us",
     "feed": "Spain",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ar",
     "sourceChannel": "5f23102d5e239d00074b092a",
     "method": "id"
   },
   {
     "iptvChannel": "Enelpuntodemira.us",
     "feed": "Spain",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-es",
     "sourceChannel": "61922be835f3910007fc58f6",
     "method": "id"
   },
@@ -1822,98 +1843,98 @@
   {
     "iptvChannel": "EuronewsFrench.fr",
     "feed": "SD",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-fr",
     "sourceChannel": "60d35bcaf1ff4a00078af0a6",
     "method": "id"
   },
   {
     "iptvChannel": "EuronewsGerman.fr",
     "feed": "SD",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-de",
     "sourceChannel": "6639d7d4b18d700008da5316",
     "method": "id"
   },
   {
     "iptvChannel": "EuronewsItalian.fr",
     "feed": "SD",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-it",
     "sourceChannel": "61b86ea479a4390007c6d5fc",
     "method": "id"
   },
   {
     "iptvChannel": "EuronewsPortuguese.fr",
     "feed": "SD",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-br",
     "sourceChannel": "619e6614c9d9650007a2b171",
     "method": "id"
   },
   {
     "iptvChannel": "EuronewsSpanish.fr",
     "feed": "SD",
-    "source": "imjh-plutotv-all",
-    "sourceChannel": "60d3583ef310610007fb02b1",
+    "source": "imjh-plutotv-ar",
+    "sourceChannel": "619d59b7cbef25000728221c",
     "method": "id"
   },
   {
     "iptvChannel": "EventyrligOppussing.se",
     "feed": "NO",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-no",
     "sourceChannel": "61c1de93244e500007581d69",
     "method": "id"
   },
   {
     "iptvChannel": "EverybodyHatesChris.se",
     "feed": "DK",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-dk",
     "sourceChannel": "63a1cab19ab2df0007bf1c8b",
     "method": "id"
   },
   {
     "iptvChannel": "EverybodyHatesChris.se",
     "feed": "NO",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-no",
     "sourceChannel": "697b5a6c9567bf7b5f71a350",
     "method": "id"
   },
   {
     "iptvChannel": "EverybodyHatesChris.se",
     "feed": "SE",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-se",
     "sourceChannel": "697b5be36dc3c71eb14d728a",
     "method": "id"
   },
   {
     "iptvChannel": "FBIFiles.us",
     "feed": "UK",
-    "source": "imjh-plutotv-all",
-    "sourceChannel": "61814659533163000748aa04",
+    "source": "PG",
+    "sourceChannel": "5cb6f6f9a461406ffe4022cf",
     "method": "id"
   },
   {
     "iptvChannel": "FBoyIsland.se",
     "feed": "DK",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-dk",
     "sourceChannel": "6790d6c7bc03978b9bfbfd44",
     "method": "id"
   },
   {
     "iptvChannel": "FCKLovinderne.se",
     "feed": "DK",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-dk",
     "sourceChannel": "68ac5403de4a734954b5ab75",
     "method": "id"
   },
   {
     "iptvChannel": "FIFAPlus.uk",
     "feed": "English",
-    "source": "imjh-plutotv-all",
-    "sourceChannel": "660bfc032433010008def35a",
+    "source": "PG",
+    "sourceChannel": "63d91d2560bc8f0008a225e4",
     "method": "id"
   },
   {
     "iptvChannel": "FailArmy.us",
     "feed": "Brazil",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-br",
     "sourceChannel": "5f5141c1605ddf000748eb1b",
     "method": "id"
   },
@@ -1934,7 +1955,7 @@
   {
     "iptvChannel": "FamilienfraBryggen.se",
     "feed": "DK",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-dk",
     "sourceChannel": "61c19c8c9863900007acaa57",
     "method": "id"
   },
@@ -1948,7 +1969,7 @@
   {
     "iptvChannel": "Farscape.us",
     "feed": "SD",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-dk",
     "sourceChannel": "699c1b4c9c3b075ecd513139",
     "method": "id"
   },
@@ -1962,7 +1983,7 @@
   {
     "iptvChannel": "FilmesSuspense.us",
     "feed": "BR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-br",
     "sourceChannel": "5f171d3442a0500007362f22",
     "method": "id"
   },
@@ -1990,14 +2011,14 @@
   {
     "iptvChannel": "Forlaekkertillove.se",
     "feed": "DK",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-dk",
     "sourceChannel": "6272511cb389bb0007b30b09",
     "method": "id"
   },
   {
     "iptvChannel": "Forsidefruer.se",
     "feed": "DK",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-dk",
     "sourceChannel": "61c19dcefbb4b50007d242e1",
     "method": "id"
   },
@@ -2011,14 +2032,14 @@
   {
     "iptvChannel": "Frasier.us",
     "feed": "CA",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ca",
     "sourceChannel": "62f4f90e39183b000769f12b",
     "method": "id"
   },
   {
     "iptvChannel": "FrusnaVagar.se",
     "feed": "SE",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-se",
     "sourceChannel": "61c19099bf8c520007a93cff",
     "method": "id"
   },
@@ -2032,7 +2053,7 @@
   {
     "iptvChannel": "GamberoRossoChannel.it",
     "feed": "SD",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-it",
     "sourceChannel": "6971fc07c945e6e4e5bc46bf",
     "method": "id"
   },
@@ -2053,50 +2074,50 @@
   {
     "iptvChannel": "GeordieShore.de",
     "feed": "IT",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-it",
     "sourceChannel": "619263ee9541940007d20d60",
     "method": "id"
   },
   {
     "iptvChannel": "GeordieShore.se",
     "feed": "DK",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-dk",
     "sourceChannel": "6442512cee6a2f0008d3351f",
     "method": "id"
   },
   {
     "iptvChannel": "GeordieShore.se",
     "feed": "NO",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-no",
     "sourceChannel": "64424a1d5a0cd500083ed27c",
     "method": "id"
   },
   {
     "iptvChannel": "GeordieShore.se",
     "feed": "SE",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-se",
     "sourceChannel": "64424be3e94c380008d0a66d",
     "method": "id"
   },
   {
     "iptvChannel": "GermanyShore.de",
     "feed": "DACH",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-de",
     "sourceChannel": "6447dea7e94c380008dba94c",
     "method": "id"
   },
   {
     "iptvChannel": "GhostDimension.us",
     "feed": "UK",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-dk",
     "sourceChannel": "619e1bb3e9af5a0007f235ad",
     "method": "id"
   },
   {
     "iptvChannel": "GhostHunters.us",
     "feed": "UK",
-    "source": "PU",
-    "sourceChannel": "64e561a4354251000823a0e0",
+    "source": "PG",
+    "sourceChannel": "5f27bbe4779de70007a6d1c1",
     "method": "id"
   },
   {
@@ -2123,7 +2144,7 @@
   {
     "iptvChannel": "GustavLinsepaudebane.se",
     "feed": "DK",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-dk",
     "sourceChannel": "69c290eeed1b1f1acb446dd8",
     "method": "id"
   },
@@ -2144,7 +2165,7 @@
   {
     "iptvChannel": "HappyDays.us",
     "feed": "CA",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ca",
     "sourceChannel": "62e917b5e354cf0007b97a67",
     "method": "id"
   },
@@ -2158,7 +2179,7 @@
   {
     "iptvChannel": "HauntTV.ca",
     "feed": "CA",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ca",
     "sourceChannel": "63934c218ef524000757b122",
     "method": "id"
   },
@@ -2172,35 +2193,35 @@
   {
     "iptvChannel": "Heleneetlesgarcons.us",
     "feed": "France",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-fr",
     "sourceChannel": "604f8de01b479400078fb1e7",
     "method": "id"
   },
   {
     "iptvChannel": "HellsKitchen.us",
     "feed": "UK",
-    "source": "imjh-plutotv-all",
-    "sourceChannel": "61c1871dac860c0007684974",
+    "source": "imjh-plutotv-de",
+    "sourceChannel": "644257fe7cb4b100081ed874",
     "method": "id"
   },
   {
     "iptvChannel": "HeyArnold.us",
     "feed": "LatAm",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ar",
     "sourceChannel": "66c79221b1a34600087e264d",
     "method": "id"
   },
   {
     "iptvChannel": "HighwaytoHeaven.us",
     "feed": "UK",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-dk",
     "sourceChannel": "68bff9a63efb41cd97562e46",
     "method": "id"
   },
   {
     "iptvChannel": "HistoriaYVida.es",
     "feed": "SD",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-es",
     "sourceChannel": "67517f923a61d40008c451f0",
     "method": "id"
   },
@@ -2214,7 +2235,7 @@
   {
     "iptvChannel": "Hogspanning.se",
     "feed": "SE",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-se",
     "sourceChannel": "6537abf42cf1310008441686",
     "method": "id"
   },
@@ -2242,28 +2263,28 @@
   {
     "iptvChannel": "HouseofLies.se",
     "feed": "DK",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-dk",
     "sourceChannel": "693ae62a43fe00a023e76e0d",
     "method": "id"
   },
   {
     "iptvChannel": "HouseofLies.se",
     "feed": "NO",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-no",
     "sourceChannel": "693ae65fab5959c036fa6c1e",
     "method": "id"
   },
   {
     "iptvChannel": "HouseofLies.se",
     "feed": "SE",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-se",
     "sourceChannel": "693ae6bf0ddf7d2a40b7fd35",
     "method": "id"
   },
   {
     "iptvChannel": "ILoveLucy.us",
     "feed": "CA",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ca",
     "sourceChannel": "63a2f1dda0d69700078b7cba",
     "method": "id"
   },
@@ -2277,49 +2298,49 @@
   {
     "iptvChannel": "ITVDeportes.mx",
     "feed": "SD",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ar",
     "sourceChannel": "63f7e3f9dff38e00082a57af",
     "method": "id"
   },
   {
     "iptvChannel": "IcePilots.us",
     "feed": "Germany",
-    "source": "imjh-plutotv-all",
-    "sourceChannel": "5ce40f42ba7f7f5ea9518fe1",
+    "source": "imjh-plutotv-ar",
+    "sourceChannel": "62154548a2be360007cb02f0",
     "method": "id"
   },
   {
     "iptvChannel": "IlBancodeiPugni.us",
     "feed": "Italy",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-it",
     "sourceChannel": "60e4507a06171800072339a3",
     "method": "id"
   },
   {
     "iptvChannel": "IlTestimone.de",
     "feed": "IT",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-it",
     "sourceChannel": "61fbd3f0733df400076c9a2d",
     "method": "id"
   },
   {
     "iptvChannel": "ImagenTV.mx",
     "feed": "SD",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-mx",
     "sourceChannel": "64e35aff6b1fdb0008ea8441",
     "method": "id"
   },
   {
     "iptvChannel": "InazumaEleven.us",
     "feed": "France",
-    "source": "imjh-plutotv-all",
-    "sourceChannel": "611e75226b7f420007c3f319",
+    "source": "imjh-plutotv-es",
+    "sourceChannel": "632c6df43d2bc5000751f621",
     "method": "id"
   },
   {
     "iptvChannel": "InkMaster.us",
     "feed": "CA",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ca",
     "sourceChannel": "655f2d713944b60008bc7e90",
     "method": "id"
   },
@@ -2331,16 +2352,23 @@
     "method": "id"
   },
   {
+    "iptvChannel": "InsideCrime.us",
+    "feed": "UK",
+    "source": "PG",
+    "sourceChannel": "61c49f1495f417000731cef0",
+    "method": "id"
+  },
+  {
     "iptvChannel": "InstantSaga.us",
     "feed": "US",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-fr",
     "sourceChannel": "60549e98061b5f000776866a",
     "method": "id"
   },
   {
     "iptvChannel": "Investiga.us",
     "feed": "LatAm",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ar",
     "sourceChannel": "5dcde27ffae9520009c0c75a",
     "method": "id"
   },
@@ -2354,21 +2382,21 @@
   {
     "iptvChannel": "InvestigationbyPlutoTV.de",
     "feed": "FR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-fr",
     "sourceChannel": "6683cd2fca74680008772545",
     "method": "id"
   },
   {
     "iptvChannel": "IronChef.us",
     "feed": "US",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-dk",
     "sourceChannel": "682b385876963fba9abf0f26",
     "method": "id"
   },
   {
     "iptvChannel": "JAG.us",
     "feed": "CA",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ca",
     "sourceChannel": "66a105f4a79dea0008aa5e0f",
     "method": "id"
   },
@@ -2382,70 +2410,70 @@
   {
     "iptvChannel": "JerseyShoreFamilyVacation.se",
     "feed": "DK",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-dk",
     "sourceChannel": "6728c831c7626f0008b28127",
     "method": "id"
   },
   {
     "iptvChannel": "JerseyShoreFamilyVacation.se",
     "feed": "NO",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-no",
     "sourceChannel": "6728c87cc7626f0008b28149",
     "method": "id"
   },
   {
     "iptvChannel": "JerseyShoreFamilyVacation.se",
     "feed": "SE",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-se",
     "sourceChannel": "6728c8b45534bb0008b31f35",
     "method": "id"
   },
   {
     "iptvChannel": "JornadanasEstrelasANovaGeracao.us",
     "feed": "BR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-br",
     "sourceChannel": "69162ad79505d0f3b1ebf07d",
     "method": "id"
   },
   {
     "iptvChannel": "JornadanasEstrelasDeepSpaceNine.us",
     "feed": "BR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-br",
     "sourceChannel": "69162af591700f4c4c135c95",
     "method": "id"
   },
   {
     "iptvChannel": "JornadanasEstrelasVoyager.us",
     "feed": "BR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-br",
     "sourceChannel": "69162b1ef189e235142b17ab",
     "method": "id"
   },
   {
     "iptvChannel": "JovemPanNews.br",
     "feed": "SD",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-br",
     "sourceChannel": "6317ba014d4d040007227f72",
     "method": "id"
   },
   {
     "iptvChannel": "JudgeJudy.se",
     "feed": "DK",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-dk",
     "sourceChannel": "6380c36389eccc000858c50f",
     "method": "id"
   },
   {
     "iptvChannel": "JudgeJudy.se",
     "feed": "NO",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-no",
     "sourceChannel": "6380c428dd0f47000799907c",
     "method": "id"
   },
   {
     "iptvChannel": "JudgeJudy.se",
     "feed": "SE",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-se",
     "sourceChannel": "6380c4ab81c8d2000790fbf3",
     "method": "id"
   },
@@ -2459,8 +2487,8 @@
   {
     "iptvChannel": "JustforLaughsGags.us",
     "feed": "SD",
-    "source": "imjh-plutotv-all",
-    "sourceChannel": "6093f48c95132a00075fd859",
+    "source": "imjh-plutotv-ca",
+    "sourceChannel": "677f929054f43dad4b325c1c",
     "method": "id"
   },
   {
@@ -2473,35 +2501,35 @@
   {
     "iptvChannel": "KenanKel.us",
     "feed": "BR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-br",
     "sourceChannel": "5ffcc5130fd98c0007f2e216",
     "method": "id"
   },
   {
     "iptvChannel": "KenanKel.us",
     "feed": "LatAm",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ar",
     "sourceChannel": "5fcea93ffcf94500071c4b2f",
     "method": "id"
   },
   {
     "iptvChannel": "KeyPeele.se",
     "feed": "DK",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-dk",
     "sourceChannel": "65cba715dc10a40008034917",
     "method": "id"
   },
   {
     "iptvChannel": "KeyPeele.se",
     "feed": "NO",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-no",
     "sourceChannel": "65cba7573ba51e00084d76e1",
     "method": "id"
   },
   {
     "iptvChannel": "KeyPeele.se",
     "feed": "SE",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-se",
     "sourceChannel": "65cba798d77d450008d056e5",
     "method": "id"
   },
@@ -2515,14 +2543,14 @@
   {
     "iptvChannel": "Klovn.se",
     "feed": "SE",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-se",
     "sourceChannel": "65a63ff00d9ab400080b101c",
     "method": "id"
   },
   {
     "iptvChannel": "Kochenpatoppen.se",
     "feed": "DK",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-dk",
     "sourceChannel": "660d667519ca71000849a1e1",
     "method": "id"
   },
@@ -2536,49 +2564,49 @@
   {
     "iptvChannel": "LangtfraBryggen.se",
     "feed": "DK",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-dk",
     "sourceChannel": "654a3fe6986ad20008a42add",
     "method": "id"
   },
   {
     "iptvChannel": "LasTortugasNinja.us",
     "feed": "LatAm",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ar",
     "sourceChannel": "63dd5d7a4e83e700088fbca8",
     "method": "id"
   },
   {
     "iptvChannel": "Lemiracledelamour.us",
     "feed": "France",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-fr",
     "sourceChannel": "60549c238c3f21000753d3e0",
     "method": "id"
   },
   {
     "iptvChannel": "LesAnneesfac.us",
     "feed": "France",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-fr",
     "sourceChannel": "60afae68a7fc50000737186d",
     "method": "id"
   },
   {
     "iptvChannel": "LesNouveauxDetectives.us",
     "feed": "France",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-fr",
     "sourceChannel": "5f8edb6df1ebb800072edf10",
     "method": "id"
   },
   {
     "iptvChannel": "Lesfillesdacote.us",
     "feed": "France",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-fr",
     "sourceChannel": "60549d97cd7b090007c73314",
     "method": "id"
   },
   {
     "iptvChannel": "LesorelleMcLeod.us",
     "feed": "Italy",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-it",
     "sourceChannel": "60a2837f8154ab0007c4dcdf",
     "method": "id"
   },
@@ -2606,21 +2634,21 @@
   {
     "iptvChannel": "LosAsesinatosdeMidsomer.us",
     "feed": "Spain",
-    "source": "imjh-plutotv-all",
-    "sourceChannel": "5f1aca8310a30e00074fab92",
+    "source": "imjh-plutotv-ar",
+    "sourceChannel": "6764203df433320008836bc6",
     "method": "id"
   },
   {
     "iptvChannel": "LosarchivosdelFBI.us",
     "feed": "Spain",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ar",
     "sourceChannel": "5e67d41b93312100076f3fca",
     "method": "id"
   },
   {
     "iptvChannel": "LouisLaBrocante.us",
     "feed": "France",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-fr",
     "sourceChannel": "5f8ed6d569d2d4000864a976",
     "method": "id"
   },
@@ -2641,42 +2669,42 @@
   {
     "iptvChannel": "Luksusfaelden.se",
     "feed": "DK",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-dk",
     "sourceChannel": "61c19b7785706b00072d421a",
     "method": "id"
   },
   {
     "iptvChannel": "Luksusfellen.se",
     "feed": "NO",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-no",
     "sourceChannel": "61c1e060197fe600073c1ffb",
     "method": "id"
   },
   {
     "iptvChannel": "LuksusfellenSverige.se",
     "feed": "NO",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-no",
     "sourceChannel": "61c1e0f1d6d97900076ea16f",
     "method": "id"
   },
   {
     "iptvChannel": "Lyxfallan.se",
     "feed": "SE",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-se",
     "sourceChannel": "61c18f62f5acaf0007f83135",
     "method": "id"
   },
   {
     "iptvChannel": "LyxfallanDanmark.se",
     "feed": "SE",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-se",
     "sourceChannel": "61c19165decece0007e9b2f3",
     "method": "id"
   },
   {
     "iptvChannel": "LyxfallanNorge.se",
     "feed": "SE",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-se",
     "sourceChannel": "67f7d328efc5473b6b4ac5f4",
     "method": "id"
   },
@@ -2697,28 +2725,28 @@
   {
     "iptvChannel": "MTVAreyoutheOne.us",
     "feed": "BR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-br",
     "sourceChannel": "5f6108d8cc331900075e98e4",
     "method": "id"
   },
   {
     "iptvChannel": "MTVBiggestPop.us",
     "feed": "BR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-br",
     "sourceChannel": "6047fbdbbb776a0007e7f2ff",
     "method": "id"
   },
   {
     "iptvChannel": "MTVBiggestPop.us",
     "feed": "CA",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ca",
     "sourceChannel": "65410176770cf1000866bf31",
     "method": "id"
   },
   {
     "iptvChannel": "MTVBiggestPop.us",
     "feed": "LatAm",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ar",
     "sourceChannel": "6047fabfce6e8e00070bcc9f",
     "method": "id"
   },
@@ -2732,133 +2760,133 @@
   {
     "iptvChannel": "MTVCLASSICS.de",
     "feed": "FR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-fr",
     "sourceChannel": "5f92b56a367e170007cd43f4",
     "method": "id"
   },
   {
     "iptvChannel": "MTVCatfish.us",
     "feed": "BR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-br",
     "sourceChannel": "626c2a3502d84a0007cec817",
     "method": "id"
   },
   {
     "iptvChannel": "MTVCatfish.us",
     "feed": "CA",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ca",
     "sourceChannel": "64f8a2a23a0d700008a6ed7b",
     "method": "id"
   },
   {
     "iptvChannel": "MTVCatfish.us",
     "feed": "LatAm",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ar",
     "sourceChannel": "625461ef01f27a0007976ad1",
     "method": "id"
   },
   {
     "iptvChannel": "MTVClassic.us",
     "feed": "BR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-br",
     "sourceChannel": "66a01dcb8561260008b0a41d",
     "method": "id"
   },
   {
     "iptvChannel": "MTVClassic.us",
     "feed": "CA",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ca",
     "sourceChannel": "654100b4bdf3cf0008aa49c7",
     "method": "id"
   },
   {
     "iptvChannel": "MTVClassic.us",
     "feed": "LatAm",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ar",
     "sourceChannel": "66a11a21a79dea0008aa90ca",
     "method": "id"
   },
   {
     "iptvChannel": "MTVComoEx.us",
     "feed": "BR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-br",
     "sourceChannel": "61a528267e1b8b0007357920",
     "method": "id"
   },
   {
     "iptvChannel": "MTVConMiEx.us",
     "feed": "LatAm",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ar",
     "sourceChannel": "638693db857364000781b471",
     "method": "id"
   },
   {
     "iptvChannel": "MTVDating.us",
     "feed": "BR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-br",
     "sourceChannel": "6851bb3426beced4f2f67ee6",
     "method": "id"
   },
   {
     "iptvChannel": "MTVDating.us",
     "feed": "CA",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ca",
     "sourceChannel": "64f8a0c230ab3300084369b8",
     "method": "id"
   },
   {
     "iptvChannel": "MTVDating.us",
     "feed": "LatAm",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ar",
     "sourceChannel": "6851b909954170e0128bc71d",
     "method": "id"
   },
   {
     "iptvChannel": "MTVDrag.us",
     "feed": "BR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-br",
     "sourceChannel": "645111f1d8436e00081bb2bd",
     "method": "id"
   },
   {
     "iptvChannel": "MTVDrag.us",
     "feed": "LatAm",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ar",
     "sourceChannel": "64510d3ad3fdde00080951f2",
     "method": "id"
   },
   {
     "iptvChannel": "MTVEmbarazadaalos16.de",
     "feed": "ES",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-es",
     "sourceChannel": "5f98537a5a4341000733aefe",
     "method": "id"
   },
   {
     "iptvChannel": "MTVExOnTheBeach.se",
     "feed": "DK",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-dk",
     "sourceChannel": "61c0909b872c650008ed42e4",
     "method": "id"
   },
   {
     "iptvChannel": "MTVExOnTheBeach.se",
     "feed": "NO",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-no",
     "sourceChannel": "61c1d66518447e000717e4c2",
     "method": "id"
   },
   {
     "iptvChannel": "MTVExOnTheBeach.se",
     "feed": "SE",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-se",
     "sourceChannel": "61c09072a09bbe00078f5692",
     "method": "id"
   },
   {
     "iptvChannel": "MTVFlowLatino.us",
     "feed": "LatAm",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ar",
     "sourceChannel": "62b218fc511d4b00070ddc0c",
     "method": "id"
   },
@@ -2872,42 +2900,42 @@
   {
     "iptvChannel": "MTVJerseyShore.us",
     "feed": "CA",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ca",
     "sourceChannel": "68b9b0dbf9cf3d7cb9f56d88",
     "method": "id"
   },
   {
     "iptvChannel": "MTVJerseys.de",
     "feed": "ES",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-es",
     "sourceChannel": "62ac3d7dc23b400008ae5b5a",
     "method": "id"
   },
   {
     "iptvChannel": "MTVJovenseMaes.us",
     "feed": "BR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-br",
     "sourceChannel": "620fdc7d8a36fc000710e3ba",
     "method": "id"
   },
   {
     "iptvChannel": "MTVOriginals.de",
     "feed": "ES",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-es",
     "sourceChannel": "5f1aadf373bed3000794d1d7",
     "method": "id"
   },
   {
     "iptvChannel": "MTVPlutoTV.us",
     "feed": "BR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-br",
     "sourceChannel": "5f1212fb81e85c00077ae9ef",
     "method": "id"
   },
   {
     "iptvChannel": "MTVPlutoTV.us",
     "feed": "LatAm",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ar",
     "sourceChannel": "5fab088b3279760007d4e4fd",
     "method": "id"
   },
@@ -2921,63 +2949,63 @@
   {
     "iptvChannel": "MTVReality.us",
     "feed": "BR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-br",
     "sourceChannel": "6851bdfc9ac48fde5e07f5ae",
     "method": "id"
   },
   {
     "iptvChannel": "MTVReality.us",
     "feed": "CA",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ca",
     "sourceChannel": "64f89fcfd661bb00081ba45c",
     "method": "id"
   },
   {
     "iptvChannel": "MTVReality.us",
     "feed": "LatAm",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ar",
     "sourceChannel": "5de91b7ea86ee60009d89e75",
     "method": "id"
   },
   {
     "iptvChannel": "MTVRidiculousness.us",
     "feed": "CA",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ca",
     "sourceChannel": "64f9cccf110545000837912e",
     "method": "id"
   },
   {
     "iptvChannel": "MTVRidiculousness.us",
     "feed": "LatAm",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ar",
     "sourceChannel": "5e98a911c881310007d7aae2",
     "method": "id"
   },
   {
     "iptvChannel": "MTVRocks.us",
     "feed": "BR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-br",
     "sourceChannel": "66a01e07d2d50d0008100d6a",
     "method": "id"
   },
   {
     "iptvChannel": "MTVRocks.us",
     "feed": "LatAm",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ar",
     "sourceChannel": "66a01b52a4ee27000808ea36",
     "method": "id"
   },
   {
     "iptvChannel": "MTVShore.us",
     "feed": "BR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-br",
     "sourceChannel": "625463563b8ddc0007134aeb",
     "method": "id"
   },
   {
     "iptvChannel": "MTVSpankinNew.us",
     "feed": "CA",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ca",
     "sourceChannel": "6541010f770cf1000866be98",
     "method": "id"
   },
@@ -2991,35 +3019,35 @@
   {
     "iptvChannel": "MTVTeenMom.us",
     "feed": "LatAm",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ar",
     "sourceChannel": "620fd9f4afb9a80007a9c6d5",
     "method": "id"
   },
   {
     "iptvChannel": "MTVTheHills.se",
     "feed": "DK",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-dk",
     "sourceChannel": "61c09039ebd75200072587f9",
     "method": "id"
   },
   {
     "iptvChannel": "MTVTheHills.se",
     "feed": "NO",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-no",
     "sourceChannel": "61c1d56f28e94c0007827bdb",
     "method": "id"
   },
   {
     "iptvChannel": "MTVTheHills.se",
     "feed": "SE",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-se",
     "sourceChannel": "61c08d7c73bdb800070eef0a",
     "method": "id"
   },
   {
     "iptvChannel": "MTVVerguenzaajena.de",
     "feed": "ES",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-es",
     "sourceChannel": "63eb9495a8b227000841bf64",
     "method": "id"
   },
@@ -3033,42 +3061,42 @@
   {
     "iptvChannel": "MacGyver.us",
     "feed": "BR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-br",
     "sourceChannel": "63eb9dc84e83e70008abea92",
     "method": "id"
   },
   {
     "iptvChannel": "MacGyver.us",
     "feed": "LatAm",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ar",
     "sourceChannel": "63eb95baa99571000898a078",
     "method": "id"
   },
   {
     "iptvChannel": "ManwithaPlan.se",
     "feed": "DK",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-dk",
     "sourceChannel": "678f88bb272ded16b1558c5e",
     "method": "id"
   },
   {
     "iptvChannel": "ManwithaPlan.se",
     "feed": "NO",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-no",
     "sourceChannel": "6825eeeeb19ce6d4a34ebb2a",
     "method": "id"
   },
   {
     "iptvChannel": "ManwithaPlan.se",
     "feed": "SE",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-se",
     "sourceChannel": "6825efbb9eed174f7ffbe5b0",
     "method": "id"
   },
   {
     "iptvChannel": "MarriedwithChildren.us",
     "feed": "UK",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ca",
     "sourceChannel": "66bb3212fe11e5000883ea6b",
     "method": "id"
   },
@@ -3082,21 +3110,21 @@
   {
     "iptvChannel": "MasterChef.us",
     "feed": "Brazil",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ar",
     "sourceChannel": "5e3ddbd27091820009f86dd9",
     "method": "id"
   },
   {
     "iptvChannel": "MasterChefDanmarksstorstemadtalenter.se",
     "feed": "DK",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-dk",
     "sourceChannel": "61c19edbf535220007075c4e",
     "method": "id"
   },
   {
     "iptvChannel": "Matlock.us",
     "feed": "CA",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ca",
     "sourceChannel": "63da365f60bc8f0008a50f44",
     "method": "id"
   },
@@ -3110,63 +3138,63 @@
   {
     "iptvChannel": "McLeodsTochter.de",
     "feed": "DACH",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-de",
     "sourceChannel": "66c6fcfc6838ee00085beb1a",
     "method": "id"
   },
   {
     "iptvChannel": "Medium.de",
     "feed": "ES",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-es",
     "sourceChannel": "6578808014fbe400086e21bc",
     "method": "id"
   },
   {
     "iptvChannel": "Medium.se",
     "feed": "DK",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-dk",
     "sourceChannel": "68f0f54ca362b63a8df4d5a9",
     "method": "id"
   },
   {
     "iptvChannel": "Medium.se",
     "feed": "NO",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-no",
     "sourceChannel": "68f0f602a362b63a8df4efb4",
     "method": "id"
   },
   {
     "iptvChannel": "Medium.se",
     "feed": "SE",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-se",
     "sourceChannel": "68f0f642a25ba0aab3e64e66",
     "method": "id"
   },
   {
     "iptvChannel": "Medknivenforstruben.se",
     "feed": "DK",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-dk",
     "sourceChannel": "63e3b33e8795f300087e6a46",
     "method": "id"
   },
   {
     "iptvChannel": "MerryChristmasfromViafree.se",
     "feed": "DK",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-dk",
     "sourceChannel": "63048147b09fd60007847a08",
     "method": "id"
   },
   {
     "iptvChannel": "MerryChristmasfromViafree.se",
     "feed": "NO",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-no",
     "sourceChannel": "63047bd6b0726b000795341d",
     "method": "id"
   },
   {
     "iptvChannel": "MerryChristmasfromViafree.se",
     "feed": "SE",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-se",
     "sourceChannel": "6304854ac6073d0007259fe1",
     "method": "id"
   },
@@ -3180,14 +3208,14 @@
   {
     "iptvChannel": "MilenioTelevision.mx",
     "feed": "SD",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ar",
     "sourceChannel": "652e922db4b047000825f975",
     "method": "id"
   },
   {
     "iptvChannel": "MissionImpossible.us",
     "feed": "CA",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ca",
     "sourceChannel": "62ea43aa0c43540007f2db96",
     "method": "id"
   },
@@ -3208,7 +3236,7 @@
   {
     "iptvChannel": "Mitplastikmareridt.se",
     "feed": "DK",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-dk",
     "sourceChannel": "643814ef479f6400086ff043",
     "method": "id"
   },
@@ -3222,7 +3250,7 @@
   {
     "iptvChannel": "MorePlutoTVComedy.us",
     "feed": "CA",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ca",
     "sourceChannel": "62e91c3add66e00007eeb24c",
     "method": "id"
   },
@@ -3250,14 +3278,14 @@
   {
     "iptvChannel": "MostHaunted.uk",
     "feed": "UK",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-fr",
     "sourceChannel": "66d722d31878f200081c2c64",
     "method": "id"
   },
   {
     "iptvChannel": "MovieSphere.us",
     "feed": "CA",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ca",
     "sourceChannel": "64a3d96f060e830008af6745",
     "method": "id"
   },
@@ -3271,14 +3299,14 @@
   {
     "iptvChannel": "Moviedome.us",
     "feed": "Germany",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-de",
     "sourceChannel": "615c1e5ce3039400070a0547",
     "method": "id"
   },
   {
     "iptvChannel": "MrBeanAnimated.uk",
     "feed": "English",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ar",
     "sourceChannel": "69fca9f9b9c0f0d444f631ca",
     "method": "id"
   },
@@ -3292,7 +3320,7 @@
   {
     "iptvChannel": "N24Doku.de",
     "feed": "SD",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-de",
     "sourceChannel": "60080e8a4bf36000076a81b1",
     "method": "id"
   },
@@ -3306,42 +3334,42 @@
   {
     "iptvChannel": "NCIS.us",
     "feed": "BR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-br",
     "sourceChannel": "63eb9fdda995710008991c54",
     "method": "id"
   },
   {
     "iptvChannel": "NCIS.us",
     "feed": "CA",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ca",
     "sourceChannel": "62f4f5de1c100100075665ef",
     "method": "id"
   },
   {
     "iptvChannel": "NCIS.us",
     "feed": "LatAm",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ar",
     "sourceChannel": "63eb947c4e83e70008ab877b",
     "method": "id"
   },
   {
     "iptvChannel": "NCISDetbedstemedGibbs.se",
     "feed": "DK",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-dk",
     "sourceChannel": "6901d952ec12c3c759fdc7cd",
     "method": "id"
   },
   {
     "iptvChannel": "NCISDetbedstemedTonyZiva.se",
     "feed": "DK",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-dk",
     "sourceChannel": "68921b2f4fa995eff24df6c8",
     "method": "id"
   },
   {
     "iptvChannel": "NCISLosAngeles.us",
     "feed": "CA",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ca",
     "sourceChannel": "66a106c8a79dea0008aa5ef3",
     "method": "id"
   },
@@ -3369,14 +3397,14 @@
   {
     "iptvChannel": "Naruto.us",
     "feed": "Brazil",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-br",
     "sourceChannel": "5f6df5a173d7340007c559f7",
     "method": "id"
   },
   {
     "iptvChannel": "Naruto.us",
     "feed": "Germany",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-de",
     "sourceChannel": "65d5fc39a25d5e00082895c4",
     "method": "id"
   },
@@ -3390,14 +3418,14 @@
   {
     "iptvChannel": "NarutoShippuden.us",
     "feed": "LatAm",
-    "source": "imjh-plutotv-all",
-    "sourceChannel": "64c92f965580090008084968",
+    "source": "imjh-plutotv-ar",
+    "sourceChannel": "64c92fea3c3344000869e8a9",
     "method": "id"
   },
   {
     "iptvChannel": "Narutoenespanol.us",
     "feed": "SD",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ar",
     "sourceChannel": "5ee92e72fb286e0007285fec",
     "method": "id"
   },
@@ -3411,35 +3439,35 @@
   {
     "iptvChannel": "Nashville.us",
     "feed": "CA",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ca",
     "sourceChannel": "65cf8d7428730900087c5907",
     "method": "id"
   },
   {
     "iptvChannel": "NatureTime.ca",
     "feed": "ES",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-es",
     "sourceChannel": "60dd6b1da79e4d0007309455",
     "method": "id"
   },
   {
     "iptvChannel": "NatureTime.ca",
     "feed": "France",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-fr",
     "sourceChannel": "61fc0df14159c40007250432",
     "method": "id"
   },
   {
     "iptvChannel": "NatureTime.ca",
     "feed": "LATAM",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ar",
     "sourceChannel": "681ba2729624e6275efe0044",
     "method": "id"
   },
   {
     "iptvChannel": "NatureTime.ca",
     "feed": "SD",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-br",
     "sourceChannel": "681ba2ad93d3d19bcab47433",
     "method": "id"
   },
@@ -3460,28 +3488,28 @@
   {
     "iptvChannel": "NickJrClub.de",
     "feed": "DACH",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-de",
     "sourceChannel": "67f3eb1c443f0671bc03ece8",
     "method": "id"
   },
   {
     "iptvChannel": "NickJrClub.us",
     "feed": "BR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-br",
     "sourceChannel": "6824ce95f09106f4b18f4114",
     "method": "id"
   },
   {
     "iptvChannel": "NickJrClub.us",
     "feed": "LatAm",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ar",
     "sourceChannel": "5ddd7cb2cbb9010009b4fe32",
     "method": "id"
   },
   {
     "iptvChannel": "NickJrPlutoTV.us",
     "feed": "CA",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ca",
     "sourceChannel": "62bdb75c3afd1200079146a6",
     "method": "id"
   },
@@ -3495,21 +3523,21 @@
   {
     "iptvChannel": "NickelodeonClasico.us",
     "feed": "LatAm",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ar",
     "sourceChannel": "6824cda00101510f9eeaa011",
     "method": "id"
   },
   {
     "iptvChannel": "NickelodeonClassico.us",
     "feed": "BR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-br",
     "sourceChannel": "6824ce10c5d53e1351ceb8d1",
     "method": "id"
   },
   {
     "iptvChannel": "NickelodeonClassics.de",
     "feed": "DACH",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-de",
     "sourceChannel": "67f3eb800a1beb98767ca748",
     "method": "id"
   },
@@ -3523,28 +3551,28 @@
   {
     "iptvChannel": "NickelodeonTeen.us",
     "feed": "BR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-br",
     "sourceChannel": "60f5fabf0721880007cd50e3",
     "method": "id"
   },
   {
     "iptvChannel": "NickelodeonTeen.us",
     "feed": "LatAm",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ar",
     "sourceChannel": "5fab09a8749b1a00077d35d2",
     "method": "id"
   },
   {
     "iptvChannel": "NickelodeonToons.us",
     "feed": "BR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-br",
     "sourceChannel": "645951c0e94c38000802d2cb",
     "method": "id"
   },
   {
     "iptvChannel": "NickelodeonToons.us",
     "feed": "LatAm",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ar",
     "sourceChannel": "645952687cb4b100084ed52e",
     "method": "id"
   },
@@ -3558,35 +3586,35 @@
   {
     "iptvChannel": "Nicktoons.us",
     "feed": "CA",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ca",
     "sourceChannel": "654ca7f92c1d3300086b608c",
     "method": "id"
   },
   {
     "iptvChannel": "NonStopKungFu.se",
     "feed": "DK",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-dk",
     "sourceChannel": "6728d2be529ac9000830dc15",
     "method": "id"
   },
   {
     "iptvChannel": "NonStopKungFu.se",
     "feed": "NO",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-no",
     "sourceChannel": "6728d30cdaad7f000881d979",
     "method": "id"
   },
   {
     "iptvChannel": "NonStopKungFu.se",
     "feed": "SE",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-se",
     "sourceChannel": "6728d33f030a2c0008edf4be",
     "method": "id"
   },
   {
     "iptvChannel": "NordiskkrimfraViaplay.se",
     "feed": "NO",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-no",
     "sourceChannel": "64eca23c9c1e390008524ae6",
     "method": "id"
   },
@@ -3600,21 +3628,21 @@
   {
     "iptvChannel": "NoticiasRCN.co",
     "feed": "SD",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ar",
     "sourceChannel": "67d9b0ebc290c9499046e88f",
     "method": "id"
   },
   {
     "iptvChannel": "Numbers.us",
     "feed": "BR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-br",
     "sourceChannel": "67f960c5441853fe50e7afc1",
     "method": "id"
   },
   {
     "iptvChannel": "Numeros.us",
     "feed": "LatAm",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ar",
     "sourceChannel": "67f960680072d6b187a0682e",
     "method": "id"
   },
@@ -3628,63 +3656,63 @@
   {
     "iptvChannel": "OEncantadordeCaes.us",
     "feed": "Brazil",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-br",
     "sourceChannel": "61099df8cee03b00074b2ecf",
     "method": "id"
   },
   {
     "iptvChannel": "OReinoInfantil.us",
     "feed": "Brazil",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-br",
     "sourceChannel": "5f5c216df68f920007888315",
     "method": "id"
   },
   {
     "iptvChannel": "OggyeasBaratasTontas.us",
     "feed": "BR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-br",
     "sourceChannel": "63221bafdc6e110007b50270",
     "method": "id"
   },
   {
     "iptvChannel": "OnTheCase.us",
     "feed": "UK",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-dk",
     "sourceChannel": "62cd971cec90c20007081050",
     "method": "id"
   },
   {
     "iptvChannel": "OnePiece.us",
     "feed": "BR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-br",
     "sourceChannel": "624b1c8d4321e200073ee421",
     "method": "id"
   },
   {
     "iptvChannel": "OnePiece.us",
     "feed": "CA",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ca",
     "sourceChannel": "62e94ec74823db0007277a8f",
     "method": "id"
   },
   {
     "iptvChannel": "OnePiece.us",
     "feed": "FR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-fr",
     "sourceChannel": "6380c94947c72b0007ee9a13",
     "method": "id"
   },
   {
     "iptvChannel": "OnePiece.us",
     "feed": "LatAm",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ar",
     "sourceChannel": "5ff4b9ccf938f8000779eb99",
     "method": "id"
   },
   {
     "iptvChannel": "OnePiece.us",
     "feed": "Spain",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-es",
     "sourceChannel": "680ba8992472a7200a183eb5",
     "method": "id"
   },
@@ -3740,42 +3768,42 @@
   {
     "iptvChannel": "Paradise.se",
     "feed": "DK",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-dk",
     "sourceChannel": "629e095e511d4b00070c9f44",
     "method": "id"
   },
   {
     "iptvChannel": "Paradise.se",
     "feed": "SE",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-se",
     "sourceChannel": "6380c73f76e43f000721f73b",
     "method": "id"
   },
   {
     "iptvChannel": "ParadiseHotel.se",
     "feed": "DK",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-dk",
     "sourceChannel": "61c19af83fae0a00078c8918",
     "method": "id"
   },
   {
     "iptvChannel": "ParadiseHotel.se",
     "feed": "NO",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-no",
     "sourceChannel": "61c1db901346480007b7c345",
     "method": "id"
   },
   {
     "iptvChannel": "ParadiseHotel.se",
     "feed": "SE",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-se",
     "sourceChannel": "61c18e1e0cd4cc00076bc4b3",
     "method": "id"
   },
   {
     "iptvChannel": "ParadiseHotelUnderlagnerne.se",
     "feed": "DK",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-dk",
     "sourceChannel": "662b71658dd8160008fc3abf",
     "method": "id"
   },
@@ -3803,7 +3831,7 @@
   {
     "iptvChannel": "PerryMason.us",
     "feed": "CA",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ca",
     "sourceChannel": "63e20bd160bc8f0008b4c949",
     "method": "id"
   },
@@ -3817,28 +3845,28 @@
   {
     "iptvChannel": "PlutoClassicMovieWesterns.us",
     "feed": "CA",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ca",
     "sourceChannel": "66dad50215d2c60008d7afbd",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTV90sClassics.de",
     "feed": "FR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-fr",
     "sourceChannel": "66b4990746762a00084c2f78",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVALaMexicana.us",
     "feed": "LatAm",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ar",
     "sourceChannel": "5dfcde52d28b09000a42d7a2",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVANIMEGO.de",
     "feed": "FR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-fr",
     "sourceChannel": "691b3669c48674840c3b832a",
     "method": "id"
   },
@@ -3852,21 +3880,21 @@
   {
     "iptvChannel": "PlutoTVActionMovies.us",
     "feed": "CA",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ca",
     "sourceChannel": "62ea3c2e4823db00072788ed",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVAdultAnimation.de",
     "feed": "DACH",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-de",
     "sourceChannel": "67f68bd2135aeda9ddf0ef54",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVAdventure.us",
     "feed": "CA",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ca",
     "sourceChannel": "653bdb0fbdf3cf00089cc395",
     "method": "id"
   },
@@ -3880,77 +3908,84 @@
   {
     "iptvChannel": "PlutoTVAlbertoSordi.de",
     "feed": "IT",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-it",
     "sourceChannel": "661f8f01801af800083d9d81",
+    "method": "id"
+  },
+  {
+    "iptvChannel": "PlutoTVAlienInvasion.de",
+    "feed": "GB",
+    "source": "PG",
+    "sourceChannel": "6462190b7cb4b1000862dd60",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVAlienInvasion.se",
     "feed": "DK",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-dk",
     "sourceChannel": "650999b86a841400083bd1ab",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVAliens.us",
     "feed": "BR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-br",
     "sourceChannel": "6806d65e84f24b70109485fa",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVAmoryMentiras.us",
     "feed": "LatAm",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ar",
     "sourceChannel": "698a45156dc3c71eb1ba6599",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVAnimais.us",
     "feed": "BR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-br",
     "sourceChannel": "6474aa984cfc2c0008883a92",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVAnimales.de",
     "feed": "ES",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-es",
     "sourceChannel": "600ae6a78d801e0007117d21",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVAnimals.de",
     "feed": "DACH",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-de",
     "sourceChannel": "5d767ae7b456c8cf265ce922",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVAnimaux.de",
     "feed": "FR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-fr",
     "sourceChannel": "60925a44f0350600075a1fdc",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVAnime.us",
     "feed": "BR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-br",
     "sourceChannel": "5f12136385bccc00070142ed",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVAnime.us",
     "feed": "CA",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ca",
     "sourceChannel": "68d25b620a0f3829b116bb6f",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVAnime.us",
     "feed": "LatAm",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ar",
     "sourceChannel": "5dcde17bf6591d0009839e02",
     "method": "id"
   },
@@ -3964,7 +3999,7 @@
   {
     "iptvChannel": "PlutoTVAnimeAcao.us",
     "feed": "BR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-br",
     "sourceChannel": "604b79c558393100078faeef",
     "method": "id"
   },
@@ -3978,84 +4013,84 @@
   {
     "iptvChannel": "PlutoTVAventura.us",
     "feed": "LatAm",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ar",
     "sourceChannel": "5ddc266f80e3550009136843",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVAventure.de",
     "feed": "FR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-fr",
     "sourceChannel": "611e7811eb9daf000764cbfd",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVBangBang.us",
     "feed": "BR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-br",
     "sourceChannel": "663b9dc7cb3ea10008f1a0ce",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVBrigadeCriminelle.de",
     "feed": "FR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-fr",
     "sourceChannel": "684bf01df7d8b74b625b7dd1",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVBritischeSerien.de",
     "feed": "DACH",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-de",
     "sourceChannel": "677e5a3d7bffa6000808dbf2",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVBudTerence.de",
     "feed": "DACH",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-de",
     "sourceChannel": "64be7398e4391c0008cdedfe",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVBudTerence.se",
     "feed": "DK",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-dk",
     "sourceChannel": "65b915b1dc10a40008d53797",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVBudTerence.se",
     "feed": "NO",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-no",
     "sourceChannel": "65b916ec3af63d00084c5841",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVBudTerence.se",
     "feed": "SE",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-se",
     "sourceChannel": "65b917720d9ab4000833f323",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVBuskis.se",
     "feed": "SE",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-se",
     "sourceChannel": "660d5f2a635c75000828855f",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVCanalUOL.us",
     "feed": "BR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-br",
     "sourceChannel": "64b9370b409629000802d32b",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVCars.us",
     "feed": "CA",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ca",
     "sourceChannel": "69c592dff0f1a7d732dc6e36",
     "method": "id"
   },
@@ -4069,56 +4104,56 @@
   {
     "iptvChannel": "PlutoTVCatastrofes.de",
     "feed": "ES",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-es",
     "sourceChannel": "645a309c5a0cd5000873f609",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVChristmastuttolanno.de",
     "feed": "IT",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-it",
     "sourceChannel": "612e05b885183d0007958101",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVCineAccion.us",
     "feed": "LatAm",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ar",
     "sourceChannel": "5dcb62e63d4d8f0009f36881",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVCineClasico.us",
     "feed": "LatAm",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ar",
     "sourceChannel": "609059dc63be6e0007b4eca6",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVCineClassicos.us",
     "feed": "BR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-br",
     "sourceChannel": "5fa1612a669ba0000702017b",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVCineComedia.de",
     "feed": "ES",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-es",
     "sourceChannel": "5f1ac8099c49f600076579b2",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVCineComedia.us",
     "feed": "BR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-br",
     "sourceChannel": "5f12101f0b12f00007844c7c",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVCineComedia.us",
     "feed": "LatAm",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ar",
     "sourceChannel": "5dcdde78f080d900098550e4",
     "method": "id"
   },
@@ -4132,175 +4167,175 @@
   {
     "iptvChannel": "PlutoTVCineComediaRomantica.us",
     "feed": "BR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-br",
     "sourceChannel": "62545ed3dab4380007582f7c",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVCineCrime.us",
     "feed": "BR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-br",
     "sourceChannel": "6479ff764f5ba5000878dfe2",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVCineCrimen.us",
     "feed": "LatAm",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ar",
     "sourceChannel": "624af40c004f8000079b784d",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVCineDrama.us",
     "feed": "BR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-br",
     "sourceChannel": "5f1210d14ae1f80007bafb1d",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVCineDrama.us",
     "feed": "LatAm",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ar",
     "sourceChannel": "5dcddfcb229eff00091b6bdf",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVCineEstelar.us",
     "feed": "LatAm",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ar",
     "sourceChannel": "5dcde437229eff00091b6c30",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVCineFamilia.us",
     "feed": "BR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-br",
     "sourceChannel": "5f171f032cd22e0007f17f3d",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVCineFamilia.us",
     "feed": "LatAm",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ar",
     "sourceChannel": "5dd6ddb30a1d8a000908ed4c",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVCineInspiracao.us",
     "feed": "BR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-br",
     "sourceChannel": "5fa991b1f09e020007e78626",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVCineInspirador.us",
     "feed": "LatAm",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ar",
     "sourceChannel": "6806d519fea7414f33f57016",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVCineRomance.us",
     "feed": "BR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-br",
     "sourceChannel": "5f171f988ab9780007fa95ea",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVCineRomance.us",
     "feed": "LatAm",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ar",
     "sourceChannel": "5dd7ea2aeab5230009986735",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVCineRomantico.de",
     "feed": "ES",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-es",
     "sourceChannel": "5f1ac9a2d3611d0007a844bb",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVCineSucessos.us",
     "feed": "BR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-br",
     "sourceChannel": "5f120e94a5714d00074576a1",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVCineSuspenso.us",
     "feed": "LatAm",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ar",
     "sourceChannel": "5ddc4e8bcbb9010009b4e84f",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVCinedeautor.de",
     "feed": "ES",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-es",
     "sourceChannel": "60cc807324d60a0007708dc8",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVCinemaItaliano.de",
     "feed": "IT",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-it",
     "sourceChannel": "608aa7d8359b270007861489",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVCinemaOrientale.de",
     "feed": "IT",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-it",
     "sourceChannel": "6786235bd648bf0008c2780a",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVClassicTVVariety.us",
     "feed": "CA",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ca",
     "sourceChannel": "68d25c623175a2780d051d3a",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVCocina.de",
     "feed": "ES",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-es",
     "sourceChannel": "5f1acdaa8ba90f0007d5e760",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVComediamadeinSpain.de",
     "feed": "ES",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-es",
     "sourceChannel": "5f1abce155a03d0007718834",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVComediasRomanticas.de",
     "feed": "ES",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-es",
     "sourceChannel": "655b5d865812e80008843bd1",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVComedie.de",
     "feed": "FR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-fr",
     "sourceChannel": "5f8eb91bb9b9e7000817e67f",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVComediesCultes.de",
     "feed": "FR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-fr",
     "sourceChannel": "67b4b2d976a934282e92d71c",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVComedy.us",
     "feed": "CA",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ca",
     "sourceChannel": "62e92178946c8000079a3160",
     "method": "id"
   },
@@ -4314,14 +4349,14 @@
   {
     "iptvChannel": "PlutoTVComedyMovies.us",
     "feed": "CA",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ca",
     "sourceChannel": "62ea3d24b8e02600071fa296",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVCompetencias.us",
     "feed": "LatAm",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ar",
     "sourceChannel": "5dd6d935d000120009bc1132",
     "method": "id"
   },
@@ -4335,21 +4370,28 @@
   {
     "iptvChannel": "PlutoTVCozinha.us",
     "feed": "BR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-br",
     "sourceChannel": "5f1ef23020a5ac0007e5e8ea",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVCrime.de",
     "feed": "DACH",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-de",
     "sourceChannel": "5e7b6c60fd20c50007910bf5",
+    "method": "id"
+  },
+  {
+    "iptvChannel": "PlutoTVCrime.de",
+    "feed": "GB",
+    "source": "PG",
+    "sourceChannel": "5d767790d0438aceb41d03ae",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVCrimeDrama.us",
     "feed": "CA",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ca",
     "sourceChannel": "62e92708a7ce600007b2676a",
     "method": "id"
   },
@@ -4370,15 +4412,22 @@
   {
     "iptvChannel": "PlutoTVCucina.de",
     "feed": "IT",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-it",
     "sourceChannel": "608aa718a8ec810007d87fee",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVCuisine.de",
     "feed": "FR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-fr",
     "sourceChannel": "5f8ed48146ba9e00078424b6",
+    "method": "id"
+  },
+  {
+    "iptvChannel": "PlutoTVCultFilms.de",
+    "feed": "GB",
+    "source": "PG",
+    "sourceChannel": "5c5c31f2f21b553c1f673fb0",
     "method": "id"
   },
   {
@@ -4391,77 +4440,77 @@
   {
     "iptvChannel": "PlutoTVDanskeklassikere.se",
     "feed": "DK",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-dk",
     "sourceChannel": "67d2b814fe36d6e7b1d2318a",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVDating.de",
     "feed": "FR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-fr",
     "sourceChannel": "682318568e6c0f2f6c6e0038",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVDeportes.us",
     "feed": "LatAm",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ar",
     "sourceChannel": "5dcde07af1c85b0009b18651",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVDesenhosClassicos.us",
     "feed": "BR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-br",
     "sourceChannel": "655e5c4d2c46f3000877a54b",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVDeutscheComedy.de",
     "feed": "DACH",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-de",
     "sourceChannel": "6672f49f61a39900089db68e",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVDiseno.de",
     "feed": "ES",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-es",
     "sourceChannel": "64db2e0835425100080f2f5a",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVDocumentales.us",
     "feed": "LatAm",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ar",
     "sourceChannel": "5ddc503ac7ef120009b101a2",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVDocumentari.de",
     "feed": "IT",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-it",
     "sourceChannel": "608aa8a5709d6b0007b132fe",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVDogelcazarrecompensas.us",
     "feed": "SD",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ar",
     "sourceChannel": "5f9992c685a2a80007fa414a",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVDokumentar.se",
     "feed": "DK",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-dk",
     "sourceChannel": "62b30b0060a9ca0007d628b4",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVDokumentar.se",
     "feed": "SE",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-se",
     "sourceChannel": "62b1e2498261390007f25c98",
     "method": "id"
   },
@@ -4475,28 +4524,28 @@
   {
     "iptvChannel": "PlutoTVDramaMovies.us",
     "feed": "CA",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ca",
     "sourceChannel": "62bdb0bcd707b9000739d2e5",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVDramasCoreanos.us",
     "feed": "LatAm",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ar",
     "sourceChannel": "6185a9a88b2ce30007de5128",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVDramasCoreanosTeen.us",
     "feed": "LatAm",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ar",
     "sourceChannel": "6661d5424b10960008599fa3",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVESports.us",
     "feed": "LatAm",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ar",
     "sourceChannel": "5ff3934600d4c7000733ff49",
     "method": "id"
   },
@@ -4510,36 +4559,43 @@
   {
     "iptvChannel": "PlutoTVEsportes.us",
     "feed": "BR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-br",
     "sourceChannel": "5f32d2db0af67400077f29c4",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVEstilodeVida.us",
     "feed": "LatAm",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ar",
     "sourceChannel": "5dcde0657444a40009cd2422",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVEstrellasdeAccion.us",
     "feed": "SD",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ar",
     "sourceChannel": "5e972a21ad709d00074195ba",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVExplore.de",
     "feed": "DACH",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-de",
     "sourceChannel": "5ad9b8551b95267e225e59c1",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVFBI.us",
     "feed": "CA",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ca",
     "sourceChannel": "693adae77f21340ef9746f56",
+    "method": "id"
+  },
+  {
+    "iptvChannel": "PlutoTVFamilyMovieClub.de",
+    "feed": "GB",
+    "source": "PG",
+    "sourceChannel": "5dc3fc6b9133f500099c7d98",
     "method": "id"
   },
   {
@@ -4550,114 +4606,121 @@
     "method": "id"
   },
   {
+    "iptvChannel": "PlutoTVFantasyHorror.de",
+    "feed": "GB",
+    "source": "PG",
+    "sourceChannel": "685041d936c9361b1921c26c",
+    "method": "id"
+  },
+  {
     "iptvChannel": "PlutoTVFiccaoCientifica.us",
     "feed": "BR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-br",
     "sourceChannel": "5fa15ad6367e170007cdd098",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVFilm.de",
     "feed": "IT",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-it",
     "sourceChannel": "608aa17fb9f4490007e6419a",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVFilm.se",
     "feed": "DK",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-dk",
     "sourceChannel": "61c09515fbb4b50007d221f5",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVFilm.se",
     "feed": "NO",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-no",
     "sourceChannel": "61c1e1e55deef000075aed0c",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVFilm.se",
     "feed": "SE",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-se",
     "sourceChannel": "61c0afa0a09bbe00078f8378",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVFilmAzione.de",
     "feed": "IT",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-it",
     "sourceChannel": "608aa20a2e7f270007c4878d",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVFilmCommedia.de",
     "feed": "IT",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-it",
     "sourceChannel": "608aa512d67fd900072323db",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVFilmRomantici.de",
     "feed": "IT",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-it",
     "sourceChannel": "608aa4a4cc92820007b663af",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVFilmStorici.de",
     "feed": "IT",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-it",
     "sourceChannel": "68750875759366af05a151ce",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVFilmThriller.de",
     "feed": "IT",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-it",
     "sourceChannel": "608aa5e995132a00075f7005",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVFilmesAcao.us",
     "feed": "BR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-br",
     "sourceChannel": "5f120f41b7d403000783a6d6",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVFilmesAventura.us",
     "feed": "BR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-br",
     "sourceChannel": "66c79a4262e5510008ff68a5",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVFilmesNacionais.us",
     "feed": "BR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-br",
     "sourceChannel": "5f5a545d0dbf7f0007c09408",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVFilmesdeLuta.us",
     "feed": "BR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-br",
     "sourceChannel": "6806d62369aec5b19cd628c0",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVFishing.se",
     "feed": "DK",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-dk",
     "sourceChannel": "619e1874e0d3a7000729a036",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVFood.de",
     "feed": "DACH",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-de",
     "sourceChannel": "5dc280c9aa218c0009724b4b",
     "method": "id"
   },
@@ -4671,7 +4734,7 @@
   {
     "iptvChannel": "PlutoTVFrenchCollection.de",
     "feed": "FR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-fr",
     "sourceChannel": "62f3e0522443200008c567d7",
     "method": "id"
   },
@@ -4685,105 +4748,105 @@
   {
     "iptvChannel": "PlutoTVGasolina.de",
     "feed": "ES",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-es",
     "sourceChannel": "65bd0f53dc10a40008e68b96",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVGoreSlasher.de",
     "feed": "ES",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-es",
     "sourceChannel": "66b0dfa1d512590008bfa7fd",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVHaialarm.de",
     "feed": "DACH",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-de",
     "sourceChannel": "69b015c5d29cc97de7da4af8",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVHandboldHighlights.se",
     "feed": "DK",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-dk",
     "sourceChannel": "68dfa431cc3c6cd904053100",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVHandboldLive.se",
     "feed": "DK",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-dk",
     "sourceChannel": "6618f54baec96800081525ec",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVHandbollHighlights.se",
     "feed": "SE",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-se",
     "sourceChannel": "68dfa3e2cc3c6cd904052c41",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVHandbollLive.se",
     "feed": "SE",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-se",
     "sourceChannel": "686faf533ffa5e0c912688e7",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVHarlequin.se",
     "feed": "DK",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-dk",
     "sourceChannel": "68c01afa3efb41cd9759dafb",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVHarlequin.se",
     "feed": "NO",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-no",
     "sourceChannel": "68c01b9a6bdcf3b9a64febcc",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVHarlequin.se",
     "feed": "SE",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-se",
     "sourceChannel": "68c01bed508ba507f0d0dd60",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVHistoire.de",
     "feed": "FR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-fr",
     "sourceChannel": "611e771e2f5f180007002224",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVHistoria.de",
     "feed": "ES",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-es",
     "sourceChannel": "61cd7b49543066000713b620",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVHistoria.us",
     "feed": "BR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-br",
     "sourceChannel": "5f1ef1a8cec6be00072a7ac9",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVHistoria.us",
     "feed": "LatAm",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ar",
     "sourceChannel": "5de5758e1a30dc00094fcd6c",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVHistoriasdeUltratumba.us",
     "feed": "LatAm",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ar",
     "sourceChannel": "5f4d3696d938c900072679fd",
     "method": "id"
   },
@@ -4804,7 +4867,7 @@
   {
     "iptvChannel": "PlutoTVHorror.us",
     "feed": "CA",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ca",
     "sourceChannel": "62ea3f8a38acc80007072d26",
     "method": "id"
   },
@@ -4818,14 +4881,14 @@
   {
     "iptvChannel": "PlutoTVHorrorSerien.de",
     "feed": "DACH",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-de",
     "sourceChannel": "67ff7d9c7fc25e0e72451bc9",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVHumor.us",
     "feed": "LatAm",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ar",
     "sourceChannel": "5e8397936791b30007ebb5a7",
     "method": "id"
   },
@@ -4839,203 +4902,210 @@
   {
     "iptvChannel": "PlutoTVImpacto.de",
     "feed": "ES",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-es",
     "sourceChannel": "68adc697116b783a33f99e6c",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVInside.de",
     "feed": "FR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-fr",
     "sourceChannel": "5f8ed3892ed7bb000741a1d2",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVInvasionAlien.de",
     "feed": "ES",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-es",
     "sourceChannel": "654a35ce346f420008d5c36e",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVInvestigacao.us",
     "feed": "BR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-br",
     "sourceChannel": "5f32cf37c9ff2b00082adbc8",
+    "method": "id"
+  },
+  {
+    "iptvChannel": "PlutoTVInvestigation.de",
+    "feed": "GB",
+    "source": "PG",
+    "sourceChannel": "63808dc806aa4700075f319a",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVJohnWayne.se",
     "feed": "DK",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-dk",
     "sourceChannel": "655ca7aa635c3c000855d655",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVJohnWayne.se",
     "feed": "NO",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-no",
     "sourceChannel": "655ca99dfbc15b00081f209c",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVJohnWayne.se",
     "feed": "SE",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-se",
     "sourceChannel": "655caaaac0fc8800086f5d99",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVJunior.us",
     "feed": "BR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-br",
     "sourceChannel": "5f12141b146d760007934ea7",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVJunior.us",
     "feed": "LatAm",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ar",
     "sourceChannel": "5dcde2ac4bc6c500094ab45b",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVJuniorklubben.se",
     "feed": "DK",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-dk",
     "sourceChannel": "61c09a78bd194c0008decc28",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVJuniorklubben.se",
     "feed": "NO",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-no",
     "sourceChannel": "61c1d459fbb4b50007d24647",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVJuniorklubben.se",
     "feed": "SE",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-se",
     "sourceChannel": "61c0b7eb8929e40007ff5125",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVKDrama.de",
     "feed": "ES",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-es",
     "sourceChannel": "6475bfec536e0c0008858e9f",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVKFOOD.us",
     "feed": "BR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-br",
     "sourceChannel": "633ee9ba83c08f00076b60a6",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVKids.us",
     "feed": "BR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-br",
     "sourceChannel": "5f1214a637c6fd00079c652f",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVKids.us",
     "feed": "LatAm",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ar",
     "sourceChannel": "5dd6dae8ce788b0009eaf77b",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVKidsClassics.de",
     "feed": "ES",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-es",
     "sourceChannel": "609e7e423e9173000706a681",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVKidsClassics.de",
     "feed": "FR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-fr",
     "sourceChannel": "654a58dbf9cc82000868f0fb",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVKidsClub.us",
     "feed": "BR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-br",
     "sourceChannel": "66c8cae7fed35b0008580ec0",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVKlassisketegnefilm.se",
     "feed": "DK",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-dk",
     "sourceChannel": "67f508992ebe80e2929b5c98",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVKlassisketegnefilmer.se",
     "feed": "NO",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-no",
     "sourceChannel": "67f508f68ddd60c57dc44766",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVKomedi.se",
     "feed": "SE",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-se",
     "sourceChannel": "61c0b36d18447e000717d686",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVKomedie.se",
     "feed": "NO",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-no",
     "sourceChannel": "61c1e3a679a4390007c78136",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVKultComedies.de",
     "feed": "DACH",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-de",
     "sourceChannel": "66337de656fc840008ff7a65",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVKultfilm.se",
     "feed": "DK",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-dk",
     "sourceChannel": "63dbe7ed51f5d000083e9499",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVKultfilme.de",
     "feed": "DACH",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-de",
     "sourceChannel": "5dde47b63585b500099f74ec",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVKultfilmer.se",
     "feed": "NO",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-no",
     "sourceChannel": "63dbe80f60bc8f0008aa7c78",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVKultfilmer.se",
     "feed": "SE",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-se",
     "sourceChannel": "63dbe8c8a9957100087798a3",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVLegamiLetali.de",
     "feed": "IT",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-it",
     "sourceChannel": "64808a8c536e0c0008a276d1",
     "method": "id"
   },
@@ -5049,15 +5119,15 @@
   {
     "iptvChannel": "PlutoTVLosnuevosdetectives.us",
     "feed": "SD",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-es",
     "sourceChannel": "5f1acba0d1f6340007db8843",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVMelrosePlace.us",
     "feed": "Spain",
-    "source": "imjh-plutotv-all",
-    "sourceChannel": "6245c03922d9d4000760d205",
+    "source": "imjh-plutotv-de",
+    "sourceChannel": "64be745340962900080b55e7",
     "method": "id"
   },
   {
@@ -5070,133 +5140,140 @@
   {
     "iptvChannel": "PlutoTVMinutoParaGanar.us",
     "feed": "SD",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ar",
     "sourceChannel": "5e46e64dc73db400094b5f0b",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVMisterios.us",
     "feed": "BR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-br",
     "sourceChannel": "5fac52f142044f00078e2a51",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVMisterios.us",
     "feed": "LatAm",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ar",
     "sourceChannel": "5dcde2f53449c50009b2b4dc",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVMisteriosMedicos.us",
     "feed": "SD",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ar",
     "sourceChannel": "5f230e416b68ff00075b0139",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVMotor.de",
     "feed": "ES",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-es",
     "sourceChannel": "6080345ebb49b90007ce0baf",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVMotor.se",
     "feed": "DK",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-dk",
     "sourceChannel": "68ac51dede4a734954b5a67a",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVMotor.se",
     "feed": "NO",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-no",
     "sourceChannel": "68ac52b05190a45dc990ee39",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVMotor.se",
     "feed": "SE",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-se",
     "sourceChannel": "68ac52fac9b5923e0585578b",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVMovies.de",
     "feed": "DACH",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-de",
     "sourceChannel": "5c5c3b948002db3c3e0b262e",
+    "method": "id"
+  },
+  {
+    "iptvChannel": "PlutoTVMovies.de",
+    "feed": "GB",
+    "source": "PG",
+    "sourceChannel": "5ad8d3a31b95267e225e4e09",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVMystery.de",
     "feed": "DACH",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-de",
     "sourceChannel": "617aad99b68ef100072608cd",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVNatura.de",
     "feed": "IT",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-it",
     "sourceChannel": "60802b37709d6b0007b0c549",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVNaturaleza.us",
     "feed": "LatAm",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ar",
     "sourceChannel": "5dd85eac039bba0009e86d1d",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVNature.de",
     "feed": "DACH",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-de",
     "sourceChannel": "5be1c3f9851dd5632e2c91b2",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVNatureza.us",
     "feed": "BR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-br",
     "sourceChannel": "5f1213ba0ecebc00070e170f",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVNegocioFechado.us",
     "feed": "BR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-br",
     "sourceChannel": "64ad7394798def00087b2bfe",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVNetmovies.us",
     "feed": "BR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-br",
     "sourceChannel": "663b9de4f999220008230fa8",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVNottidiPassione.de",
     "feed": "IT",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-it",
     "sourceChannel": "6911c9704316999535eb21cf",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVNovelas.us",
     "feed": "BR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-br",
     "sourceChannel": "5f512365abe1f50007d3ff56",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVNovelas.us",
     "feed": "LatAm",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ar",
     "sourceChannel": "5dcde0cc2efd2700090b7ff4",
     "method": "id"
   },
@@ -5210,49 +5287,49 @@
   {
     "iptvChannel": "PlutoTVNovelasdeMexico.us",
     "feed": "LatAm",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ar",
     "sourceChannel": "6474a7958e3c0a0008b97cae",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVNovelasdeOtrosContinentes.us",
     "feed": "LatAm",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ar",
     "sourceChannel": "686eed4c677f2f98b4a1ccd4",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVNovelasdeVenezuela.us",
     "feed": "LatAm",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ar",
     "sourceChannel": "6474a86917f5e100089a0c1c",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVNuestroCine.us",
     "feed": "LatAm",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ar",
     "sourceChannel": "5defde6d6c07b50009cf0757",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVOvernaturlig.se",
     "feed": "NO",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-no",
     "sourceChannel": "61c1e74354d923000731bf7c",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVPaisagensporStingray.us",
     "feed": "BR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-br",
     "sourceChannel": "604a8dedbca75b0007b1c753",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVParanormal.us",
     "feed": "CA",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ca",
     "sourceChannel": "62e92a58f3e4290007290c96",
     "method": "id"
   },
@@ -5266,35 +5343,42 @@
   {
     "iptvChannel": "PlutoTVPeleas.us",
     "feed": "LatAm",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ar",
     "sourceChannel": "5e98b0447665f200078caded",
+    "method": "id"
+  },
+  {
+    "iptvChannel": "PlutoTVPetrolHeads.de",
+    "feed": "GB",
+    "source": "PG",
+    "sourceChannel": "65a7b0814a10d800085ff2df",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVPolar.de",
     "feed": "FR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-fr",
     "sourceChannel": "5f8ed4dbf6bb0800071ffbcb",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVPolicial.us",
     "feed": "BR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-br",
     "sourceChannel": "678fdf9e3de7c8cf948e8824",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVPolizeiserien.de",
     "feed": "DACH",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-de",
     "sourceChannel": "64be64445dc166000899ce75",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVPsycho.de",
     "feed": "ES",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-es",
     "sourceChannel": "65ce480a78df2200131c597b",
     "method": "id"
   },
@@ -5308,21 +5392,21 @@
   {
     "iptvChannel": "PlutoTVRealLife.de",
     "feed": "IT",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-it",
     "sourceChannel": "60801976f92a750007a0699c",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVReality.us",
     "feed": "CA",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ca",
     "sourceChannel": "67922858b83355184c699699",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVReality.us",
     "feed": "LatAm",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ar",
     "sourceChannel": "5dcde197f6591d0009839e04",
     "method": "id"
   },
@@ -5336,49 +5420,49 @@
   {
     "iptvChannel": "PlutoTVRecordNews.us",
     "feed": "BR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-br",
     "sourceChannel": "6102e04e9ab1db0007a980a1",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVRetro.us",
     "feed": "BR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-br",
     "sourceChannel": "5f1212ad1728050007a523b8",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVRetroActionMovies.us",
     "feed": "CA",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ca",
     "sourceChannel": "69a9ae4d3bd16a4ed04240d7",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVRetroCrimeAction.us",
     "feed": "CA",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ca",
     "sourceChannel": "69aee8a1acb7eb0bb68df641",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVRetroCrimeDrama.us",
     "feed": "CA",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ca",
     "sourceChannel": "630f1e6073bd1800082107f0",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVRetroKid.us",
     "feed": "CA",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ca",
     "sourceChannel": "6408b41b83f58900081d91ad",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVRetroToons.de",
     "feed": "FR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-fr",
     "sourceChannel": "611e6a9b4bb5790007a6f0f8",
     "method": "id"
   },
@@ -5392,49 +5476,49 @@
   {
     "iptvChannel": "PlutoTVRomantik.se",
     "feed": "DK",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-dk",
     "sourceChannel": "63a1c954d3897300079fcb12",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVRomantik.se",
     "feed": "SE",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-se",
     "sourceChannel": "63a19da6847a090007f230da",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVRomantikk.se",
     "feed": "NO",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-no",
     "sourceChannel": "63a19bb5e6914b000721b5c0",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVSanctuary.us",
     "feed": "SD",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-it",
     "sourceChannel": "63eb57d6c111bc0008fe2658",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVScherzierisate.de",
     "feed": "IT",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-it",
     "sourceChannel": "609404b0a8ec810007d8de9d",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVSciFi.us",
     "feed": "CA",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ca",
     "sourceChannel": "66166cb1307fa30008f275e7",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVSciFi.us",
     "feed": "LatAm",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ar",
     "sourceChannel": "5f2817d3d7573a00080f9175",
     "method": "id"
   },
@@ -5455,238 +5539,238 @@
   {
     "iptvChannel": "PlutoTVSerie.de",
     "feed": "DACH",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-de",
     "sourceChannel": "5dc190f7bfed110009d934c3",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVSerie.de",
     "feed": "IT",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-it",
     "sourceChannel": "60b9ff2722bfa400072676ef",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVSerieCrime.de",
     "feed": "IT",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-it",
     "sourceChannel": "608aa777b907770007e5d05d",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVSerieSciFi.de",
     "feed": "IT",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-it",
     "sourceChannel": "67ed14aaf7c5d70b9089c3bf",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVSeries.us",
     "feed": "LatAm",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ar",
     "sourceChannel": "5dcde1317578340009b751d0",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVSeriesAcao.us",
     "feed": "BR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-br",
     "sourceChannel": "6474ab1da51cb80008bfb5f4",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVSeriesComedia.us",
     "feed": "BR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-br",
     "sourceChannel": "655e5bc94261ca000810cb17",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVSeriesCriminais.us",
     "feed": "BR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-br",
     "sourceChannel": "6474ab5cdc7a760008745008",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVSeriesDrama.us",
     "feed": "BR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-br",
     "sourceChannel": "65f060d84e01740008d7421f",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVSeriesFantastiques.de",
     "feed": "FR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-fr",
     "sourceChannel": "625ec7a1c853fd00073b38fd",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVSeriesLatinas.us",
     "feed": "LatAm",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ar",
     "sourceChannel": "5dd837642c6e9300098ad484",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVSeriesNovelescas.us",
     "feed": "BR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-br",
     "sourceChannel": "691627e4a29a6123e400b3e0",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVSeriesRetro.us",
     "feed": "LatAm",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ar",
     "sourceChannel": "5de802659167b10009e7deba",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVSeriesSciFi.us",
     "feed": "BR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-br",
     "sourceChannel": "63d2ba2f60bc8f0008981a0e",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVSeriescriminales.de",
     "feed": "ES",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-es",
     "sourceChannel": "65cf6ab58145cb0008129ca8",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVSeriesdeAccion.us",
     "feed": "LatAm",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ar",
     "sourceChannel": "6479ff1c17f5e10008ad2797",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVSeriesdeComedia.us",
     "feed": "LatAm",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ar",
     "sourceChannel": "655f626d57fe4a00085c7c3e",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVSeriesdeCrimen.us",
     "feed": "LatAm",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ar",
     "sourceChannel": "655f62ff954b020008c91ec6",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVSeriesdeDrama.us",
     "feed": "LatAm",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ar",
     "sourceChannel": "655f636d954b020008c93299",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVSeriesdeOtrosContinentes.us",
     "feed": "LatAm",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ar",
     "sourceChannel": "6806d570c178637410ae4962",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVSeriesdeSciFi.us",
     "feed": "LatAm",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ar",
     "sourceChannel": "65662f8a2c46f300088a84cc",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVShore.de",
     "feed": "IT",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-it",
     "sourceChannel": "67e3b0d2443f0671bc8a1297",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVShowsporStingray.us",
     "feed": "BR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-br",
     "sourceChannel": "604b91e0692f770007d9f33f",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVSitcoms.de",
     "feed": "DACH",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-de",
     "sourceChannel": "5d767ab2b456c8cf265ce921",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVSnooker900.se",
     "feed": "DK",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-dk",
     "sourceChannel": "68ac55bb3efb41cd979a65ec",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVSnooker900.se",
     "feed": "NO",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-no",
     "sourceChannel": "68ac55fe3efb41cd979a6877",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVSnooker900.se",
     "feed": "SE",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-se",
     "sourceChannel": "68ac56363efb41cd979a8005",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVSnooker900.us",
     "feed": "CA",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ca",
     "sourceChannel": "639b4f75d3d35c0007d37b30",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVSpace.de",
     "feed": "DACH",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-de",
     "sourceChannel": "61409f8d6feb30000766b675",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVSpace.se",
     "feed": "DK",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-dk",
     "sourceChannel": "61b86c6ef30f5d0007e4c6d1",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVSport.de",
     "feed": "IT",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-it",
     "sourceChannel": "608030eff4b6f70007e1684c",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVSport.se",
     "feed": "DK",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-dk",
     "sourceChannel": "6357f3de3643ba0007bc0b50",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVSport.se",
     "feed": "NO",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-no",
     "sourceChannel": "6357f33cb51d2d00077927c6",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVSport.se",
     "feed": "SE",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-se",
     "sourceChannel": "62cd74e38f6f0d000798cd93",
     "method": "id"
   },
@@ -5707,21 +5791,21 @@
   {
     "iptvChannel": "PlutoTVStarTrek.de",
     "feed": "DACH",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-de",
     "sourceChannel": "6152ee71bf99590007893a11",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVStarTrek.se",
     "feed": "DK",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-dk",
     "sourceChannel": "61c1979dfa307000070bbe4d",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVStarTrekAnimation.de",
     "feed": "DACH",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-de",
     "sourceChannel": "69492467ae33e24d916e56cf",
     "method": "id"
   },
@@ -5735,77 +5819,77 @@
   {
     "iptvChannel": "PlutoTVStoria.de",
     "feed": "IT",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-it",
     "sourceChannel": "65253fdf3fd33c00080214a3",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVSuperKids.de",
     "feed": "FR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-fr",
     "sourceChannel": "652557d93fd33c000802f995",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVTecknadeklassiker.se",
     "feed": "SE",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-se",
     "sourceChannel": "67f5095a3481170e6843d95d",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVTecknat.se",
     "feed": "SE",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-se",
     "sourceChannel": "61c0b6f028e94c000782684a",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVTeen.de",
     "feed": "ES",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-es",
     "sourceChannel": "63eb944dc111bc0008fe7021",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVTeen.de",
     "feed": "FR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-fr",
     "sourceChannel": "5f8eb99ff17815000784a3b0",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVTeen.de",
     "feed": "IT",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-it",
     "sourceChannel": "63eb573ba99571000897135b",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVTegnefilm.se",
     "feed": "DK",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-dk",
     "sourceChannel": "61c09938e0d3a700072b68b1",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVTegnefilm.se",
     "feed": "NO",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-no",
     "sourceChannel": "61c1e914bf8c520007a93ff1",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVTelenovelasClasicas.de",
     "feed": "ES",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-es",
     "sourceChannel": "662a69daa0a74e00087a1c72",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVTelerealiteFrance.de",
     "feed": "FR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-fr",
     "sourceChannel": "699865ccac36b147e74619fe",
     "method": "id"
   },
@@ -5819,7 +5903,7 @@
   {
     "iptvChannel": "PlutoTVTerrorTrash.us",
     "feed": "BR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-br",
     "sourceChannel": "66aa67493a4ad2000806d91b",
     "method": "id"
   },
@@ -5840,14 +5924,14 @@
   {
     "iptvChannel": "PlutoTVToons.de",
     "feed": "FR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-fr",
     "sourceChannel": "5f8eba14a4ffb8000764e950",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVToto.de",
     "feed": "IT",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-it",
     "sourceChannel": "65253f9881f942000833ccd5",
     "method": "id"
   },
@@ -5861,7 +5945,7 @@
   {
     "iptvChannel": "PlutoTVTrueCrime.us",
     "feed": "CA",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ca",
     "sourceChannel": "62e9289f8d467f0007fbc701",
     "method": "id"
   },
@@ -5875,119 +5959,119 @@
   {
     "iptvChannel": "PlutoTVTurbo.us",
     "feed": "BR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-br",
     "sourceChannel": "6014761dfb91870008ea6463",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVUngdomsserier.se",
     "feed": "DK",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-dk",
     "sourceChannel": "67f3fb1cdea1c5e0d588ac1b",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVUngdomsserier.se",
     "feed": "NO",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-no",
     "sourceChannel": "67f3fb7d07d2ba4121bd0c8b",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVUngdomsserier.se",
     "feed": "SE",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-se",
     "sourceChannel": "67f3fc1707d2ba4121bd34a8",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVVarldskrigen.se",
     "feed": "SE",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-se",
     "sourceChannel": "677d3ad04bd63600082f7c54",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVVelocidad.us",
     "feed": "LatAm",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ar",
     "sourceChannel": "5dd6dc7480e3550009133d4a",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVVerdenskrigene.se",
     "feed": "DK",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-dk",
     "sourceChannel": "677d397b60fbeb00084b0bff",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVVerdenskrigene.se",
     "feed": "NO",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-no",
     "sourceChannel": "677d3a424bd63600082f7baf",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVViagens.us",
     "feed": "BR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-br",
     "sourceChannel": "5f32d432d612e50007e56133",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVViaggi.de",
     "feed": "IT",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-it",
     "sourceChannel": "63c923944207be0007fd0887",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVVidaReal.us",
     "feed": "BR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-br",
     "sourceChannel": "5f32d4d9ec194100070c7449",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVVidaReal.us",
     "feed": "LatAm",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ar",
     "sourceChannel": "5df265697ec3510009df1ef0",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVWestern.de",
     "feed": "DACH",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-de",
     "sourceChannel": "630dd3b2605f140007e002f5",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVWestern.de",
     "feed": "ES",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-es",
     "sourceChannel": "6385e82900ab2e000768a058",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVWestern.de",
     "feed": "IT",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-it",
     "sourceChannel": "62e7fb67478a5b0007e6c50c",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVWesternSerien.de",
     "feed": "DACH",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-de",
     "sourceChannel": "682453215c646751955e1204",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVWesterns.us",
     "feed": "CA",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ca",
     "sourceChannel": "62bdacc96a3751000811842d",
     "method": "id"
   },
@@ -6001,42 +6085,42 @@
   {
     "iptvChannel": "PlutoTVWildWest.se",
     "feed": "DK",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-dk",
     "sourceChannel": "68c01732b3900870ec74766f",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVWildWest.se",
     "feed": "NO",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-no",
     "sourceChannel": "68c01785b3900870ec7480e4",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVWildWest.se",
     "feed": "SE",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-se",
     "sourceChannel": "68c017bf337652ee75db201f",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVWipeout.us",
     "feed": "SD",
-    "source": "imjh-plutotv-all",
-    "sourceChannel": "604f8125c6669b00077f7699",
+    "source": "imjh-plutotv-dk",
+    "sourceChannel": "6909e5c3a3a4b49706b8373b",
     "method": "id"
   },
   {
     "iptvChannel": "PlutoTVZombies.de",
     "feed": "ES",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-es",
     "sourceChannel": "65786888b228b7000843ad9a",
     "method": "id"
   },
   {
     "iptvChannel": "PodRadiopaPlutoTV.se",
     "feed": "DK",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-dk",
     "sourceChannel": "67f79fdb3481170e68c0bc38",
     "method": "id"
   },
@@ -6057,14 +6141,14 @@
   {
     "iptvChannel": "ProntosocorroHistoriasDeEmergencia.us",
     "feed": "Brazil",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-br",
     "sourceChannel": "61bb72a7bf8c520007a8fd27",
     "method": "id"
   },
   {
     "iptvChannel": "PutoTVClassicTVCrimeDrama.us",
     "feed": "CA",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ca",
     "sourceChannel": "696e61287d2afdec4ff2cb75",
     "method": "id"
   },
@@ -6085,21 +6169,21 @@
   {
     "iptvChannel": "RCNMas.co",
     "feed": "SD",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ar",
     "sourceChannel": "69de4ad924a6d521f8b0a348",
     "method": "id"
   },
   {
     "iptvChannel": "RallyTV.us",
     "feed": "SD",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-es",
     "sourceChannel": "696e02423b9ce349c90edef9",
     "method": "id"
   },
   {
     "iptvChannel": "Rawhide.us",
     "feed": "CA",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ca",
     "sourceChannel": "65660223635c3c00086c2578",
     "method": "id"
   },
@@ -6113,42 +6197,42 @@
   {
     "iptvChannel": "RedBullTV.at",
     "feed": "BR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-br",
     "sourceChannel": "67813f3162bf016db944c9ab",
     "method": "id"
   },
   {
     "iptvChannel": "RedBullTV.at",
     "feed": "DE",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-de",
     "sourceChannel": "5e7cb84a172a0f0007da69e4",
     "method": "id"
   },
   {
     "iptvChannel": "RedBullTV.at",
     "feed": "ES",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ar",
     "sourceChannel": "67813f893886aa863497733d",
     "method": "id"
   },
   {
     "iptvChannel": "Reno911.se",
     "feed": "DK",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-dk",
     "sourceChannel": "65e9766eec9fda0008cb418a",
     "method": "id"
   },
   {
     "iptvChannel": "Reno911.se",
     "feed": "NO",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-no",
     "sourceChannel": "65e977874e01740008c9fb4c",
     "method": "id"
   },
   {
     "iptvChannel": "Reno911.se",
     "feed": "SE",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-se",
     "sourceChannel": "65e9781a2873090008b48d8a",
     "method": "id"
   },
@@ -6169,21 +6253,21 @@
   {
     "iptvChannel": "RidiculousnessNyaavsnitt.se",
     "feed": "SE",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-se",
     "sourceChannel": "68dfa1e7fae18f8db6218703",
     "method": "id"
   },
   {
     "iptvChannel": "RidiculousnessNyeafsnit.se",
     "feed": "DK",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-dk",
     "sourceChannel": "68dfa160cc3c6cd90404d798",
     "method": "id"
   },
   {
     "iptvChannel": "RidiculousnessNyeepisoder.se",
     "feed": "NO",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-no",
     "sourceChannel": "68dfa1a7fae18f8db6218222",
     "method": "id"
   },
@@ -6197,22 +6281,22 @@
   {
     "iptvChannel": "RobinsonEkspeditionen.se",
     "feed": "DK",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-dk",
     "sourceChannel": "63a42df60cc44a0007dd47f8",
     "method": "id"
   },
   {
     "iptvChannel": "Rugrats.us",
     "feed": "LatAm",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ar",
     "sourceChannel": "5ea7215005d66d0007e8128a",
     "method": "id"
   },
   {
     "iptvChannel": "Runtime.us",
     "feed": "SD",
-    "source": "imjh-plutotv-all",
-    "sourceChannel": "6086d3f420fc8500075f8dbf",
+    "source": "imjh-plutotv-ar",
+    "sourceChannel": "62c5d80dc6de440007e033eb",
     "method": "id"
   },
   {
@@ -6225,28 +6309,28 @@
   {
     "iptvChannel": "SabrinaTotalverhext.de",
     "feed": "DACH",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-de",
     "sourceChannel": "622f40c901d4b70007ad7609",
     "method": "id"
   },
   {
     "iptvChannel": "SabrinatheTeenageWitch.se",
     "feed": "DK",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-dk",
     "sourceChannel": "6512ecf63a0d700008db506a",
     "method": "id"
   },
   {
     "iptvChannel": "SabrinatheTeenageWitch.se",
     "feed": "NO",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-no",
     "sourceChannel": "6512d3c96a84140008513ff5",
     "method": "id"
   },
   {
     "iptvChannel": "SabrinatheTeenageWitch.se",
     "feed": "SE",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-se",
     "sourceChannel": "6512d72b473a540008592be5",
     "method": "id"
   },
@@ -6260,42 +6344,42 @@
   {
     "iptvChannel": "Scorpion.se",
     "feed": "DK",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-dk",
     "sourceChannel": "63a1caefc8d285000799e8af",
     "method": "id"
   },
   {
     "iptvChannel": "Scorpion.se",
     "feed": "NO",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-no",
     "sourceChannel": "63a1c959d9dd51000825d659",
     "method": "id"
   },
   {
     "iptvChannel": "Scorpion.se",
     "feed": "SE",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-se",
     "sourceChannel": "63a1c9c2847a090007f248da",
     "method": "id"
   },
   {
     "iptvChannel": "SensaCineTVxPluto.de",
     "feed": "ES",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-es",
     "sourceChannel": "676e7b4a4bd636000819c6a7",
     "method": "id"
   },
   {
     "iptvChannel": "SeriesbyPlutoTV.de",
     "feed": "FR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-fr",
     "sourceChannel": "5f8ed2d1c34c2300073bf02c",
     "method": "id"
   },
   {
     "iptvChannel": "Sintetasnohayparaiso.us",
     "feed": "Spain",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ar",
     "sourceChannel": "604bdf4e6d0abc0007ba77ad",
     "method": "id"
   },
@@ -6316,35 +6400,35 @@
   {
     "iptvChannel": "SkjonnhetsfellenDanmark.se",
     "feed": "NO",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-no",
     "sourceChannel": "643810f2e8a4aa0008ccf575",
     "method": "id"
   },
   {
     "iptvChannel": "SkonhetsfallanDanmark.se",
     "feed": "SE",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-se",
     "sourceChannel": "643808dce0789d00084797f6",
     "method": "id"
   },
   {
     "iptvChannel": "Skonneombygninger.se",
     "feed": "DK",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-dk",
     "sourceChannel": "61c19d329b8260000744331b",
     "method": "id"
   },
   {
     "iptvChannel": "SmithsonianChannelPlutoTV.us",
     "feed": "BR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-br",
     "sourceChannel": "6298bd10d88ef000073f16b7",
     "method": "id"
   },
   {
     "iptvChannel": "SmithsonianChannelPlutoTV.us",
     "feed": "LatAm",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ar",
     "sourceChannel": "63a084934734f30007457b2c",
     "method": "id"
   },
@@ -6358,217 +6442,217 @@
   {
     "iptvChannel": "SouthPark.us",
     "feed": "CA",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ca",
     "sourceChannel": "62bdb1c5e25122000798ac79",
     "method": "id"
   },
   {
     "iptvChannel": "SouthParkArmageddon.se",
     "feed": "DK",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-dk",
     "sourceChannel": "660bff28516d260008479e23",
     "method": "id"
   },
   {
     "iptvChannel": "SouthParkArmageddon.se",
     "feed": "NO",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-no",
     "sourceChannel": "660bff5724e1d000085b7c07",
     "method": "id"
   },
   {
     "iptvChannel": "SouthParkArmageddon.se",
     "feed": "SE",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-se",
     "sourceChannel": "660bff7dc8311c0008b4bdb4",
     "method": "id"
   },
   {
     "iptvChannel": "SouthParkButtersCollection.de",
     "feed": "DACH",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-de",
     "sourceChannel": "646b14a0e94c3800082a8d3a",
     "method": "id"
   },
   {
     "iptvChannel": "SouthParkButtersCollection.se",
     "feed": "DK",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-dk",
     "sourceChannel": "65d87a66ec9fda0008a5ac11",
     "method": "id"
   },
   {
     "iptvChannel": "SouthParkButtersCollection.se",
     "feed": "NO",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-no",
     "sourceChannel": "65d87fcb66eec8000887f4aa",
     "method": "id"
   },
   {
     "iptvChannel": "SouthParkButtersCollection.se",
     "feed": "SE",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-se",
     "sourceChannel": "65d881d566eec8000887f6bb",
     "method": "id"
   },
   {
     "iptvChannel": "SouthParkCartmanCollection.us",
     "feed": "CA",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ca",
     "sourceChannel": "65df4934f7f0af0008c32545",
     "method": "id"
   },
   {
     "iptvChannel": "SouthParkColecaoCartman.us",
     "feed": "BR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-br",
     "sourceChannel": "65df71008b24c80008f04281",
     "method": "id"
   },
   {
     "iptvChannel": "SouthParkColecaoKenny.us",
     "feed": "BR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-br",
     "sourceChannel": "65df704366eec8000898e32f",
     "method": "id"
   },
   {
     "iptvChannel": "SouthParkColecaoKyle.us",
     "feed": "BR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-br",
     "sourceChannel": "65df713dec9fda0008b7a81d",
     "method": "id"
   },
   {
     "iptvChannel": "SouthParkColecaoStan.us",
     "feed": "BR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-br",
     "sourceChannel": "65df70b0f7f0af0008c3b316",
     "method": "id"
   },
   {
     "iptvChannel": "SouthParkColeccionCartman.us",
     "feed": "LatAm",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ar",
     "sourceChannel": "65df731cec9fda0008b7aa8d",
     "method": "id"
   },
   {
     "iptvChannel": "SouthParkColeccionKenny.us",
     "feed": "LatAm",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ar",
     "sourceChannel": "65df7272ec9fda0008b7a970",
     "method": "id"
   },
   {
     "iptvChannel": "SouthParkColeccionKyle.us",
     "feed": "LatAm",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ar",
     "sourceChannel": "65df73520d4561000817c29b",
     "method": "id"
   },
   {
     "iptvChannel": "SouthParkColeccionStan.us",
     "feed": "LatAm",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ar",
     "sourceChannel": "65df72db18036500081a8292",
     "method": "id"
   },
   {
     "iptvChannel": "SouthParkEnFrancais.us",
     "feed": "CA",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ca",
     "sourceChannel": "62bdb919d36cbd0007e6ab8a",
     "method": "id"
   },
   {
     "iptvChannel": "SouthParkIntotheStars.se",
     "feed": "DK",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-dk",
     "sourceChannel": "664f0eaa8ce31100088036bd",
     "method": "id"
   },
   {
     "iptvChannel": "SouthParkIntotheStars.se",
     "feed": "NO",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-no",
     "sourceChannel": "664f0ecc41af640008e37b43",
     "method": "id"
   },
   {
     "iptvChannel": "SouthParkIntotheStars.se",
     "feed": "SE",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-se",
     "sourceChannel": "664f0eea0120f40008bf97d6",
     "method": "id"
   },
   {
     "iptvChannel": "SouthParkKennyCollection.us",
     "feed": "CA",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ca",
     "sourceChannel": "65df47f428730900089f83ac",
     "method": "id"
   },
   {
     "iptvChannel": "SouthParkKyleCollection.us",
     "feed": "CA",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ca",
     "sourceChannel": "65df49b30d45610008172c5b",
     "method": "id"
   },
   {
     "iptvChannel": "SouthParkOriginalVersion.de",
     "feed": "DACH",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-de",
     "sourceChannel": "646b150a15939400089e2702",
     "method": "id"
   },
   {
     "iptvChannel": "SouthParkRockinOut.se",
     "feed": "DK",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-dk",
     "sourceChannel": "664f132c8ea5560008ce4d86",
     "method": "id"
   },
   {
     "iptvChannel": "SouthParkRockinOut.se",
     "feed": "NO",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-no",
     "sourceChannel": "664f1370f78a8500092df452",
     "method": "id"
   },
   {
     "iptvChannel": "SouthParkRockinOut.se",
     "feed": "SE",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-se",
     "sourceChannel": "664f13aff9992200084a3532",
     "method": "id"
   },
   {
     "iptvChannel": "SouthParkStanCollection.us",
     "feed": "CA",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ca",
     "sourceChannel": "65df48ba28730900089f8480",
     "method": "id"
   },
   {
     "iptvChannel": "SouthParkVersionOriginal.de",
     "feed": "ES",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-es",
     "sourceChannel": "63d7a8e5a9957100086bfc23",
     "method": "id"
   },
   {
     "iptvChannel": "SouthParkWelcometoCanada.us",
     "feed": "CA",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ca",
     "sourceChannel": "663115d923e24f000843b49c",
     "method": "id"
   },
   {
     "iptvChannel": "SpaceLivepoweredbysen.uk",
     "feed": "SD",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-de",
     "sourceChannel": "69a554497ed3b3fff0b9ca80",
     "method": "id"
   },
@@ -6589,28 +6673,28 @@
   {
     "iptvChannel": "SpongeBobSchwammkopf.de",
     "feed": "DACH",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-de",
     "sourceChannel": "5d00e8adaab96b5635b2a005",
     "method": "id"
   },
   {
     "iptvChannel": "SpongeBobSquarePants.us",
     "feed": "CA",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ca",
     "sourceChannel": "63f87d057533d80008ab9549",
     "method": "id"
   },
   {
     "iptvChannel": "StarTrek.us",
     "feed": "BR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-br",
     "sourceChannel": "5f99ac4fded33000078f29ab",
     "method": "id"
   },
   {
     "iptvChannel": "StarTrek.us",
     "feed": "LatAm",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ar",
     "sourceChannel": "5ec5761aabe4690007f6e047",
     "method": "id"
   },
@@ -6631,21 +6715,21 @@
   {
     "iptvChannel": "StarTrekMovies.se",
     "feed": "DK",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-dk",
     "sourceChannel": "6400c281dff38e00083f59da",
     "method": "id"
   },
   {
     "iptvChannel": "StarTrekMovies.se",
     "feed": "NO",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-no",
     "sourceChannel": "6400c228498393000878a9b7",
     "method": "id"
   },
   {
     "iptvChannel": "StarTrekMovies.se",
     "feed": "SE",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-se",
     "sourceChannel": "6400c2a6cb41a40008dbe5bc",
     "method": "id"
   },
@@ -6659,21 +6743,21 @@
   {
     "iptvChannel": "StarTrekTheOriginalSeries.se",
     "feed": "DK",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-dk",
     "sourceChannel": "693add137e308621c051e733",
     "method": "id"
   },
   {
     "iptvChannel": "StarTrekTheOriginalSeries.se",
     "feed": "NO",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-no",
     "sourceChannel": "693addd62bf6cf7414c4b2fc",
     "method": "id"
   },
   {
     "iptvChannel": "StarTrekTheOriginalSeries.se",
     "feed": "SE",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-se",
     "sourceChannel": "693ade4d569386f93f235bb6",
     "method": "id"
   },
@@ -6701,35 +6785,35 @@
   {
     "iptvChannel": "StorieCriminali.es",
     "feed": "IT",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-it",
     "sourceChannel": "66177d18c8311c0008d077d0",
     "method": "id"
   },
   {
     "iptvChannel": "StugfixarnaNorge.se",
     "feed": "SE",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-se",
     "sourceChannel": "61c18ec6ac860c0007684981",
     "method": "id"
   },
   {
     "iptvChannel": "SuperPop.us",
     "feed": "Italy",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-it",
     "sourceChannel": "6093f7b5bb49b90007cecaad",
     "method": "id"
   },
   {
     "iptvChannel": "SuperSpongeBob.us",
     "feed": "Italy",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-it",
     "sourceChannel": "6093f9281db477000759fce0",
     "method": "id"
   },
   {
     "iptvChannel": "SuperiCarly.us",
     "feed": "Italy",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-it",
     "sourceChannel": "609401db8cf51c00084b592e",
     "method": "id"
   },
@@ -6750,42 +6834,42 @@
   {
     "iptvChannel": "SvampBobFyrkant.se",
     "feed": "SE",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-se",
     "sourceChannel": "61c0ba0816e2fd00086cb6b1",
     "method": "id"
   },
   {
     "iptvChannel": "SvampeBobFirkant.se",
     "feed": "DK",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-dk",
     "sourceChannel": "61c09ac98a80a4000703f992",
     "method": "id"
   },
   {
     "iptvChannel": "SvampeBobFirkant.se",
     "feed": "NO",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-no",
     "sourceChannel": "61c1d59a244e500007581861",
     "method": "id"
   },
   {
     "iptvChannel": "SvenskaHollywoodfruar.se",
     "feed": "SE",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-se",
     "sourceChannel": "61c1921610d254000727eebd",
     "method": "id"
   },
   {
     "iptvChannel": "SvenskaTruckers.se",
     "feed": "NO",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-no",
     "sourceChannel": "645cc855e1979c000875ee47",
     "method": "id"
   },
   {
     "iptvChannel": "SvenskaTruckers.se",
     "feed": "SE",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-se",
     "sourceChannel": "61f128f68a1dfc00086470af",
     "method": "id"
   },
@@ -6813,14 +6897,14 @@
   {
     "iptvChannel": "TOPBarca.pl",
     "feed": "SD",
-    "source": "imjh-plutotv-all",
-    "sourceChannel": "6793ac47f5c74bff95d18a99",
+    "source": "imjh-plutotv-ar",
+    "sourceChannel": "67a52c8397782f00081879aa",
     "method": "id"
   },
   {
     "iptvChannel": "TVCultura.br",
     "feed": "SD",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-br",
     "sourceChannel": "62e010e6cd663f0007e57dc8",
     "method": "id"
   },
@@ -6841,21 +6925,21 @@
   {
     "iptvChannel": "TakeshisCastle.de",
     "feed": "DACH",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-de",
     "sourceChannel": "6054a9f4bc8a5f000771504c",
     "method": "id"
   },
   {
     "iptvChannel": "Tastemade.us",
     "feed": "US",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ar",
     "sourceChannel": "5f998c1fc54853000797bacd",
     "method": "id"
   },
   {
     "iptvChannel": "TastemadeBrasil.us",
     "feed": "Brazil",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-br",
     "sourceChannel": "5fd1419a3b4f4b000773ba85",
     "method": "id"
   },
@@ -6869,14 +6953,14 @@
   {
     "iptvChannel": "TeenageMutantNinjaTurtles.de",
     "feed": "IT",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-it",
     "sourceChannel": "62619405c733e8000732d1fe",
     "method": "id"
   },
   {
     "iptvChannel": "TeleFormula.mx",
     "feed": "SD",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ar",
     "sourceChannel": "63d2c140c111bc0008cb890b",
     "method": "id"
   },
@@ -6897,28 +6981,28 @@
   {
     "iptvChannel": "TennisChannel.us",
     "feed": "SD",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-de",
     "sourceChannel": "6870c9333ffa5e0c914e9205",
     "method": "id"
   },
   {
     "iptvChannel": "TerraMaterWILD.de",
     "feed": "German",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-de",
     "sourceChannel": "65b923f90cb1a100088a03ab",
     "method": "id"
   },
   {
     "iptvChannel": "Thats70s.uk",
     "feed": "HD",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-it",
     "sourceChannel": "69ef53e12f4d2b4f9c582e76",
     "method": "id"
   },
   {
     "iptvChannel": "Thats80s.uk",
     "feed": "SD",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-it",
     "sourceChannel": "69ef54f3c700cf0140272def",
     "method": "id"
   },
@@ -6939,7 +7023,7 @@
   {
     "iptvChannel": "TheAndyGriffithShow.us",
     "feed": "CA",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ca",
     "sourceChannel": "62e9145ec07f2a00070e68dc",
     "method": "id"
   },
@@ -6953,14 +7037,14 @@
   {
     "iptvChannel": "TheAsylum.us",
     "feed": "US",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-fr",
     "sourceChannel": "5f8ece1a89d79800072510e6",
     "method": "id"
   },
   {
     "iptvChannel": "TheBeverlyHillbillies.us",
     "feed": "CA",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ca",
     "sourceChannel": "6565fefdc917a50008485cc6",
     "method": "id"
   },
@@ -6974,7 +7058,7 @@
   {
     "iptvChannel": "TheChallenge.us",
     "feed": "CA",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ca",
     "sourceChannel": "64f8a22a3efb510008245df0",
     "method": "id"
   },
@@ -6988,28 +7072,28 @@
   {
     "iptvChannel": "TheConners.us",
     "feed": "SD",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ca",
     "sourceChannel": "66e2a94d167a8b000813485d",
     "method": "id"
   },
   {
     "iptvChannel": "TheDailyShow.se",
     "feed": "DK",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-dk",
     "sourceChannel": "65c096d23ba51e0008305a75",
     "method": "id"
   },
   {
     "iptvChannel": "TheDailyShow.se",
     "feed": "NO",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-no",
     "sourceChannel": "65c0973311ced7000808d255",
     "method": "id"
   },
   {
     "iptvChannel": "TheDailyShow.se",
     "feed": "SE",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-se",
     "sourceChannel": "65c0978360eb870008bc9d5b",
     "method": "id"
   },
@@ -7023,7 +7107,7 @@
   {
     "iptvChannel": "TheGrahamNortonShow.uk",
     "feed": "SD",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ca",
     "sourceChannel": "66166ce7aec96800080f6bd3",
     "method": "id"
   },
@@ -7037,7 +7121,7 @@
   {
     "iptvChannel": "TheJudgeJudyChannel.us",
     "feed": "CA",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ca",
     "sourceChannel": "62e92e536f28870007fa9b3a",
     "method": "id"
   },
@@ -7051,28 +7135,28 @@
   {
     "iptvChannel": "TheLWord.se",
     "feed": "DK",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-dk",
     "sourceChannel": "693ae48864476d678e9b6235",
     "method": "id"
   },
   {
     "iptvChannel": "TheLWord.se",
     "feed": "NO",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-no",
     "sourceChannel": "693ae4b616c2bba998852c21",
     "method": "id"
   },
   {
     "iptvChannel": "TheLWord.se",
     "feed": "SE",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-se",
     "sourceChannel": "693ae4ee25e9a6646b198fb0",
     "method": "id"
   },
   {
     "iptvChannel": "TheLWordWennFrauenlieben.de",
     "feed": "DACH",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-de",
     "sourceChannel": "68d2759a59fd82da3226492d",
     "method": "id"
   },
@@ -7086,42 +7170,42 @@
   {
     "iptvChannel": "TheMillers.se",
     "feed": "DK",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-dk",
     "sourceChannel": "69afeefa0a7f2095e768401c",
     "method": "id"
   },
   {
     "iptvChannel": "TheMillers.se",
     "feed": "NO",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-no",
     "sourceChannel": "69afef233bd16a4ed07108e9",
     "method": "id"
   },
   {
     "iptvChannel": "TheMillers.se",
     "feed": "SE",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-se",
     "sourceChannel": "69afef4b0306b277744de1e4",
     "method": "id"
   },
   {
     "iptvChannel": "TheNanny.us",
     "feed": "UK",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-dk",
     "sourceChannel": "6391cef9edb23c0008598cee",
     "method": "id"
   },
   {
     "iptvChannel": "TheNewDetectives.us",
     "feed": "CA",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ca",
     "sourceChannel": "62bdabbc5611f2000761ca30",
     "method": "id"
   },
   {
     "iptvChannel": "TheNewDetectives.us",
     "feed": "LatAm",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ar",
     "sourceChannel": "5ea71d48af1d0b0007d837f4",
     "method": "id"
   },
@@ -7135,7 +7219,7 @@
   {
     "iptvChannel": "ThePetCollective.us",
     "feed": "Brazil",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-br",
     "sourceChannel": "5f515ebac01c0f00080e8439",
     "method": "id"
   },
@@ -7149,7 +7233,7 @@
   {
     "iptvChannel": "ThePriceIsRight.us",
     "feed": "CA",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ca",
     "sourceChannel": "64c2214c2a7f2200089a0c4b",
     "method": "id"
   },
@@ -7177,21 +7261,21 @@
   {
     "iptvChannel": "TheTwilightZone.se",
     "feed": "DK",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-dk",
     "sourceChannel": "6512ec9f3a0d700008db4f0c",
     "method": "id"
   },
   {
     "iptvChannel": "TheTwilightZone.se",
     "feed": "NO",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-no",
     "sourceChannel": "6512d3a0bdcb19000799cc82",
     "method": "id"
   },
   {
     "iptvChannel": "TheTwilightZone.se",
     "feed": "SE",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-se",
     "sourceChannel": "6512d6c92ce8e40008bd5c81",
     "method": "id"
   },
@@ -7212,7 +7296,7 @@
   {
     "iptvChannel": "TheWeatherNetwork.ca",
     "feed": "SD",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ca",
     "sourceChannel": "63da370e2e477400081cf8b6",
     "method": "id"
   },
@@ -7233,7 +7317,7 @@
   {
     "iptvChannel": "ThreesCompany.us",
     "feed": "CA",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ca",
     "sourceChannel": "64ca723a2bc49300081a8966",
     "method": "id"
   },
@@ -7247,21 +7331,21 @@
   {
     "iptvChannel": "TikTokRadioBrasil.br",
     "feed": "HD",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-br",
     "sourceChannel": "63dac32bda711800088a2ba3",
     "method": "id"
   },
   {
     "iptvChannel": "TilMiddagHos.se",
     "feed": "DK",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-dk",
     "sourceChannel": "61c1a05ef30f5d0007e562f3",
     "method": "id"
   },
   {
     "iptvChannel": "Tiljulefrokosthosr8Dio.se",
     "feed": "DK",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-dk",
     "sourceChannel": "69256bd7db5cc2f81d8a1a08",
     "method": "id"
   },
@@ -7275,7 +7359,7 @@
   {
     "iptvChannel": "Tokusato.us",
     "feed": "Brazil",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ar",
     "sourceChannel": "5ff608e60e2996000768c366",
     "method": "id"
   },
@@ -7289,7 +7373,7 @@
   {
     "iptvChannel": "TortuesNinjaTV.us",
     "feed": "CA",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ca",
     "sourceChannel": "62e9566e27ce19000732ec85",
     "method": "id"
   },
@@ -7303,7 +7387,7 @@
   {
     "iptvChannel": "TotallyTurtles.us",
     "feed": "CA",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ca",
     "sourceChannel": "62e95265c9fd030007268fb9",
     "method": "id"
   },
@@ -7324,56 +7408,63 @@
   {
     "iptvChannel": "ToutlemondedetesteChris.de",
     "feed": "FR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-fr",
     "sourceChannel": "67b4b4a21a5ca760802d25fd",
+    "method": "id"
+  },
+  {
+    "iptvChannel": "TrueCrime.uk",
+    "feed": "SD",
+    "source": "PG",
+    "sourceChannel": "6304fb268bd95300072d2198",
     "method": "id"
   },
   {
     "iptvChannel": "TrueCrimeNow.us",
     "feed": "SD",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ca",
     "sourceChannel": "69dd5d9dceddf13a1a7e39c2",
     "method": "id"
   },
   {
     "iptvChannel": "TrueCrimebyPlutoTV.de",
     "feed": "FR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-fr",
     "sourceChannel": "5f914f4b36d67d0007a91a04",
     "method": "id"
   },
   {
     "iptvChannel": "TruecrimefranViaplay.se",
     "feed": "SE",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-se",
     "sourceChannel": "645cb7857cb4b1000859c57c",
     "method": "id"
   },
   {
     "iptvChannel": "TurmadaMonica.us",
     "feed": "Brazil",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-br",
     "sourceChannel": "5f997e44949bc70007a6941e",
     "method": "id"
   },
   {
     "iptvChannel": "UngaMammor.se",
     "feed": "NO",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-no",
     "sourceChannel": "61c1e1c445b45d0007aad03e",
     "method": "id"
   },
   {
     "iptvChannel": "UngaMammor.se",
     "feed": "SE",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-se",
     "sourceChannel": "61c1900995f417000731a002",
     "method": "id"
   },
   {
     "iptvChannel": "Unidaddeinvestigacion.us",
     "feed": "Spain",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-es",
     "sourceChannel": "61bb2814ac085a00074309a6",
     "method": "id"
   },
@@ -7401,7 +7492,7 @@
   {
     "iptvChannel": "Vayasemanita.us",
     "feed": "Spain",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-es",
     "sourceChannel": "5f28009b150b2500077766b8",
     "method": "id"
   },
@@ -7464,42 +7555,42 @@
   {
     "iptvChannel": "ViafreeMovies.se",
     "feed": "DK",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-dk",
     "sourceChannel": "62bebc3459624e00078209c3",
     "method": "id"
   },
   {
     "iptvChannel": "ViafreeMovies.se",
     "feed": "NO",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-no",
     "sourceChannel": "62beb44e3afd120007915d1b",
     "method": "id"
   },
   {
     "iptvChannel": "ViafreeMovies.se",
     "feed": "SE",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-se",
     "sourceChannel": "62f64ec9eb1045000728cad6",
     "method": "id"
   },
   {
     "iptvChannel": "VoyagesSaveurs.es",
     "feed": "FR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-fr",
     "sourceChannel": "680291e38e1ff89c2427aefd",
     "method": "id"
   },
   {
     "iptvChannel": "WalkerTexasRanger.us",
     "feed": "France",
-    "source": "imjh-plutotv-all",
-    "sourceChannel": "60afa749ac7f3200078adb40",
+    "source": "imjh-plutotv-ca",
+    "sourceChannel": "635659445b4c4700076d2ad1",
     "method": "id"
   },
   {
     "iptvChannel": "WeedsNurseJackie.us",
     "feed": "SD",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ca",
     "sourceChannel": "688a44cf5d73ec0a3f49718b",
     "method": "id"
   },
@@ -7518,30 +7609,37 @@
     "method": "id"
   },
   {
+    "iptvChannel": "WildatHeart.us",
+    "feed": "UK",
+    "source": "PG",
+    "sourceChannel": "60817936fd2d70000763d2b2",
+    "method": "id"
+  },
+  {
     "iptvChannel": "Wildfire.se",
     "feed": "DK",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-dk",
     "sourceChannel": "62b9b63d3bbe9000073c0a2d",
     "method": "id"
   },
   {
     "iptvChannel": "Wildfire.se",
     "feed": "NO",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-no",
     "sourceChannel": "62beb7d7fbf54600076abc7b",
     "method": "id"
   },
   {
     "iptvChannel": "Wildfire.se",
     "feed": "SE",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-se",
     "sourceChannel": "62beb0de371e6c000775930c",
     "method": "id"
   },
   {
     "iptvChannel": "WillowSports.us",
     "feed": "SD",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ca",
     "sourceChannel": "6972546cc62833833a187f50",
     "method": "id"
   },
@@ -7555,7 +7653,7 @@
   {
     "iptvChannel": "WorldPokerTour.us",
     "feed": "Germany",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-de",
     "sourceChannel": "5ad9b7aae738977e2c312132",
     "method": "id"
   },
@@ -7576,14 +7674,14 @@
   {
     "iptvChannel": "Yaquelaveritequicompte.us",
     "feed": "France",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-fr",
     "sourceChannel": "612e044c970e6f00083bcf3b",
     "method": "id"
   },
   {
     "iptvChannel": "YoMTV.us",
     "feed": "CA",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ca",
     "sourceChannel": "654102ed770cf1000866c307",
     "method": "id"
   },
@@ -7604,8 +7702,8 @@
   {
     "iptvChannel": "ZNation.us",
     "feed": "SD",
-    "source": "imjh-plutotv-all",
-    "sourceChannel": "66b227b446762a000846c208",
+    "source": "imjh-plutotv-ar",
+    "sourceChannel": "66b3af1c3a4ad200081c7d03",
     "method": "id"
   },
   {
@@ -7618,14 +7716,14 @@
   {
     "iptvChannel": "iCarly.us",
     "feed": "BR",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-br",
     "sourceChannel": "620ff46e0a576e0007dc2f89",
     "method": "id"
   },
   {
     "iptvChannel": "iCarly.us",
     "feed": "LatAm",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-ar",
     "sourceChannel": "620ff0a01f9e8700076c6f9d",
     "method": "id"
   },
@@ -7639,7 +7737,7 @@
   {
     "iptvChannel": "r8DioTV.se",
     "feed": "DK",
-    "source": "imjh-plutotv-all",
+    "source": "imjh-plutotv-dk",
     "sourceChannel": "698ddf5a8c21a5f2d64c14a8",
     "method": "id"
   },
@@ -9135,13 +9233,6 @@
     "method": "name"
   },
   {
-    "iptvChannel": "CagneyLacey.de",
-    "feed": "GB",
-    "source": "imjh-plutotv-de",
-    "sourceChannel": "6a7066ff2cfd341eb5f95300",
-    "method": "name"
-  },
-  {
     "iptvChannel": "DasErste.de",
     "feed": "HD",
     "source": "oepg-germany",
@@ -9342,13 +9433,6 @@
     "feed": "SD",
     "source": "oepg-germany",
     "sourceChannel": "OK4.de",
-    "method": "name"
-  },
-  {
-    "iptvChannel": "OK54.de",
-    "feed": "SD",
-    "source": "oepg-germany",
-    "sourceChannel": "OK54.de",
     "method": "name"
   },
   {
@@ -10276,20 +10360,6 @@
     "method": "name"
   },
   {
-    "iptvChannel": "QwestTV.fr",
-    "feed": "SD",
-    "source": "imjh-plex-fr",
-    "sourceChannel": "6430aa45fc3be5947780904e-60b0f65c0c8ffb002c821a75",
-    "method": "name"
-  },
-  {
-    "iptvChannel": "RTFrance.fr",
-    "feed": "SD",
-    "source": "oepg-france",
-    "sourceChannel": "RTFRANCE.fr",
-    "method": "name"
-  },
-  {
     "iptvChannel": "SerieClub.fr",
     "feed": "SD",
     "source": "oepg-france",
@@ -10301,6 +10371,13 @@
     "feed": "HD",
     "source": "imjh-samsungtvplus-fr",
     "sourceChannel": "FR300010HD",
+    "method": "name"
+  },
+  {
+    "iptvChannel": "SonyOneHitsAction.fr",
+    "feed": "HD",
+    "source": "imjh-plex-fr",
+    "sourceChannel": "6430aa45fc3be5947780904e-692227f850fe592fd6d5b7e0",
     "method": "name"
   },
   {
@@ -13818,13 +13895,6 @@
     "method": "name"
   },
   {
-    "iptvChannel": "TV8.mn",
-    "feed": "SD",
-    "source": "oepg-mongolia",
-    "sourceChannel": "TV8.mn",
-    "method": "name"
-  },
-  {
     "iptvChannel": "TV9.mn",
     "feed": "SD",
     "source": "oepg-mongolia",
@@ -15246,27 +15316,6 @@
     "method": "name"
   },
   {
-    "iptvChannel": "BRIDGE.ru",
-    "feed": "SD",
-    "source": "oepg-russia",
-    "sourceChannel": "Bridge.ru",
-    "method": "name"
-  },
-  {
-    "iptvChannel": "BRIDGEClassic.ru",
-    "feed": "SD",
-    "source": "oepg-russia",
-    "sourceChannel": "BridgeClassic.ru",
-    "method": "name"
-  },
-  {
-    "iptvChannel": "BRIDGEDeluxe.ru",
-    "feed": "HD",
-    "source": "oepg-russia",
-    "sourceChannel": "BridgeDeluxe.ru",
-    "method": "name"
-  },
-  {
     "iptvChannel": "BRIDGEHits.ru",
     "feed": "SD",
     "source": "oepg-russia",
@@ -16282,13 +16331,6 @@
     "method": "name"
   },
   {
-    "iptvChannel": "5Cops.us",
-    "feed": "UK",
-    "source": "oepg-unitedstates9",
-    "sourceChannel": "5 Cops.us",
-    "method": "name"
-  },
-  {
     "iptvChannel": "ABC.us",
     "feed": "East",
     "source": "oepg-unitedstates7",
@@ -16342,13 +16384,6 @@
     "feed": "SD",
     "source": "imjh-plex-us",
     "sourceChannel": "6a1610bebdf296985fd95603-64a8903d273b89c4e7396553",
-    "method": "name"
-  },
-  {
-    "iptvChannel": "BeyondBeliefFactorFiction.us",
-    "feed": "UK",
-    "source": "oepg-unitedstates9",
-    "sourceChannel": "Beyond Belief: Fact or Fiction.us",
     "method": "name"
   },
   {
@@ -16590,13 +16625,6 @@
     "method": "name"
   },
   {
-    "iptvChannel": "InsideCrime.us",
-    "feed": "UK",
-    "source": "oepg-unitedstates9",
-    "sourceChannel": "Inside Crime.us",
-    "method": "name"
-  },
-  {
     "iptvChannel": "Journy.us",
     "feed": "SD",
     "source": "imjh-plex-us",
@@ -16751,13 +16779,6 @@
     "method": "name"
   },
   {
-    "iptvChannel": "PopularScience.us",
-    "feed": "SD",
-    "source": "imjh-plex-us",
-    "sourceChannel": "6a1610bebdf296985fd95603-656fb850cb7e8e6a9bc3f36e",
-    "method": "name"
-  },
-  {
     "iptvChannel": "PursuitChannel.us",
     "feed": "SD",
     "source": "oepg-unitedstates4",
@@ -16797,6 +16818,13 @@
     "feed": "UK",
     "source": "oepg-unitedstates9",
     "sourceChannel": "Sensing Murder.us",
+    "method": "name"
+  },
+  {
+    "iptvChannel": "ShemarooBollywood.us",
+    "feed": "SD",
+    "source": "imjh-plex-us",
+    "sourceChannel": "6a1610bebdf296985fd95603-62d1a58e520656fda09e609d",
     "method": "name"
   },
   {
@@ -16856,6 +16884,13 @@
     "method": "name"
   },
   {
+    "iptvChannel": "TrueHistory.us",
+    "feed": "SD",
+    "source": "imjh-plex-us",
+    "sourceChannel": "6a1610bebdf296985fd95603-614398a08f30fa61e0da7c97",
+    "method": "name"
+  },
+  {
     "iptvChannel": "TUDN.us",
     "feed": "SD",
     "source": "oepg-unitedstates7",
@@ -16874,13 +16909,6 @@
     "feed": "SD",
     "source": "imjh-roku",
     "sourceChannel": "a1e38b83ae2a56f09f4d2ee8ed206b35",
-    "method": "name"
-  },
-  {
-    "iptvChannel": "WildatHeart.us",
-    "feed": "UK",
-    "source": "oepg-unitedstates9",
-    "sourceChannel": "Wild at Heart.us",
     "method": "name"
   },
   {

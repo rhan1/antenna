@@ -25,7 +25,6 @@ public enum GuideSources {
     public static let all: [GuideSourceDescriptor] = [
         GuideSourceDescriptor(code: "SG", host: "i.mjh.nz", provider: "SamsungTVPlus", country: "UK", url: URL(string: "https://i.mjh.nz/SamsungTVPlus/gb.xml.gz")!),
         GuideSourceDescriptor(code: "SU", host: "i.mjh.nz", provider: "SamsungTVPlus", country: "US", url: URL(string: "https://i.mjh.nz/SamsungTVPlus/us.xml.gz")!),
-        GuideSourceDescriptor(code: "imjh-samsungtvplus-all", host: "i.mjh.nz", provider: "SamsungTVPlus", country: nil, url: URL(string: "https://i.mjh.nz/SamsungTVPlus/all.xml.gz")!),
         GuideSourceDescriptor(code: "imjh-samsungtvplus-at", host: "i.mjh.nz", provider: "SamsungTVPlus", country: "AT", url: URL(string: "https://i.mjh.nz/SamsungTVPlus/at.xml.gz")!),
         GuideSourceDescriptor(code: "imjh-samsungtvplus-ca", host: "i.mjh.nz", provider: "SamsungTVPlus", country: "CA", url: URL(string: "https://i.mjh.nz/SamsungTVPlus/ca.xml.gz")!),
         GuideSourceDescriptor(code: "imjh-samsungtvplus-ch", host: "i.mjh.nz", provider: "SamsungTVPlus", country: "CH", url: URL(string: "https://i.mjh.nz/SamsungTVPlus/ch.xml.gz")!),
@@ -37,7 +36,6 @@ public enum GuideSources {
         GuideSourceDescriptor(code: "imjh-samsungtvplus-kr", host: "i.mjh.nz", provider: "SamsungTVPlus", country: "KR", url: URL(string: "https://i.mjh.nz/SamsungTVPlus/kr.xml.gz")!),
         GuideSourceDescriptor(code: "PG", host: "i.mjh.nz", provider: "PlutoTV", country: "UK", url: URL(string: "https://i.mjh.nz/PlutoTV/gb.xml.gz")!),
         GuideSourceDescriptor(code: "PU", host: "i.mjh.nz", provider: "PlutoTV", country: "US", url: URL(string: "https://i.mjh.nz/PlutoTV/us.xml.gz")!),
-        GuideSourceDescriptor(code: "imjh-plutotv-all", host: "i.mjh.nz", provider: "PlutoTV", country: nil, url: URL(string: "https://i.mjh.nz/PlutoTV/all.xml.gz")!),
         GuideSourceDescriptor(code: "imjh-plutotv-ar", host: "i.mjh.nz", provider: "PlutoTV", country: "AR", url: URL(string: "https://i.mjh.nz/PlutoTV/ar.xml.gz")!),
         GuideSourceDescriptor(code: "imjh-plutotv-br", host: "i.mjh.nz", provider: "PlutoTV", country: "BR", url: URL(string: "https://i.mjh.nz/PlutoTV/br.xml.gz")!),
         GuideSourceDescriptor(code: "imjh-plutotv-ca", host: "i.mjh.nz", provider: "PlutoTV", country: "CA", url: URL(string: "https://i.mjh.nz/PlutoTV/ca.xml.gz")!),
@@ -68,14 +66,10 @@ public enum GuideSources {
         GuideSourceDescriptor(code: "imjh-skysportnow", host: "i.mjh.nz", provider: "SkySportNow", country: "NZ", url: URL(string: "https://i.mjh.nz/SkySportNow/epg.xml.gz")!),
         GuideSourceDescriptor(code: "imjh-skygo", host: "i.mjh.nz", provider: "SkyGo", country: "NZ", url: URL(string: "https://i.mjh.nz/SkyGo/epg.xml.gz")!),
         GuideSourceDescriptor(code: "imjh-kayo", host: "i.mjh.nz", provider: "Kayo", country: "AU", url: URL(string: "https://i.mjh.nz/Kayo/epg.xml.gz")!),
-        GuideSourceDescriptor(code: "imjh-world", host: "i.mjh.nz", provider: "world", country: nil, url: URL(string: "https://i.mjh.nz/world/epg.xml.gz")!),
-        GuideSourceDescriptor(code: "imjh-all", host: "i.mjh.nz", provider: "all", country: nil, url: URL(string: "https://i.mjh.nz/all/epg.xml.gz")!),
         GuideSourceDescriptor(code: "imjh-binge", host: "i.mjh.nz", provider: "Binge", country: "AU", url: URL(string: "https://i.mjh.nz/Binge/epg.xml.gz")!),
         GuideSourceDescriptor(code: "imjh-foxtel", host: "i.mjh.nz", provider: "Foxtel", country: "AU", url: URL(string: "https://i.mjh.nz/Foxtel/epg.xml.gz")!),
-        GuideSourceDescriptor(code: "imjh-nzau", host: "i.mjh.nz", provider: "nzau", country: nil, url: URL(string: "https://i.mjh.nz/nzau/epg.xml.gz")!),
         GuideSourceDescriptor(code: "imjh-singtel", host: "i.mjh.nz", provider: "Singtel", country: "SG", url: URL(string: "https://i.mjh.nz/Singtel/epg.xml.gz")!),
         GuideSourceDescriptor(code: "XG", host: "i.mjh.nz", provider: "Plex", country: "UK", url: URL(string: "https://i.mjh.nz/Plex/gb.xml.gz")!),
-        GuideSourceDescriptor(code: "imjh-plex-all", host: "i.mjh.nz", provider: "Plex", country: nil, url: URL(string: "https://i.mjh.nz/Plex/all.xml.gz")!),
         GuideSourceDescriptor(code: "imjh-plex-au", host: "i.mjh.nz", provider: "Plex", country: "AU", url: URL(string: "https://i.mjh.nz/Plex/au.xml.gz")!),
         GuideSourceDescriptor(code: "imjh-plex-ca", host: "i.mjh.nz", provider: "Plex", country: "CA", url: URL(string: "https://i.mjh.nz/Plex/ca.xml.gz")!),
         GuideSourceDescriptor(code: "imjh-plex-es", host: "i.mjh.nz", provider: "Plex", country: "ES", url: URL(string: "https://i.mjh.nz/Plex/es.xml.gz")!),
@@ -202,6 +196,12 @@ public enum GuideSources {
         GuideSourceDescriptor(code: "oepg-vietnam", host: "open-epg.com", provider: "Open-EPG", country: "VN", url: URL(string: "https://www.open-epg.com/files/vietnam.xml.gz")!),
         GuideSourceDescriptor(code: "oepg-zambia", host: "open-epg.com", provider: "Open-EPG", country: "ZM", url: URL(string: "https://www.open-epg.com/files/zambia.xml.gz")!),
         GuideSourceDescriptor(code: "oepg-zimbabwe", host: "open-epg.com", provider: "Open-EPG", country: "ZW", url: URL(string: "https://www.open-epg.com/files/zimbabwe.xml.gz")!),
+        GuideSourceDescriptor(code: "imjh-samsungtvplus-all", host: "i.mjh.nz", provider: "SamsungTVPlus", country: nil, url: URL(string: "https://i.mjh.nz/SamsungTVPlus/all.xml.gz")!),
+        GuideSourceDescriptor(code: "imjh-plutotv-all", host: "i.mjh.nz", provider: "PlutoTV", country: nil, url: URL(string: "https://i.mjh.nz/PlutoTV/all.xml.gz")!),
+        GuideSourceDescriptor(code: "imjh-world", host: "i.mjh.nz", provider: "world", country: nil, url: URL(string: "https://i.mjh.nz/world/epg.xml.gz")!),
+        GuideSourceDescriptor(code: "imjh-all", host: "i.mjh.nz", provider: "all", country: nil, url: URL(string: "https://i.mjh.nz/all/epg.xml.gz")!),
+        GuideSourceDescriptor(code: "imjh-nzau", host: "i.mjh.nz", provider: "nzau", country: nil, url: URL(string: "https://i.mjh.nz/nzau/epg.xml.gz")!),
+        GuideSourceDescriptor(code: "imjh-plex-all", host: "i.mjh.nz", provider: "Plex", country: nil, url: URL(string: "https://i.mjh.nz/Plex/all.xml.gz")!),
     ]
 
     public static let descriptorsByCode: [String: GuideSourceDescriptor] = Dictionary(
