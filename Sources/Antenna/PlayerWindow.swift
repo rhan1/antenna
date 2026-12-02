@@ -335,7 +335,8 @@ final class VideoView: NSView {
                 view.autoresizingMask = [.width, .height]
                 addSubview(view)
             }
-            view.isHidden = controller.engineName != "mpv"
+            let hidden = controller.engineName != "mpv"
+            if view.isHidden != hidden { view.isHidden = hidden }
             if controller.engineName == "mpv" {
                 clear()
                 return

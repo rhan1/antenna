@@ -70,6 +70,7 @@ final class MPVEngine {
     private let core: MPVEngineCore
     #endif
     private var closed = false
+    private var playbackActivity: NSObjectProtocol?
 
     init(muted: Bool, volume: Float, selfTest: Bool) throws {
         #if ANTENNA_MPV
@@ -95,6 +96,10 @@ final class MPVEngine {
     func load(_ source: StreamSource, resolvedURL: URL? = nil) {
         guard !closed else { return }
         #if ANTENNA_MPV
+        if playbackActivity == nil {
+            playbackActivity = ProcessInfo.processInfo.beginActivity(
+                options: .userInitiatedAllowingIdleSystemSleep, reason: "Live video playback")
+        }
         core.load(source, resolvedURL: resolvedURL)
         #endif
     }
@@ -109,6 +114,8 @@ final class MPVEngine {
 
     func stop() {
         guard !closed else { return }
+        if let playbackActivity { ProcessInfo.processInfo.endActivity(playbackActivity) }
+        playbackActivity = nil
         #if ANTENNA_MPV
         core.stop()
         #endif
@@ -119,6 +126,8 @@ final class MPVEngine {
     func shutdown() {
         guard !closed else { return }
         closed = true
+        if let playbackActivity { ProcessInfo.processInfo.endActivity(playbackActivity) }
+        playbackActivity = nil
         onUpdate = nil
         onStateChange = nil
         #if ANTENNA_MPV
@@ -129,6 +138,7 @@ final class MPVEngine {
     }
 
     deinit {
+        if let playbackActivity { ProcessInfo.processInfo.endActivity(playbackActivity) }
         #if ANTENNA_MPV
         core.shutdown(renderer: view)
         #endif
