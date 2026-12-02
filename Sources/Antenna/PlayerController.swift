@@ -17,6 +17,7 @@ final class PlayerController: ObservableObject {
     private var audioVolume: Float = 1
     private var currentStreamIndex = 0
     private var mpvOnlyStreams = Set<Int>()
+    private var formatProbe: Task<Void, Never>?
     private var mpvLoadRequests = 0
     private var observedSuccess = false
     private var observedMPVFailure = false
@@ -206,6 +207,8 @@ final class PlayerController: ObservableObject {
     }
 
     private func detachItem() {
+        formatProbe?.cancel()
+        formatProbe = nil
         engineName = "av"
         mpvEngine?.stop()
         mpvEngine?.view.isHidden = true
@@ -265,6 +268,7 @@ final class PlayerController: ObservableObject {
         })
         player.replaceCurrentItem(with: item)
         player.play()
+        checkDeclaredVideoFormats(stream, item: item)
         // A live audio-only item can wait for buffering without ever entering
         // .playing. Parsed asset tracks are independent evidence of the same
         // no-decodable-video condition used by scheduleVideoCheck.
@@ -281,6 +285,32 @@ final class PlayerController: ObservableObject {
                       MPVEngine.isAVFormatError(error) else { return }
                 self.handleAVFailure(error, message: Self.describe(error))
             }
+        }
+    }
+
+    private func checkDeclaredVideoFormats(_ stream: StreamSource, item: AVPlayerItem) {
+        guard MPVEngine.isAvailable, MPVEnginePolicy.isHLS(stream.url) else { return }
+        formatProbe = Task { [weak self, weak item] in
+            let configuration = URLSessionConfiguration.ephemeral
+            configuration.timeoutIntervalForRequest = 4
+            configuration.timeoutIntervalForResource = 5
+            configuration.urlCache = nil
+            configuration.httpShouldSetCookies = false
+            let session = URLSession(configuration: configuration)
+            defer { session.invalidateAndCancel() }
+            var request = URLRequest(url: stream.url, timeoutInterval: 4)
+            for (key, value) in stream.httpHeaders { request.setValue(value, forHTTPHeaderField: key) }
+            do {
+                let (data, response) = try await session.data(for: request)
+                guard !Task.isCancelled, data.count <= 512 * 1024,
+                      let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+                      let text = String(data: data, encoding: .utf8),
+                      MPVEnginePolicy.hasNoPlayableVideoVariant(in: text, supportsCodecs: {
+                          AVURLAsset.isPlayableExtendedMIMEType("video/mp4; codecs=\"\($0)\"")
+                      }), let self, let item, self.player.currentItem === item,
+                      !self.observedSuccess else { return }
+                self.send(.unplayable("AVFoundation cannot decode any declared video codec"))
+            } catch { /* Network errors are not format evidence; AVPlayer continues. */ }
         }
     }
 

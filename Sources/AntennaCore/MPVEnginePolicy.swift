@@ -6,6 +6,28 @@ public enum MPVEnginePolicy {
     public enum Engine: String, Equatable, Sendable { case av, mpv }
     public enum AVFailure: Equatable, Sendable { case noDecodableVideo, unsupportedFormat, other }
 
+    /// Reject only a complete master whose every declared video variant is
+    /// unsupported by the platform. Missing declarations and audio renditions
+    /// remain AVPlayer's decision. The capability query is injected for tests.
+    public static func hasNoPlayableVideoVariant(in playlist: String,
+                                                 supportsCodecs: (String) -> Bool) -> Bool {
+        let variants = playlist.split(whereSeparator: \.isNewline)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { $0.hasPrefix("#EXT-X-STREAM-INF:") }
+        guard !variants.isEmpty else { return false }
+        let videoPrefixes = ["avc1.", "avc3.", "hvc1.", "hev1.", "vp09.", "av01.", "dvhe.", "dvh1.", "mp4v."]
+        var codecs: [String] = []
+        for variant in variants {
+            guard let start = variant.range(of: "CODECS=\""),
+                  let end = variant[start.upperBound...].firstIndex(of: "\"") else { return false }
+            let declaration = String(variant[start.upperBound..<end])
+            let tokens = declaration.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces).lowercased() }
+            guard tokens.contains(where: { token in videoPrefixes.contains { token.hasPrefix($0) } }) else { return false }
+            codecs.append(declaration)
+        }
+        return codecs.allSatisfy { !supportsCodecs($0) }
+    }
+
     public static func isHLS(_ url: URL) -> Bool {
         url.pathExtension.lowercased() == "m3u8"
     }

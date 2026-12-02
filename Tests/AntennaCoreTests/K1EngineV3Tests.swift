@@ -88,6 +88,18 @@ private final class FakeDualEnginePlayer {
 }
 
 final class K1EngineV3Tests: XCTestCase {
+    func testDeclaredVideoCapabilitiesPreservePlayableAndIncompleteMasters() {
+        func master(_ codec: String) -> String {
+            "#EXTM3U\n#EXT-X-STREAM-INF:CODECS=\"\(codec),mp4a.40.2\",BANDWIDTH=100\nvideo.m3u8\n"
+        }
+        let supported: (String) -> Bool = { $0.hasPrefix("avc1.") || $0.hasPrefix("hvc1.") }
+        XCTAssertTrue(MPVEnginePolicy.hasNoPlayableVideoVariant(in: master("hev1.1.1.L153.90"), supportsCodecs: supported))
+        XCTAssertFalse(MPVEnginePolicy.hasNoPlayableVideoVariant(in: master("avc1.640028"), supportsCodecs: supported))
+        XCTAssertFalse(MPVEnginePolicy.hasNoPlayableVideoVariant(in: master("hev1.1.1.L153.90") + master("hvc1.1.1.L153.90"), supportsCodecs: supported))
+        XCTAssertFalse(MPVEnginePolicy.hasNoPlayableVideoVariant(in: "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=100\nx.m3u8", supportsCodecs: supported))
+        XCTAssertFalse(MPVEnginePolicy.hasNoPlayableVideoVariant(in: master("mp4a.40.2"), supportsCodecs: supported))
+    }
+
     private let hlsURL = URL(string: "https://www.bloomberg.com/media-manifest/streams/us.m3u8")!
     private let dashURL = URL(string: "https://example.test/live/stream.mpd")!
     private let bareIPDashURL = URL(string: "http://23.237.104.106:8080/live/stream.mpd")!
