@@ -247,9 +247,12 @@ final class PlayerController: ObservableObject {
         firstPlayingMediaTime = nil
 
         itemObservers.append(item.observe(\.status, options: [.new]) { [weak self] it, _ in
-            guard it.status == .failed else { return }
-            let message = it.error.map { Self.describe($0) } ?? "player item failed"
-            Task { @MainActor in self?.handleAVFailure(it.error, message: message) }
+            if it.status == .readyToPlay {
+                Task { @MainActor in self?.scheduleVideoCheck() }
+            } else if it.status == .failed {
+                let message = it.error.map { Self.describe($0) } ?? "player item failed"
+                Task { @MainActor in self?.handleAVFailure(it.error, message: message) }
+            }
         })
         let nc = NotificationCenter.default
         notificationTokens.append(nc.addObserver(forName: AVPlayerItem.failedToPlayToEndTimeNotification, object: item, queue: .main) { [weak self] n in
@@ -262,6 +265,23 @@ final class PlayerController: ObservableObject {
         })
         player.replaceCurrentItem(with: item)
         player.play()
+        // A live audio-only item can wait for buffering without ever entering
+        // .playing. Parsed asset tracks are independent evidence of the same
+        // no-decodable-video condition used by scheduleVideoCheck.
+        Task { [weak self, weak item] in
+            do {
+                let videos = try await asset.loadTracks(withMediaType: .video)
+                guard videos.isEmpty else { return }
+                let audio = try await asset.loadTracks(withMediaType: .audio)
+                guard !audio.isEmpty, let self, let item,
+                      self.player.currentItem === item else { return }
+                self.send(.unplayable("no decodable video track (AVPlayer parsed audio only)"))
+            } catch {
+                guard let self, let item, self.player.currentItem === item,
+                      MPVEngine.isAVFormatError(error) else { return }
+                self.handleAVFailure(error, message: Self.describe(error))
+            }
+        }
     }
 
     private func timeControlChanged(_ status: AVPlayer.TimeControlStatus) {

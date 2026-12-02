@@ -491,6 +491,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let frame = playerWindow.map { ScreenGeometry.topLeftRect(fromAppKit: $0.frame) } ?? .zero
         let playerWindows = NSApp.windows.filter { $0 is PlayerWindow }.count
         var result: [String: Any] = [
+            "avItemStatus": player.currentItem?.status.rawValue ?? -1,
+            "avTrackTypes": player.currentItem?.tracks.compactMap { $0.assetTrack?.mediaType.rawValue } ?? [],
+            "avTimeControl": player.timeControlStatus.rawValue,
+            "avWaitingReason": player.reasonForWaitingToPlay?.rawValue ?? "",
             "engine": pc.engineName,
             "engineLoadCount": pc.mpvEngine?.snapshot.loadCount ?? 0,
             "styleMask": playerWindow?.styleMask.rawValue ?? 0,
