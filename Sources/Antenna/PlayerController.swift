@@ -299,23 +299,6 @@ final class PlayerController: ObservableObject {
         })
         player.replaceCurrentItem(with: item)
         player.play()
-        // A live audio-only item can wait for buffering without ever entering
-        // .playing. Parsed asset tracks are independent evidence of the same
-        // no-decodable-video condition used by scheduleVideoCheck.
-        Task { [weak self, weak item] in
-            do {
-                let videos = try await asset.loadTracks(withMediaType: .video)
-                guard videos.isEmpty else { return }
-                let audio = try await asset.loadTracks(withMediaType: .audio)
-                guard !audio.isEmpty, let self, let item,
-                      self.player.currentItem === item else { return }
-                self.send(.unplayable("no decodable video track (AVPlayer parsed audio only)"))
-            } catch {
-                guard let self, let item, self.player.currentItem === item,
-                      MPVEngine.isAVFormatError(error) else { return }
-                self.handleAVFailure(error, message: Self.describe(error))
-            }
-        }
     }
 
     private static func probeDeclaredVideoFormats(_ stream: StreamSource) async -> (unsupported: Bool, variant: URL?) {

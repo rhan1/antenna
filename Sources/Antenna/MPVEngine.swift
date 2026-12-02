@@ -214,7 +214,7 @@ private final class MPVEngineCore: @unchecked Sendable {
                 ("title", "Antenna"), ("force-window", "no"),
                 ("mute", muted ? "yes" : "no"),
                 ("volume", String(MPVEngine.clampedVolume(volume) * 100)),
-            ] + (selfTest ? [("ao", "null")] : [])
+            ] + (selfTest ? [("ao", "null"), ("aid", "no")] : [])
             for (name, option) in options {
                 try Self.check(mpv_set_option_string(handle, name, option), "option \(name)")
             }
