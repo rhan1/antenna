@@ -323,6 +323,7 @@ final class VideoView: NSView {
 
     /// Clears the picture (used when playback stops).
     func clear() {
+        guard frameLayer.contents != nil else { return }
         frameLayer.contents = nil
     }
 
