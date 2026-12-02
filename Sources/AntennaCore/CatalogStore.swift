@@ -20,7 +20,7 @@ public final class CatalogStore: @unchecked Sendable {
     private let directory: URL
     private let fetcher: any CatalogFetcher
     private let now: @Sendable () -> Date
-    private var cacheURL: URL { directory.appendingPathComponent("catalog.json") }
+    private var cacheURL: URL { directory.appendingPathComponent(includeNonHLS ? "catalog-mpv.json" : "catalog.json") }
     public init(cacheDirectory: URL, fetcher: any CatalogFetcher, now: @escaping @Sendable () -> Date = Date.init, includeNonHLS: Bool = false) {
         self.includeNonHLS = includeNonHLS
         self.directory = cacheDirectory; self.fetcher = fetcher; self.now = now

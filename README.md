@@ -51,7 +51,7 @@ The build detects libmpv through pkg-config or Homebrew and links to the install
 | What | Where |
 |---|---|
 | Settings (favorites, last channel, mute, volume, window frame, recents) | `defaults read io.github.rhan1.antenna` (`~/Library/Preferences/io.github.rhan1.antenna.plist`) |
-| Channel catalog cache (refreshed at most once every 24 h, in the background) | `~/Library/Application Support/Antenna/catalog.json` |
+| Channel catalog cache (refreshed at most once every 24 h, in the background) | `~/Library/Application Support/Antenna/catalog.json` (or `catalog-mpv.json` with the optional engine) |
 | Channel logos (loaded lazily) | `~/Library/Application Support/Antenna/Logos/` |
 | Channel directory details (regions, languages, networks…; refreshed at most once every 24 h) | `~/Library/Application Support/Antenna/directory.json` |
 | Program guide files (on demand, at most once every 6 h per file; 200 MB LRU cap) | `~/Library/Application Support/Antenna/Guide/` |
