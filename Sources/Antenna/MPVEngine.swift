@@ -1,0 +1,468 @@
+import AntennaCore
+import AppKit
+import AVFoundation
+import Foundation
+#if ANTENNA_MPV
+import CLibMPV
+#endif
+
+struct MPVEngineSnapshot: Sendable {
+    enum State: String, Sendable { case stopped, loading, playing, stalled, failed }
+    var state: State = .stopped
+    var presentationSize: CGSize = .zero
+    var mediaTime: Double = 0
+    var firstPlayingMediaTime: Double?
+    var secondsAdvanced: Double = 0
+    var startupSeconds: Double?
+    var muted = true
+    var volume: Float = 1
+    var hardwareDecoder: String?
+    var errors: [String] = []
+    var loadCount = 0
+}
+
+enum MPVEngineError: LocalizedError {
+    case unavailable
+    case operation(String, Int32)
+    case rendering(String)
+
+    var errorDescription: String? {
+        switch self {
+        case .unavailable: return "This build does not include libmpv. Install mpv and rebuild."
+        case .operation(let operation, let code):
+            #if ANTENNA_MPV
+            return "libmpv \(operation): \(String(cString: mpv_error_string(code))) (\(code))"
+            #else
+            return "libmpv \(operation): \(code)"
+            #endif
+        case .rendering(let message): return message
+        }
+    }
+}
+
+/// Controller integration:
+/// 1. Keep AVPlayer for HLS until `.unplayable` or `isAVFormatError` proves a
+///    decode/format problem. Consult MPVEnginePolicy before advancing streams.
+/// 2. Create this engine with the current mute/volume and self-test flag, insert
+///    `view` underneath the existing overlays in VideoView, then call `load`.
+/// 3. Forward the shared mute/volume to `setAudio`; translate `onStateChange` to
+///    the retry machine and `snapshot` to test metrics. Stop AVPlayer on handoff.
+/// 4. Reparent the SAME view when docking; do not load again. `loadCount` measures
+///    continuity. The view consumes no input and draws no controls or OSD.
+/// 5. Call `shutdown` when discarding the engine. No preferences or cache paths
+///    are read or written by this component.
+@MainActor
+final class MPVEngine {
+    static var isAvailable: Bool {
+        #if ANTENNA_MPV
+        true
+        #else
+        false
+        #endif
+    }
+
+    private(set) var snapshot = MPVEngineSnapshot()
+    var onUpdate: ((MPVEngineSnapshot) -> Void)?
+    /// State transitions only, so a failed item is forwarded to retries once.
+    var onStateChange: ((MPVEngineSnapshot) -> Void)?
+    let view: MPVEngineView
+    #if ANTENNA_MPV
+    private let core: MPVEngineCore
+    #endif
+    private var closed = false
+
+    init(muted: Bool, volume: Float, selfTest: Bool) throws {
+        #if ANTENNA_MPV
+        // ao=null is set before initialize, and mute before any load command.
+        let core = try MPVEngineCore(muted: selfTest || muted, volume: volume, selfTest: selfTest)
+        self.core = core
+        do { view = try MPVEngineView(handle: core.handle) }
+        catch { core.destroy(); throw error }
+        snapshot.muted = selfTest || muted
+        snapshot.volume = Self.clampedVolume(volume)
+        core.start { [weak self] value in
+            guard let self, !self.closed else { return }
+            let previous = self.snapshot.state
+            self.snapshot = value
+            self.onUpdate?(value)
+            if previous != value.state { self.onStateChange?(value) }
+        }
+        #else
+        throw MPVEngineError.unavailable
+        #endif
+    }
+
+    func load(_ source: StreamSource) {
+        guard !closed else { return }
+        #if ANTENNA_MPV
+        core.load(source)
+        #endif
+    }
+
+    /// Unit volume, matching AVPlayer (0...1). Self-tests always remain muted.
+    func setAudio(muted: Bool, volume: Float) {
+        guard !closed else { return }
+        #if ANTENNA_MPV
+        core.setAudio(muted: muted, volume: Self.clampedVolume(volume))
+        #endif
+    }
+
+    func stop() {
+        guard !closed else { return }
+        #if ANTENNA_MPV
+        core.stop()
+        #endif
+    }
+
+    func latestFrameImage() -> CGImage? { view.latestFrameImage() }
+
+    func shutdown() {
+        guard !closed else { return }
+        closed = true
+        onUpdate = nil
+        onStateChange = nil
+        #if ANTENNA_MPV
+        // Keep drawing until the control queue is idle. Blocking main while a
+        // client API call waits for a rendered frame can deadlock libmpv.
+        core.shutdown(renderer: view)
+        #endif
+    }
+
+    deinit {
+        #if ANTENNA_MPV
+        core.shutdown(renderer: view)
+        #endif
+    }
+
+    nonisolated static func clampedVolume(_ volume: Float) -> Float {
+        volume.isFinite ? min(1, max(0, volume)) : 0
+    }
+
+    /// Traverse wrapped AVFoundation errors, excluding network/auth/timeouts.
+    nonisolated static func isAVFormatError(_ error: Error) -> Bool {
+        var current: NSError? = error as NSError
+        var seen = Set<ObjectIdentifier>()
+        while let value = current, seen.insert(ObjectIdentifier(value)).inserted {
+            if value.domain == AVFoundationErrorDomain,
+               [AVError.Code.fileFormatNotRecognized.rawValue,
+                AVError.Code.decoderNotFound.rawValue,
+                AVError.Code.decodeFailed.rawValue].contains(value.code) { return true }
+            // VideoToolbox: missing decoder, unsupported format, decoder failure.
+            if value.domain == NSOSStatusErrorDomain,
+               [-12906, -12910, -12911].contains(value.code) { return true }
+            current = value.userInfo[NSUnderlyingErrorKey] as? NSError
+        }
+        return false
+    }
+}
+
+#if ANTENNA_MPV
+/// All client API calls after setup run on this queue, independently of the
+/// main-thread render API. A synchronous property read must never hold up GL.
+private final class MPVEngineCore: @unchecked Sendable {
+    let handle: OpaquePointer
+    private let queue = DispatchQueue(label: "io.github.rhan1.antenna.mpv.control", qos: .userInitiated)
+    private var timer: DispatchSourceTimer?
+    private var closed = false
+    private var destroyed = false
+    private var value = MPVEngineSnapshot()
+    private var loadedAt: Date?
+    private var playingAt: Date?
+    private var lastMediaTime: Double?
+    private var zeroPosSince: Date?
+    private var awaitingStart = false
+    private var currentEntry: Int64?
+    private var loadGeneration: UInt64 = 0
+    private var resolveTask: URLSessionDataTask?
+    private let resolveSession: URLSession = {
+        let config = URLSessionConfiguration.ephemeral
+        config.timeoutIntervalForRequest = 4
+        config.timeoutIntervalForResource = 5
+        config.httpShouldSetCookies = false
+        config.urlCache = nil
+        return URLSession(configuration: config)
+    }()
+    private let selfTest: Bool
+    private var update: (@MainActor (MPVEngineSnapshot) -> Void)?
+
+    init(muted: Bool, volume: Float, selfTest: Bool) throws {
+        guard let handle = mpv_create() else { throw MPVEngineError.rendering("libmpv could not allocate a player") }
+        self.handle = handle
+        self.selfTest = selfTest
+        do {
+            let options = [
+                ("config", "no"), ("load-scripts", "no"), ("ytdl", "no"),
+                ("terminal", "no"), ("osc", "no"), ("osd-level", "0"),
+                ("sid", "no"), ("sub-visibility", "no"),
+                ("input-default-bindings", "no"), ("input-vo-keyboard", "no"),
+                ("input-cursor", "no"), ("input-terminal", "no"),
+                ("vo", "libmpv"), ("hwdec", "auto-safe"), ("hls-bitrate", "max"),
+                ("cache", "yes"), ("demuxer-max-bytes", "50M"),
+                ("stream-lavf-o", "reconnect_streamed=1"),
+                ("demuxer-lavf-analyzeduration", "1"),
+                ("idle", "yes"), ("keep-open", "no"), ("audio-display", "no"),
+                ("title", "Antenna"), ("force-window", "no"),
+                ("mute", muted ? "yes" : "no"),
+                ("volume", String(MPVEngine.clampedVolume(volume) * 100)),
+            ] + (selfTest ? [("ao", "null")] : [])
+            for (name, option) in options {
+                try Self.check(mpv_set_option_string(handle, name, option), "option \(name)")
+            }
+            try Self.check(mpv_initialize(handle), "initialize")
+            value.muted = muted
+            value.volume = MPVEngine.clampedVolume(volume)
+        } catch {
+            mpv_terminate_destroy(handle)
+            throw error
+        }
+    }
+
+    func start(update: @escaping @MainActor (MPVEngineSnapshot) -> Void) {
+        queue.async { [self] in
+            guard !self.closed else { return }
+            self.update = update
+            let timer = DispatchSource.makeTimerSource(queue: self.queue)
+            timer.schedule(deadline: .now(), repeating: .milliseconds(100), leeway: .milliseconds(10))
+            timer.setEventHandler { [weak self] in self?.poll() }
+            self.timer = timer
+            timer.resume()
+        }
+    }
+
+    func load(_ source: StreamSource) {
+        queue.async {
+            guard !self.closed else { return }
+            self.resolveTask?.cancel()
+            self.resolveTask = nil
+            self.loadGeneration &+= 1
+            let generation = self.loadGeneration
+            self.value = MPVEngineSnapshot(muted: self.value.muted, volume: self.value.volume,
+                                          loadCount: self.value.loadCount + 1)
+            self.value.state = .loading
+            self.loadedAt = Date()
+            self.playingAt = nil
+            self.lastMediaTime = nil
+            self.zeroPosSince = nil
+            self.awaitingStart = true
+            self.currentEntry = nil
+            self.publish()
+
+            if MPVEnginePolicy.isHLS(source.url) {
+                self.resolveAndLoadHLS(source, generation: generation)
+            } else {
+                self.issueLoad(url: source.url, source: source, generation: generation)
+            }
+        }
+    }
+
+    private func resolveAndLoadHLS(_ source: StreamSource, generation: UInt64) {
+        var request = URLRequest(url: source.url)
+        request.timeoutInterval = 4
+        if let ua = source.userAgent, !ua.isEmpty, !ua.contains("\r"), !ua.contains("\n") {
+            request.setValue(ua, forHTTPHeaderField: "User-Agent")
+        }
+        if let ref = source.referrer, !ref.isEmpty, !ref.contains("\r"), !ref.contains("\n") {
+            request.setValue(ref, forHTTPHeaderField: "Referer")
+        }
+        let task = resolveSession.dataTask(with: request) { [weak self] data, response, _ in
+            guard let self else { return }
+            var targetURL = source.url
+            if let data, data.count <= 512 * 1024,
+               let text = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1),
+               let selected = MPVEnginePolicy.selectHighestBandwidthVariant(
+                   from: text, baseURL: response?.url ?? source.url
+               ) {
+                targetURL = selected
+            }
+            self.queue.async {
+                self.issueLoad(url: targetURL, source: source, generation: generation)
+            }
+        }
+        self.resolveTask = task
+        task.resume()
+    }
+
+    private func issueLoad(url: URL, source: StreamSource, generation: UInt64) {
+        guard !closed, generation == loadGeneration else { return }
+        resolveTask = nil
+        do {
+            // Reapply audio BEFORE load, even when transitioning channels.
+            try audio()
+            let ua = (source.userAgent?.isEmpty == false) ? source.userAgent! : "libmpv"
+            let ref = source.referrer ?? ""
+            for (name, header) in [("user-agent", ua), ("referrer", ref)] {
+                guard !header.contains("\r"), !header.contains("\n") else {
+                    throw MPVEngineError.rendering("Invalid stream HTTP header")
+                }
+                try Self.check(mpv_set_property_string(handle, name, header), name)
+            }
+            try command(["loadfile", url.absoluteString, "replace"])
+        } catch { fail(error.localizedDescription) }
+        publish()
+    }
+
+    func setAudio(muted: Bool, volume: Float) {
+        queue.async {
+            guard !self.closed else { return }
+            self.value.muted = self.selfTest || muted
+            self.value.volume = volume
+            do { try self.audio() } catch { self.fail(error.localizedDescription) }
+            self.publish()
+        }
+    }
+
+    private func audio() throws {
+        try Self.check(mpv_set_property_string(handle, "mute", value.muted ? "yes" : "no"), "mute")
+        try Self.check(mpv_set_property_string(handle, "volume", String(value.volume * 100)), "volume")
+    }
+
+    func stop() {
+        queue.async {
+            guard !self.closed else { return }
+            self.loadGeneration &+= 1
+            self.resolveTask?.cancel()
+            self.resolveTask = nil
+            do { try self.command(["stop"]) } catch { self.fail(error.localizedDescription) }
+            self.awaitingStart = true
+            self.lastMediaTime = nil
+            self.zeroPosSince = nil
+            self.value.state = .stopped
+            self.publish()
+        }
+    }
+
+    func shutdown(renderer: MPVEngineView) {
+        queue.async {
+            guard !self.closed else { return }
+            self.closed = true
+            self.loadGeneration &+= 1
+            self.resolveTask?.cancel()
+            self.resolveTask = nil
+            self.resolveSession.invalidateAndCancel()
+            self.timer?.cancel()
+            self.timer = nil
+            self.update = nil
+            // The renderer and core stay retained until disposal completes.
+            DispatchQueue.main.async {
+                renderer.shutdown()
+                self.queue.async {
+                    guard !self.destroyed else { return }
+                    self.destroyed = true
+                    mpv_terminate_destroy(self.handle)
+                }
+            }
+        }
+    }
+
+    func destroy() {
+        queue.sync {
+            guard !destroyed else { return }
+            destroyed = true
+            closed = true
+            loadGeneration &+= 1
+            resolveTask?.cancel()
+            resolveTask = nil
+            resolveSession.invalidateAndCancel()
+            timer?.cancel()
+            timer = nil
+            mpv_terminate_destroy(handle)
+        }
+    }
+
+    private func command(_ arguments: [String]) throws {
+        let strings = arguments.map { strdup($0) }
+        defer { strings.forEach { free($0) } }
+        var argv: [UnsafePointer<CChar>?] = strings.map { $0.map { UnsafePointer<CChar>($0) } } + [nil]
+        try Self.check(mpv_command(handle, &argv), arguments[0])
+    }
+
+    private func poll() {
+        guard !closed else { return }
+        while let event = mpv_wait_event(handle, 0), event.pointee.event_id != MPV_EVENT_NONE {
+            switch event.pointee.event_id {
+            case MPV_EVENT_START_FILE:
+                awaitingStart = false
+                currentEntry = event.pointee.data?.assumingMemoryBound(to: mpv_event_start_file.self).pointee.playlist_entry_id
+            case MPV_EVENT_PLAYBACK_RESTART where !awaitingStart:
+                value.state = .playing
+                if playingAt == nil { playingAt = Date() }
+            case MPV_EVENT_END_FILE where !awaitingStart:
+                guard let data = event.pointee.data?.assumingMemoryBound(to: mpv_event_end_file.self).pointee,
+                      currentEntry == data.playlist_entry_id else { continue }
+                if data.reason == MPV_END_FILE_REASON_ERROR {
+                    fail(MPVEngineError.operation("playback", data.error).localizedDescription)
+                } else if data.reason == MPV_END_FILE_REASON_EOF {
+                    fail("Stream ended")
+                }
+            case MPV_EVENT_SHUTDOWN:
+                value.state = .stopped
+            default: break
+            }
+        }
+        if !awaitingStart, value.state == .playing || value.state == .stalled {
+            let width = number("video-params/w")
+            let height = number("video-params/h")
+            if let width, let height, width > 0, height > 0 {
+                value.presentationSize = CGSize(width: width, height: height)
+                if let time = number("time-pos"), time.isFinite {
+                    value.mediaTime = time
+                    if value.firstPlayingMediaTime == nil {
+                        if time > 0 {
+                            value.firstPlayingMediaTime = time
+                            lastMediaTime = time
+                            value.startupSeconds = loadedAt.map { Date().timeIntervalSince($0) }
+                        } else {
+                            if zeroPosSince == nil { zeroPosSince = Date() }
+                            if let zeroPosSince, Date().timeIntervalSince(zeroPosSince) >= 0.5 {
+                                value.firstPlayingMediaTime = time
+                                lastMediaTime = time
+                                value.startupSeconds = loadedAt.map { Date().timeIntervalSince($0) }
+                            }
+                        }
+                    } else if let previous = lastMediaTime {
+                        let delta = time - previous
+                        if delta > 0, delta < 10 {
+                            value.secondsAdvanced += delta
+                        }
+                        lastMediaTime = time
+                    }
+                }
+            } else if let playingAt, Date().timeIntervalSince(playingAt) >= 3 {
+                fail("No decodable video track")
+                try? command(["stop"])
+                publish()
+                return
+            }
+            var paused: Int32 = 0
+            if mpv_get_property(handle, "paused-for-cache", MPV_FORMAT_FLAG, &paused) >= 0 {
+                value.state = paused == 0 ? .playing : .stalled
+            }
+            if let decoder = mpv_get_property_string(handle, "hwdec-current") {
+                value.hardwareDecoder = String(cString: decoder)
+                mpv_free(decoder)
+            }
+        }
+        publish()
+    }
+
+    private func number(_ property: String) -> Double? {
+        var result: Double = 0
+        return mpv_get_property(handle, property, MPV_FORMAT_DOUBLE, &result) >= 0 ? result : nil
+    }
+
+    private func fail(_ message: String) {
+        value.errors.append(message)
+        value.state = .failed
+    }
+
+    private func publish() {
+        guard let update else { return }
+        let snapshot = value
+        DispatchQueue.main.async { update(snapshot) }
+    }
+
+    private static func check(_ code: Int32, _ operation: String) throws {
+        if code < 0 { throw MPVEngineError.operation(operation, code) }
+    }
+}
+#endif

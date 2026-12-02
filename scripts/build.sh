@@ -3,9 +3,27 @@
 set -euo pipefail
 root=${0:A:h:h}
 cd "$root"
-swift build -c release --product Antenna
-bin=$(swift build -c release --show-bin-path)/Antenna
-app=build/Antenna.app
+if [[ ${ANTENNA_NO_MPV:-0} == 1 ]]; then
+    export ANTENNA_MPV=0
+    echo "Playback engine: AVPlayer (ANTENNA_NO_MPV=1)"
+elif command -v pkg-config >/dev/null 2>&1 && pkg-config --exists mpv; then
+    export ANTENNA_MPV=1 ANTENNA_MPV_PKG_CONFIG=1
+    echo "Playback engines: AVPlayer + libmpv (pkg-config)"
+elif command -v brew >/dev/null 2>&1 && [[ -f "$(brew --prefix)/lib/libmpv.dylib" ]]; then
+    export ANTENNA_MPV=1 ANTENNA_MPV_PKG_CONFIG=0
+    export ANTENNA_MPV_PREFIX=$(brew --prefix)
+    echo "Playback engines: AVPlayer + libmpv (Homebrew)"
+else
+    export ANTENNA_MPV=0
+    echo "Playback engine: AVPlayer (optional libmpv not found)"
+fi
+build_args=()
+if [[ -n ${ANTENNA_SCRATCH_PATH:-} ]]; then
+    build_args+=(--scratch-path "$ANTENNA_SCRATCH_PATH")
+fi
+swift build "${build_args[@]}" -c release --product Antenna
+bin=$(swift build "${build_args[@]}" -c release --show-bin-path)/Antenna
+app=${ANTENNA_BUILD_DIR:-build}/Antenna.app
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$bin" "$app/Contents/MacOS/Antenna"
@@ -36,4 +54,4 @@ cat > "$app/Contents/Info.plist" <<PLIST
 </plist>
 PLIST
 codesign --force --sign - --timestamp=none "$app"
-echo "built $root/$app"
+echo "built $app"
