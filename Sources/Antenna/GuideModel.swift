@@ -19,7 +19,7 @@ struct GridProgram: Hashable {
 final class GuideModel: ObservableObject {
     let app: AppModel
     private let directoryStore: DirectoryStore
-    let guideStore: GuideStore?
+    let guideStore: GuideSourcesStore?
 
     @Published private(set) var directory: DirectoryData?
     @Published private(set) var index: DirectoryIndex?
@@ -42,7 +42,7 @@ final class GuideModel: ObservableObject {
     private var subdivisionNames: [String: String] = [:]
     private var catalogVersion = 0
 
-    init(app: AppModel, dataDir: URL, offline: Bool, guideStore: GuideStore?) {
+    init(app: AppModel, dataDir: URL, offline: Bool, guideStore: GuideSourcesStore?) {
         self.app = app
         let fetcher: CatalogFetcher = offline ? FailingFetcher() : HTTPCatalogFetcher()
         directoryStore = DirectoryStore(cacheDirectory: dataDir, fetcher: fetcher)
@@ -124,13 +124,33 @@ final class GuideModel: ObservableObject {
 
     func reloadGuide() {
         guard let store = guideStore else { return }
+        visibleGuideIDs = []
         Task {
-            let s = await store.loadAll()
+            let s = await store.ensureLoaded(for: self.app.current.map { [$0] } ?? [])
             self.snapshot = s
             self.programCache.removeAll()
             let now = Date()
             self.dataEnd = self.app.catalog.channels.filter { store.hasGuide($0) }
                 .compactMap { s.programs(for: $0, from: now, to: now.addingTimeInterval(8 * 86400)).last?.stop }.max()
+            self.revision += 1
+        }
+    }
+
+    private var visibleGuideIDs: [String] = []
+    private var guideLoadTask: Task<Void, Never>?
+    func loadVisibleGuide(_ channels: [Channel]) {
+        let ids = channels.map(\.id)
+        guard ids != visibleGuideIDs, let store = guideStore else { return }
+        visibleGuideIDs = ids
+        guideLoadTask?.cancel()
+        let requested = channels + (app.current.map { [$0] } ?? [])
+        guideLoadTask = Task {
+            let fresh = await store.ensureLoaded(for: requested)
+            guard !Task.isCancelled else { return }
+            self.snapshot = fresh
+            self.programCache.removeAll()
+            let now = Date()
+            self.dataEnd = requested.compactMap { fresh.programs(for: $0, from: now, to: now.addingTimeInterval(8 * 86400)).last?.stop }.max()
             self.revision += 1
         }
     }

@@ -21,7 +21,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private var continuity: PlayerContinuityProbe?
     private var quickSwitchProbe: QuickSwitchProbe?
     private var dataDir: URL!
-    private var guideStore: GuideStore?
+    private var guideStore: GuideSourcesStore?
     /// Player window frame when the picture moved into the guide; restored exactly on pop-out.
     private var frameBeforeDock: NSRect?
     private var displayBeforeDock: NSNumber?
@@ -66,11 +66,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let fetcher: CatalogFetcher = options.offlineCatalog ? FailingFetcher() : HTTPCatalogFetcher()
         let store = CatalogStore(cacheDirectory: dataDir, fetcher: fetcher, includeNonHLS: MPVEngine.isAvailable)
         // One program guide store (G2) shared by the guide window and the hover bar's now/next.
-        guideStore = GuideModel.guideMapURL().map { GuideStore(cacheDirectory: dataDir, mapURL: $0) }
+        guideStore = GuideModel.guideMapURL().map { GuideSourcesStore(cacheDirectory: dataDir, mapURL: $0) }
         // The guide store goes first: it downloads each source file at most once per 6 h and shares it with the grid.
         // Round 1's XMLTV provider stays as the fallback for any channel only it covers.
-        let schedule = ScheduleService(providers: (guideStore.map { [GuideScheduleProvider(store: $0)] } ?? [])
-                                       + ScheduleProviders.all(cacheDirectory: dataDir.appendingPathComponent("Schedules", isDirectory: true)))
+        let schedule = ScheduleService(providers: guideStore.map { [GuideSourcesScheduleProvider(store: $0)] } ?? [])
         model = AppModel(prefs: Preferences(defaults: defaults), store: store, schedule: schedule,
                          logos: LogoCache(directory: dataDir.appendingPathComponent("Logos", isDirectory: true)),
                          forceMuted: options.muted, availabilityStore: AvailabilityStore(cacheDirectory: dataDir, isSelfTest: options.isSelfTest, checkAvailability: options.checkAvailability))

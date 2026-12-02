@@ -202,6 +202,7 @@ final class GuideGridView: NSView {
 
     private func loadVisibleLogos() {
         let range = visibleRowRange
+        guide.loadVisibleGuide(range.map { rows[$0] })
         app.updateAvailabilityPriorities(onScreen: range.map { rows[$0].id })
         for i in range {
             guard let url = rows[i].logoURL, app.logos.cached(url) == nil else { continue }
