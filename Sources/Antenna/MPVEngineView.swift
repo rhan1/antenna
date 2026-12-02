@@ -90,8 +90,6 @@ private final class MPVOpenGLLayer: CAOpenGLLayer {
 
         glLibrary = dlopen("/System/Library/Frameworks/OpenGL.framework/OpenGL", RTLD_LAZY | RTLD_LOCAL)
         guard let glLibrary else {
-            CGLReleaseContext(cglContext)
-            CGLReleasePixelFormat(pixelFormat)
             throw MPVEngineError.rendering("Could not load OpenGL functions")
         }
         var gl = mpv_opengl_init_params(get_proc_address: { library, name in
@@ -111,8 +109,6 @@ private final class MPVOpenGLLayer: CAOpenGLLayer {
         guard code >= 0, let renderer else {
             dlclose(glLibrary)
             self.glLibrary = nil
-            CGLReleaseContext(cglContext)
-            CGLReleasePixelFormat(pixelFormat)
             throw MPVEngineError.operation("create renderer", code)
         }
         let token = Unmanaged.passRetained(MPVRenderWakeup(layer: self)).toOpaque()
