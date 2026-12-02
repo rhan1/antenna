@@ -281,12 +281,9 @@ final class PlayerController: ObservableObject {
         firstPlayingMediaTime = nil
 
         itemObservers.append(item.observe(\.status, options: [.new]) { [weak self] it, _ in
-            if it.status == .readyToPlay {
-                Task { @MainActor in self?.scheduleVideoCheck() }
-            } else if it.status == .failed {
-                let message = it.error.map { Self.describe($0) } ?? "player item failed"
-                Task { @MainActor in self?.handleAVFailure(it.error, message: message) }
-            }
+            guard it.status == .failed else { return }
+            let message = it.error.map { Self.describe($0) } ?? "player item failed"
+            Task { @MainActor in self?.handleAVFailure(it.error, message: message) }
         })
         let nc = NotificationCenter.default
         notificationTokens.append(nc.addObserver(forName: AVPlayerItem.failedToPlayToEndTimeNotification, object: item, queue: .main) { [weak self] n in
