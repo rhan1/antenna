@@ -17,7 +17,7 @@ else
     export ANTENNA_MPV=0
     echo "Playback engine: AVPlayer (optional libmpv not found)"
 fi
-build_args=()
+build_args=(-debug-info-format none)
 if [[ -n ${ANTENNA_SCRATCH_PATH:-} ]]; then
     build_args+=(--scratch-path "$ANTENNA_SCRATCH_PATH")
 fi
