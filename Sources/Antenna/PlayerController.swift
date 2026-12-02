@@ -24,7 +24,10 @@ final class PlayerController: ObservableObject {
     private var mpvLoadRequests = 0
     private var observedSuccess = false
     private var observedMPVFailure = false
-    var hasActivePlayback: Bool { player.currentItem != nil || (engineName == "mpv" && mpvEngine != nil) }
+    var hasActivePlayback: Bool {
+        if case .loading = phase { return true }
+        return player.currentItem != nil || (engineName == "mpv" && mpvEngine != nil)
+    }
     var presentationSize: CGSize { engineName == "mpv" ? (mpvEngine?.snapshot.presentationSize ?? .zero) : (player.currentItem?.presentationSize ?? .zero) }
     var secondsAdvanced: Double {
         if engineName == "mpv" { return mpvEngine?.snapshot.secondsAdvanced ?? 0 }
