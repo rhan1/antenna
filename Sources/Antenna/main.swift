@@ -5,6 +5,6 @@ MainActor.assumeIsolated {
     let app = NSApplication.shared
     let delegate = AppDelegate(options: options)
     app.delegate = delegate
-    app.setActivationPolicy(.regular)
+    app.setActivationPolicy(options.isSelfTest ? .accessory : .regular)
     withExtendedLifetime(delegate) { app.run() }
 }

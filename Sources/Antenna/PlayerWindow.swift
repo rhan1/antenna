@@ -286,6 +286,7 @@ final class VideoView: NSView {
     private weak var controller: PlayerController?
     private let frameLayer = CALayer()
     private var link: CADisplayLink?
+    private var engineObservation: AnyCancellable?
 
     init(controller: PlayerController) {
         self.controller = controller
@@ -297,6 +298,9 @@ final class VideoView: NSView {
         frameLayer.magnificationFilter = .linear
         frameLayer.backgroundColor = NSColor.black.cgColor
         layer?.addSublayer(frameLayer)
+        engineObservation = controller.$engineName.sink { [weak self] _ in
+            DispatchQueue.main.async { self?.synchronizeEngineView() }
+        }
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -314,10 +318,29 @@ final class VideoView: NSView {
         super.viewDidMoveToWindow()
         link?.invalidate()
         link = nil
-        if window != nil {
-            let l = displayLink(target: self, selector: #selector(tick(_:)))
-            l.add(to: .main, forMode: .common)
-            link = l
+        synchronizeEngineView()
+    }
+
+    private func synchronizeEngineView() {
+        guard let controller else { return }
+        if let engine = controller.mpvEngine {
+            let view = engine.view
+            if view.superview !== self {
+                view.frame = bounds
+                view.autoresizingMask = [.width, .height]
+                addSubview(view)
+            }
+            let hidden = controller.engineName != "mpv"
+            if view.isHidden != hidden { view.isHidden = hidden }
+        }
+        if controller.engineName == "mpv" {
+            clear()
+            link?.invalidate()
+            link = nil
+        } else if window != nil, link == nil {
+            let display = displayLink(target: self, selector: #selector(tick(_:)))
+            display.add(to: .main, forMode: .common)
+            link = display
         }
     }
 
@@ -328,20 +351,7 @@ final class VideoView: NSView {
     }
 
     @objc private func tick(_ link: CADisplayLink) {
-        if let controller, let engine = controller.mpvEngine {
-            let view = engine.view
-            if view.superview !== self {
-                view.frame = bounds
-                view.autoresizingMask = [.width, .height]
-                addSubview(view)
-            }
-            let hidden = controller.engineName != "mpv"
-            if view.isHidden != hidden { view.isHidden = hidden }
-            if controller.engineName == "mpv" {
-                clear()
-                return
-            }
-        }
+        guard controller?.engineName != "mpv" else { return }
         guard let output = controller?.videoOutput else {
             if frameLayer.contents != nil { clear() }
             return
