@@ -128,7 +128,7 @@ final class GuideContentView: NSView {
     var onPopOut: () -> Void = {}
 
     static let margin: CGFloat = 20
-    static let filterHeight: CGFloat = 44
+    static let filterHeight: CGFloat = 76
 
     init(guide: GuideModel, grid: GuideGridView) {
         self.guide = guide
@@ -416,7 +416,8 @@ struct GuideFilterBar: View {
     @ObservedObject var guide: GuideModel
 
     var body: some View {
-        HStack(spacing: 8) {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
             HStack(spacing: 6) {
                 Image(systemName: "magnifyingglass").foregroundStyle(.white.opacity(0.5))
                 TextField("Search channels", text: $guide.filter.searchText)
@@ -430,6 +431,15 @@ struct GuideFilterBar: View {
 
             pill("Favorites", active: guide.filter.favoritesOnly) { guide.filter.favoritesOnly.toggle() }
 
+                pill("Has guide", active: guide.filter.hasGuideOnly) { guide.filter.hasGuideOnly.toggle() }
+                Spacer(minLength: 6)
+                Text("\(guide.rows.count.formatted()) channels")
+                    .font(.system(size: 12.5).monospacedDigit())
+                    .foregroundStyle(.white.opacity(0.6))
+                    .lineLimit(1)
+                    .fixedSize()
+            }
+            HStack(spacing: 8) {
             menuPill(title: guide.filter.region.map { "Region: \(guide.regionName($0))" } ?? "Region", active: guide.filter.region != nil) {
                 Button("All Regions") { guide.filter.region = nil; guide.filter.country = nil }
                 Divider()
@@ -458,13 +468,8 @@ struct GuideFilterBar: View {
                     Button(l.name) { guide.filter.language = l.code }
                 }
             }
-            pill("Has guide", active: guide.filter.hasGuideOnly) { guide.filter.hasGuideOnly.toggle() }
-            Spacer(minLength: 6)
-            Text("\(guide.rows.count.formatted()) channels")
-                .font(.system(size: 12.5).monospacedDigit())
-                .foregroundStyle(.white.opacity(0.6))
-                .lineLimit(1)
-                .fixedSize()
+                Spacer(minLength: 0)
+            }
         }
         .foregroundStyle(.white)
         .frame(maxHeight: .infinity)
