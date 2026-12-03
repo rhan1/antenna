@@ -61,7 +61,7 @@ final class PlayerRootView: NSView {
     private let videoView: VideoView
     private let muteButton: MuteButtonView
     private let barHost: PassThroughHostingView<HoverBarView>
-    private let unavailableHost: PassThroughHostingView<UnavailableView>
+    private let unavailableHost: PassThroughHostingView<RegionStatusView>
     private let overlayState = OverlayState()
     private var cancellables: Set<AnyCancellable> = []
     private var fadeWork: DispatchWorkItem?
@@ -88,7 +88,7 @@ final class PlayerRootView: NSView {
         videoView = VideoView(controller: model.playerController)
         muteButton = MuteButtonView()
         barHost = PassThroughHostingView(rootView: HoverBarView(model: model, overlay: overlayState, openGuide: {}, quickSwitch: {}))
-        unavailableHost = PassThroughHostingView(rootView: UnavailableView(retry: {}))
+        unavailableHost = PassThroughHostingView(rootView: RegionStatusView(controller: model.playerController, retry: {}))
         super.init(frame: .zero)
         wantsLayer = true
         layer?.cornerRadius = PlayerWindow.cornerRadius
@@ -97,7 +97,7 @@ final class PlayerRootView: NSView {
 
         barHost.rootView = HoverBarView(model: model, overlay: overlayState, openGuide: { [weak self] in self?.onOpenGuide() },
                                         quickSwitch: { [weak self] in self?.onQuickSwitch() })
-        unavailableHost.rootView = UnavailableView(retry: { [weak model] in model?.playerController.retry() })
+        unavailableHost.rootView = RegionStatusView(controller: model.playerController, retry: { [weak model] in model?.playerController.retry() })
         muteButton.onToggle = { [weak model] in model?.toggleMute() }
 
         for v in [videoView, barHost, unavailableHost, muteButton] as [NSView] { addSubview(v) }
@@ -127,7 +127,7 @@ final class PlayerRootView: NSView {
         muteButton.frame = MuteButtonGeometry.rect(in: bounds.size) // flipped view: top-left origin
         let barHeight = min(bounds.height, max(26, (bounds.height * 0.075).rounded()))
         barHost.frame = NSRect(x: 0, y: 0, width: bounds.width, height: barHeight)
-        let u = NSSize(width: min(bounds.width, 240), height: 64)
+        let u = NSSize(width: min(bounds.width, 360), height: 100)
         unavailableHost.frame = NSRect(x: (bounds.width - u.width) / 2, y: (bounds.height - u.height) / 2, width: u.width, height: u.height)
         updateOverlays(animated: false)
     }
@@ -137,7 +137,7 @@ final class PlayerRootView: NSView {
     func updateOverlays(animated: Bool) {
         muteButton.muted = model.muted
         muteButton.isHidden = !HoverZone.showsMuteButton(pointerInside: pointerInside, muted: model.muted)
-        unavailableHost.isHidden = !model.playerController.isUnavailable
+        unavailableHost.isHidden = !model.playerController.isUnavailable && model.playerController.connectingCountry == nil
         let wantBar = !isDocked && pointerInside && HoverZone.showsBar(at: pointer, in: bounds.size)
         overlayState.barShown = wantBar
         if wantBar {
@@ -442,6 +442,9 @@ struct HoverBarView: View {
             .buttonStyle(.plain)
             .help("Quick switch (⌘K)")
             .layoutPriority(3)
+            if let tag = model.playerController.routeTag {
+                Text(tag).font(.system(size: 10)).foregroundStyle(.white.opacity(0.75)).lineLimit(1).fixedSize()
+            }
             if let nn = model.nowNextText {
                 Text(nn)
                     .font(.system(size: 11))
