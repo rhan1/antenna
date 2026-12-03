@@ -21,6 +21,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private var continuity: PlayerContinuityProbe?
     private var quickSwitchProbe: QuickSwitchProbe?
     private var dataDir: URL!
+    private var regionSettings: RegionSettingsIntegration?
     private var guideStore: GuideSourcesStore?
     /// Player window frame when the picture moved into the guide; restored exactly on pop-out.
     private var frameBeforeDock: NSRect?
@@ -36,6 +37,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     // MARK: Launch
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        if options.isSelfTest, let phase = options.settingsKeychainPhase {
+            let began = Date()
+            let ok = options.muted && SettingsSelfTest.keychain(phase: phase, service: options.settingsKeychainService ?? "")
+            let result: [String: Any] = ["ok": ok, "phase": phase, "seconds": Date().timeIntervalSince(began)]
+            if let path = options.out, let bytes = try? JSONSerialization.data(withJSONObject: result, options: [.sortedKeys]) {
+                try? bytes.write(to: URL(fileURLWithPath: path))
+            }
+            exit(ok ? 0 : 1)
+        }
         let defaults: UserDefaults
         let dataDir: URL
         if options.isSelfTest {
@@ -75,10 +85,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                          forceMuted: options.muted, availabilityStore: AvailabilityStore(cacheDirectory: dataDir, isSelfTest: options.isSelfTest, checkAvailability: options.checkAvailability))
         model.isSelfTest = options.isSelfTest
         model.playerController.selfTest = options.isSelfTest
-
+        regionSettings = RegionSettingsIntegration(model: model, dataDirectory: dataDir)
+        if options.isSelfTest && options.settingsRoundTrip {
+            Task {
+                let ok = options.muted && ((try? await SettingsSelfTest.saveTestRoundTrip(dataDirectory: dataDir.appendingPathComponent("SettingsRoundTrip"))) == true)
+                if let path = options.out, let bytes = try? JSONSerialization.data(withJSONObject: ["ok": ok]) {
+                    try? bytes.write(to: URL(fileURLWithPath: path))
+                }
+                if let d = tempDataDir { try? FileManager.default.removeItem(at: d) }
+                exit(ok ? 0 : 1)
+            }
+            return
+        }
         buildMainMenu()
         showPlayerWindow(activate: !options.isSelfTest)
+        model.playerController.setPresentationRequirement(width: playerWindow?.frame.width ?? 668, fullScreen: false)
         startPlayback()
+        if options.isSelfTest, let raw = options.settingsPreview,
+           let provider = RegionSettingsStore.Provider(rawValue: raw) { regionSettings?.preview(provider) }
 
         if options.isSelfTest {
             runSelfTest()
@@ -238,6 +262,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     @objc func toggleMuteItem(_ sender: Any?) { model.toggleMute() }
+    @objc func showSettings(_ sender: Any?) { regionSettings?.show() }
 
     @objc func actualSize(_ sender: Any?) { resizePlayer(to: FrameRules.defaultSize) }
     @objc func doubleSize(_ sender: Any?) { resizePlayer(to: CGSize(width: FrameRules.defaultSize.width * 2, height: FrameRules.defaultSize.height * 2)) }
@@ -256,6 +281,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let appItem = NSMenuItem()
         let appMenu = NSMenu(title: "Antenna")
         appMenu.addItem(withTitle: "About Antenna", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        appMenu.addItem(.separator())
+        let settings = appMenu.addItem(withTitle: "Settings…", action: #selector(showSettings(_:)), keyEquivalent: ",")
+        settings.target = self
         appMenu.addItem(.separator())
         appMenu.addItem(withTitle: "Hide Antenna", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
         let hideOthers = appMenu.addItem(withTitle: "Hide Others", action: #selector(NSApplication.hideOtherApplications(_:)), keyEquivalent: "h")
@@ -453,6 +481,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     /// The window a `--shot` captures: the open quick switch panel, else the guide, else the player.
     private func shotTargetWindow() -> NSWindow? {
+        if options.settingsPreview != nil, let window = regionSettings?.controller?.window { return window }
         if let q = quickSwitchController, q.isOpen, let w = q.panelWindow { return w }
         if let g = guideController, g.isOpen { return g.window }
         return playerWindow
@@ -495,6 +524,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             "avTrackTypes": player.currentItem?.tracks.compactMap { $0.assetTrack?.mediaType.rawValue } ?? [],
             "avTimeControl": player.timeControlStatus.rawValue,
             "avWaitingReason": player.reasonForWaitingToPlay?.rawValue ?? "",
+            "route": pc.route,
+            "routeCountry": pc.routeCountry,
+            "routeSetupSeconds": pc.routeSetupSeconds,
+            "relayRunning": model.regionRouter.relayIsRunning,
+            "relayBytes": model.regionRouter.relayStats?.bytesRelayed ?? 0,
+            "unavailableReason": pc.unavailableReason == nil ? "" : "Not available in your region",
+            "routeFailureReason": pc.unavailableReason ?? "",
             "engine": pc.engineName,
             "engineLoadCount": pc.mpvEngine?.snapshot.loadCount ?? 0,
             "engineSetupSeconds": pc.engineSetupSeconds,
@@ -565,7 +601,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
         model.stopPlayback()
         model.prefs.defaults.synchronize()
-        if let d = tempDataDir { try? FileManager.default.removeItem(at: d) }
-        exit(0)
+        Task {
+            await regionSettings?.shutdown()
+            if let d = tempDataDir { try? FileManager.default.removeItem(at: d) }
+            exit(0)
+        }
+    }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        model?.stopPlayback()
+        guard regionSettings != nil else { return .terminateNow }
+        Task {
+            await regionSettings?.shutdown()
+            sender.reply(toApplicationShouldTerminate: true)
+        }
+        return .terminateLater
     }
 }

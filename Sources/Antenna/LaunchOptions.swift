@@ -37,6 +37,10 @@ struct LaunchOptions {
     var clickRow: Int?
     var filterCategory: String?
     var hideUnavailable: Bool?
+    var settingsPreview: String?
+    var settingsKeychainPhase: String?
+    var settingsKeychainService: String?
+    var settingsRoundTrip = false
 
     var isSelfTest: Bool { selfTestSeconds != nil }
 
@@ -50,6 +54,10 @@ struct LaunchOptions {
         }
         while i < args.count {
             switch args[i] {
+            case "--settings-preview": o.settingsPreview = value()
+            case "--settings-keychain-phase": o.settingsKeychainPhase = value()
+            case "--settings-keychain-service": o.settingsKeychainService = value()
+            case "--settings-roundtrip": o.settingsRoundTrip = true
             case "--self-test": o.selfTestSeconds = value().flatMap(Double.init)
             case "--muted": o.muted = true
             case "--channel": o.channel = value()
