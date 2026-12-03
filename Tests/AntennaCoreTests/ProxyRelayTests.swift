@@ -1,4 +1,5 @@
 import Foundation
+import Network
 import Testing
 @testable import AntennaCore
 
@@ -78,5 +79,74 @@ import Testing
         let c = ProxyConfig(urlString: "https://us1.proxy.test:89", username: "u", password: "p")
         #expect(c?.host == "us1.proxy.test" && c?.port == 89 && c?.scheme == .https && c?.username == "u")
         #expect(ProxyConfig(urlString: "http://h:3128")?.scheme == .http)
+    }
+}
+
+@Suite struct ProxyRelayRecoveryTests {
+    @Test func recoveryIsBoundedAndResetsForAnExplicitRouteChange() throws {
+        let relay = try ProxyRelay(config: nil)
+        defer { relay.stop() }
+        let transient = NSError(domain: "CoreMediaErrorDomain", code: -12865)
+        #expect(relay.recoverPlayback(after: transient))
+        #expect(relay.stats.playbackRecoveries == 1)
+        #expect(!relay.recoverPlayback(after: transient))
+        #expect(relay.stats.playbackRecoveries == 1)
+        relay.reconfigure(config: nil, headers: [:])
+        #expect(relay.recoverPlayback(after: transient))
+        #expect(relay.stats.playbackRecoveries == 2)
+    }
+
+    @Test func permanentErrorsDoNotConsumeTheRecovery() throws {
+        let relay = try ProxyRelay(config: nil)
+        defer { relay.stop() }
+        #expect(!relay.recoverPlayback(after: NSError(domain: NSURLErrorDomain, code: NSURLErrorUserAuthenticationRequired)))
+        #expect(!relay.recoverPlayback(after: NSError(domain: "CoreMediaErrorDomain", code: -12660)))
+        #expect(!relay.recoverPlayback(after: NSError(domain: "example.com", code: -12865)))
+        #expect(relay.stats.playbackRecoveries == 0)
+        let wrapped = NSError(domain: "AVFoundationErrorDomain", code: -11800,
+            userInfo: [NSUnderlyingErrorKey: NSError(domain: "CoreMediaErrorDomain", code: -12865)])
+        #expect(relay.recoverPlayback(after: wrapped))
+        #expect(relay.stats.playbackRecoveries == 1)
+    }
+
+    @Test func transientClassificationRedAndGreen() {
+        for code in [NSURLErrorTimedOut, NSURLErrorNetworkConnectionLost, NSURLErrorCannotConnectToHost] {
+            #expect(ProxyRelay.isRecoverablePlaybackError(NSError(domain: NSURLErrorDomain, code: code)))
+        }
+        for code in [NSURLErrorCancelled, NSURLErrorBadServerResponse, NSURLErrorUserAuthenticationRequired] {
+            #expect(!ProxyRelay.isRecoverablePlaybackError(NSError(domain: NSURLErrorDomain, code: code)))
+        }
+    }
+}
+
+@Suite struct ProxyRelayExchangeTests {
+    final class RedirectCapture: @unchecked Sendable {
+        private let lock = NSLock()
+        private var request: URLRequest?
+        func set(_ request: URLRequest?) { lock.withLock { self.request = request } }
+        var value: URLRequest? { lock.withLock { request } }
+    }
+    @Test func redirectUsesOriginalRouteSnapshotAndPreservesRange() throws {
+        let first = ProxyConfig(host: "first.example.com", port: 89, username: "fake-first", password: "fake-pass", scheme: .https)
+        let relay = try ProxyRelay(config: first, headers: ["Referer": "https://first.example.com/"])
+        defer { relay.stop() }
+        let connection = NWConnection(host: "127.0.0.1", port: 1, using: .tcp)
+        let exchange = RelayExchange(relay: relay, conn: connection, head: false, config: first, headers: relay.headers)
+        relay.reconfigure(config: ProxyConfig(host: "second.example.com", port: 89), headers: ["Referer": "https://second.example.com/"])
+        #expect(exchange.config == first)
+        let session = URLSession(configuration: .ephemeral)
+        defer { session.invalidateAndCancel() }
+        var original = URLRequest(url: URL(string: "https://first.example.com/segment.ts")!)
+        original.setValue("bytes=10-19", forHTTPHeaderField: "Range")
+        let task = session.dataTask(with: original) // Deliberately never resumed; no external traffic.
+        let target = URLRequest(url: URL(string: "https://edge.example.com/segment.ts")!)
+        let response = HTTPURLResponse(url: original.url!, statusCode: 302, httpVersion: nil, headerFields: nil)!
+        let capture = RedirectCapture()
+        let delegate: URLSessionTaskDelegate = exchange
+        delegate.urlSession?(session, task: task, willPerformHTTPRedirection: response, newRequest: target) { capture.set($0) }
+        let redirected = capture.value
+        #expect(redirected?.value(forHTTPHeaderField: "Referer") == "https://first.example.com/")
+        #expect(redirected?.value(forHTTPHeaderField: "Referer") != "https://second.example.com/")
+        #expect(redirected?.value(forHTTPHeaderField: "Range") == "bytes=10-19")
     }
 }
