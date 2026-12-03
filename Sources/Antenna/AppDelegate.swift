@@ -92,6 +92,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                          forceMuted: options.muted, availabilityStore: AvailabilityStore(cacheDirectory: dataDir, isSelfTest: options.isSelfTest, checkAvailability: options.checkAvailability))
         model.isSelfTest = options.isSelfTest
         model.playerController.selfTest = options.isSelfTest
+        if options.isSelfTest, let path = options.regionFixtureCatalog,
+           let bytes = try? Data(contentsOf: URL(fileURLWithPath: path)),
+           let fixture = try? JSONDecoder().decode(Catalog.self, from: bytes) {
+            model.setCatalogForTesting(fixture)
+        }
         regionSettings = RegionSettingsIntegration(model: model, dataDirectory: dataDir,
             testService: options.regionTestService)
         if options.isSelfTest && options.settingsRoundTrip {
@@ -173,6 +178,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             let fullScreen = FullScreenController(window: w, root: root, prefs: model.prefs, selfTest: options.isSelfTest)
             fullScreen.onChange = { [weak self] active in
                 self?.fullScreenMenuItem?.title = active ? "Exit Full Screen" : "Enter Full Screen"
+                self?.model.playerController.setPresentationRequirement(width: w.frame.width, fullScreen: active)
                 self?.onFullScreenPlaybackRequirementChanged(active)
             }
             fullScreenController = fullScreen
@@ -202,6 +208,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         guard let w = notification.object as? PlayerWindow, w === playerWindow, w.isVisible,
               !w.isPlayerFullScreen else { return }
         model.prefs.savedFrame = ScreenGeometry.topLeftRect(fromAppKit: w.frame)
+        model.playerController.setPresentationRequirement(width: w.frame.width, fullScreen: false)
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
