@@ -1,13 +1,9 @@
 # Region routing reliability
 
-Status: **NOT DONE — live verification blocked**. The existing provider Keychain
-entry denied noninteractive access. No soak or switch success is claimed.
+Status: **ARCHITECT-RUN PENDING — real-provider playback, soak, switches, and credential-value history audit**. The existing provider Keychain entry denies noninteractive access in this environment. The manager must not retry it. No real-provider soak or switch success is claimed.
 
 The developer probe uses the same `RegionRouter` → `NordProxyProvider` →
-`ProxyRelay` path intended for the app, with AVPlayer on the main actor. The lane
-baseline does not include player integration; the integrated app must be checked
-separately. Probe CPU and RSS would describe the probe process, excluding shared
-media services, rather than the complete app.
+`ProxyRelay` path used by the integrated app, with AVPlayer on the main actor. The original lane probe remains a developer tool. The architect-run script below measures the actual app process, including CPU, sampled RSS, media advancement, and stalls; shared media services are excluded from app-process resource figures.
 
 ## Live gates
 
@@ -57,7 +53,7 @@ explicit route configuration for CoreMedia `-12865`, including wrapped errors,
 or a URL timeout, lost connection, or connection refusal. Permanent failures do
 not consume a retry. A second recovery returns `false`. The caller must replace
 the failed AVPlayerItem with the same relay URL and resume muted playback. The
-probe does this automatically; app integration remains the manager's gate.
+probe does this automatically; the integrated player performs this replacement without reconfiguring the route or resetting its recovery budget.
 
 Each exchange captures its session, proxy configuration, and forwarded headers
 together. Authentication challenges and redirects therefore retain the original
@@ -81,21 +77,23 @@ Switches record route setup and time from switch request to advancing video,
 including route setup and recovery. The separate injected-error option is marked
 in results and must never be counted as a natural failure reproduction.
 
-## Rerun after authorized Keychain access is available
+## Architect-run gates
 
-Use a round work directory outside the repository for output; never use a real
-preferences or Application Support path. All network launches remain muted.
+Run an already-built bundle; the script builds and installs nothing:
 
 ```sh
-swift build --product relay-probe
-.build/debug/relay-probe --reliability-soak --seconds 1800 --muted --out "$ROUND_WORK/soak.json"
-.build/debug/relay-probe --switch-test US,UK,US,UK,US,UK,US,UK,US,UK,US,UK,US,UK,US,UK,US,UK,US,UK --seconds 3 --muted --out "$ROUND_WORK/switches.json"
-.build/debug/relay-probe --switch-test US,UK,US --seconds 3 --inject-coremedia-failure-at-switch 3 --muted --out "$ROUND_WORK/recovery-control.json"
+scripts/dev/live-region-gates.sh build/Antenna.app quick
+scripts/dev/live-region-gates.sh build/Antenna.app switches
+scripts/dev/live-region-gates.sh build/Antenna.app soak
 ```
 
-Compare exact IP values privately in the raw output. Publish countries and address
-identity comparisons rather than a machine's public IP. The integrated app must
-also prove its own recovery, routing indicators, and playback continuity.
+The app reads its existing Keychain entry itself, with interaction disabled. The script accepts no credentials and never calls the Keychain. Every launch is muted, uses `--frame 300,200,668,376`, and injects temporary preferences and data directories. Output is one compact JSON record per gate with PASS/FAIL and numeric measurements; error records contain only domain/code pairs. Heartbeats go to standard error every 45 seconds. Scratch output is removed on exit.
+
+`quick` checks CNN via US (20 seconds of advancement in 30), BBC via GB, Bloomberg direct, provider Off with no relay and the regional reason, and guide dock/pop-out without a restart. It takes about three minutes. `switches` alternates the two channels 20 times **within one app process**, allowing at most one automatic recovery for each route. It reports individual first-frame times, all failures, success count, median, and worst successful time; at least 19/20 must pass. Each switch has a 40-second deadline. `soak` measures 1,800 seconds, requiring at least 1,700 seconds of media advancement. It reports stalls (no advancement for at least two seconds after playback begins), CPU, and sampled mean/peak RSS. All modes compare public country before, during, and after; missing lookups fail the gate.
+
+Local control mode accepts `ANTENNA_REGION_GATE_FIXTURE`, an isolated directory containing a fake custom-provider configuration and catalog, plus a random `ANTENNA_REGION_GATE_TEST_SERVICE` and optional `ANTENNA_REGION_GATE_TEST_KEYCHAIN`. These hooks work only in self-test. They never select the production Keychain service. A local control is labeled `control:true` and cannot be mistaken for real-provider acceptance.
+
+The real-value history scan also needs architect access. Run `swift scripts/audit-credentials.swift` only in that authorized environment. It emits counts only and includes a positive control; do not print the actual values.
 
 ## Unit controls
 
