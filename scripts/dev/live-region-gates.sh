@@ -3,7 +3,7 @@
 # Usage: scripts/dev/live-region-gates.sh /path/to/Antenna.app quick|switches|soak
 set -eu
 exec python3 - "$@" <<'PY'
-import copy, json, os, pathlib, re, statistics, subprocess, sys, tempfile, time, urllib.request
+import copy, json, os, pathlib, re, statistics, subprocess, sys, tempfile, time, urllib.request, uuid
 
 if len(sys.argv) != 3 or sys.argv[2] not in ('quick', 'switches', 'soak'):
     sys.exit('usage: live-region-gates.sh APP_PATH quick|switches|soak')
@@ -18,6 +18,13 @@ service = os.environ.get('ANTENNA_REGION_GATE_TEST_SERVICE')
 keychain = os.environ.get('ANTENNA_REGION_GATE_TEST_KEYCHAIN')
 if service and not re.fullmatch(r'antenna-settings-test-[0-9a-fA-F-]{36}', service):
     sys.exit('test service must be a throwaway Settings service')
+if service:
+    try:
+        uuid.UUID(service.removeprefix('antenna-settings-test-'))
+    except ValueError:
+        sys.exit('test service must contain a valid UUID')
+if keychain and not service:
+    sys.exit('private test Keychain requires a throwaway service')
 if fixture:
     fixture = pathlib.Path(fixture).resolve()
     configuration = json.loads((fixture / 'region-settings.json').read_text())
