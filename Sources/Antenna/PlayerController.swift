@@ -27,6 +27,7 @@ final class PlayerController: ObservableObject {
     private var routingInProgress = false
     private var routedAttempts = Set<URL>()
     private var routedRecovery = Set<URL>()
+    private var recoveryErrors: [String] = []
     private var playableURL: URL?
     private var lastHTTPStatus: Int?
     private(set) var prefers4K = false
@@ -108,7 +109,7 @@ final class PlayerController: ObservableObject {
     /// Media time when playback first started on the current item, for the self-test's `secondsAdvanced`.
     private(set) var firstPlayingMediaTime: Double?
     /// Every error message seen since the last `play(channel:)`, in order.
-    var errors: [String] { machine.errors }
+    var errors: [String] { recoveryErrors + machine.errors }
     var everUnavailable = false
     private var loadStartedAt: Date?
     /// Seconds from the last load to the first frame playing.
@@ -134,6 +135,7 @@ final class PlayerController: ObservableObject {
         }
         self.channel = channel
         routedAttempts.removeAll(); routedRecovery.removeAll()
+        recoveryErrors.removeAll()
         route = "direct"; routeCountry = ""; routeSetupSeconds = 0
         unavailableReason = nil; lastHTTPStatus = nil
         mpvOnlyStreams.removeAll()
@@ -237,6 +239,7 @@ final class PlayerController: ObservableObject {
             // Keep the same local URL and route; the relay owns the one-session recovery budget.
             let failure = (error as NSError?) ?? URLError(.timedOut) as NSError
             if route == "proxy", !routedRecovery.contains(stream.url), regionRouter?.recoverPlayback(after: failure) == true {
+                recoveryErrors.append(message)
                 routedRecovery.insert(stream.url)
                 let url = playableURL
                 detachItem()
