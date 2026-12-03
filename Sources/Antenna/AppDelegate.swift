@@ -28,6 +28,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private var displayBeforeDock: NSNumber?
     private var channelMenu = NSMenu(title: "Channel")
     private var tempDataDir: URL?
+    private var regionGateProof: RegionGateProof?
 
     init(options: LaunchOptions) {
         self.options = options
@@ -85,7 +86,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                          forceMuted: options.muted, availabilityStore: AvailabilityStore(cacheDirectory: dataDir, isSelfTest: options.isSelfTest, checkAvailability: options.checkAvailability))
         model.isSelfTest = options.isSelfTest
         model.playerController.selfTest = options.isSelfTest
-        regionSettings = RegionSettingsIntegration(model: model, dataDirectory: dataDir)
+        regionSettings = RegionSettingsIntegration(model: model, dataDirectory: dataDir,
+            testService: options.regionTestService)
         if options.isSelfTest && options.settingsRoundTrip {
             Task {
                 let ok: Bool
@@ -116,6 +118,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     private func startPlayback() {
+        if options.isSelfTest, options.regionSwitches != nil { return }
         guard let ch = options.channel else { model.playLaunchChannel(); return }
         if let c = model.channel(id: ch) {
             model.play(c)
@@ -412,6 +415,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     private func runSelfTest() {
         let seconds = options.selfTestSeconds ?? 30
+        if options.regionMeasure || options.regionSwitches != nil {
+            let proof = RegionGateProof(model: model, switches: options.regionSwitches,
+                finish: { [weak self] in self?.finishSelfTest() })
+            regionGateProof = proof
+            proof.start()
+        }
         if options.refreshCatalog || options.quickSwitch != nil {
             model.refreshCatalogIfNeeded(force: options.refreshCatalog)
         } else if options.openGuide || options.showBrowser {
@@ -574,6 +583,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         if let c = continuity {
             result.merge(SelfTestGuide.fields(guide: self, quickSwitch: quickSwitchProbe, continuity: c)) { _, new in new }
         }
+        if let proof = regionGateProof { result.merge(proof.fields()) { _, value in value } }
         if let g = guideController {
             result["guideWindowLevel"] = g.window.level.rawValue
             result["guideLayout"] = g.debugLayout

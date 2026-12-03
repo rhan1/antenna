@@ -41,6 +41,9 @@ struct LaunchOptions {
     var settingsKeychainPhase: String?
     var settingsKeychainService: String?
     var settingsRoundTrip = false
+    var regionSwitches: Int?
+    var regionMeasure = false
+    var regionTestService: String?
 
     var isSelfTest: Bool { selfTestSeconds != nil }
 
@@ -54,6 +57,9 @@ struct LaunchOptions {
         }
         while i < args.count {
             switch args[i] {
+            case "--region-switches": o.regionSwitches = value().flatMap(Int.init)
+            case "--region-measure": o.regionMeasure = true
+            case "--region-test-service": o.regionTestService = value()
             case "--settings-preview": o.settingsPreview = value()
             case "--settings-keychain-phase": o.settingsKeychainPhase = value()
             case "--settings-keychain-service": o.settingsKeychainService = value()
