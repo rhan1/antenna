@@ -82,7 +82,8 @@ public final class ProxyCredentialStore: @unchecked Sendable {
         guard fd >= 0 else { throw ProxyCredentialError.unavailable }
         var info = stat()
         guard fstat(fd, &info) == 0, info.st_uid == getuid(),
-              (create ? fchmod(fd, 0o700) == 0 : (info.st_mode & 0o077) == 0) else {
+              // An Antenna folder made by an earlier build may be group/world readable: tighten it instead of refusing.
+              ((create || (info.st_mode & 0o077) != 0) ? fchmod(fd, 0o700) == 0 : true) else {
             close(fd); throw ProxyCredentialError.unavailable
         }
         return fd

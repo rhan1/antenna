@@ -39,8 +39,9 @@ final class ProxyCredentialStoreTests: XCTestCase {
             XCTAssertThrowsError(try store.save(key: "US", username: "fake", password: "fake"))
             try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: store.file.path)
             try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: directory.path)
-            XCTAssertNil(store.read(key: "nord"))
-            // Saving secures the containing directory before loading the previous file.
+            // A folder left open by an earlier build is tightened on read, not refused.
+            XCTAssertTrue(store.read(key: "nord")?.username == "fake-user")
+            XCTAssertEqual((try FileManager.default.attributesOfItem(atPath: directory.path)[.posixPermissions] as? NSNumber)?.intValue, 0o700)
             try store.save(key: "US", username: "fake", password: "fake")
             XCTAssertTrue(store.read(key: "nord")?.username == "fake-user")
         }
