@@ -537,6 +537,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             "routeFailureReason": pc.unavailableReason ?? "",
             "engine": pc.engineName,
             "engineLoadCount": pc.mpvEngine?.snapshot.loadCount ?? 0,
+            "engineStats": pc.mpvEngine?.snapshot.engineStats ?? [:],
             "engineSetupSeconds": pc.engineSetupSeconds,
             "codecProbeSeconds": pc.codecProbeSeconds,
             "styleMask": playerWindow?.styleMask.rawValue ?? 0,
