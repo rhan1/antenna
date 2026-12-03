@@ -15,7 +15,7 @@ struct RegionStatusView: View {
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(.white.opacity(0.9))
                 if let reason = controller.unavailableReason {
-                    Text("Not available in your region")
+                    Text(reason == "Region server refused the saved login" ? reason : "Not available in your region")
                         .font(.system(size: 11)).foregroundStyle(.white.opacity(0.75))
                     if reason.hasPrefix("No server for ") {
                         Text(reason).font(.system(size: 11)).foregroundStyle(.white.opacity(0.75))

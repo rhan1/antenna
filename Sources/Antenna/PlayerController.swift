@@ -76,6 +76,7 @@ final class PlayerController: ObservableObject {
     func recordDecodedFrame() {
         guard !observedSuccess, let stream = currentStream else { return }
         observedSuccess = true
+        unavailableReason = nil
         onPlaybackObservation?(stream, true, route != "direct", lastHTTPStatus)
     }
     private var currentStream: StreamSource? {
