@@ -93,7 +93,7 @@ with tempfile.TemporaryDirectory(prefix='antenna-region-gates-') as scratch:
         try:
             while process.poll() is None:
                 now = time.monotonic()
-                if during is None and now - start >= seconds / 2:
+                if during is None and now - start >= (min(10, seconds / 2) if mode == 'switches' else seconds / 2):
                     during = country()
                 if now >= next_heartbeat:
                     print('HEARTBEAT gate=' + label + ' elapsed=' + str(int(now - start)), file=sys.stderr, flush=True)

@@ -557,6 +557,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     /// Writes the window's own image; the live picture is composited from the last decoded frame
     /// (the IOSurface-backed video layer does not render through cacheDisplay).
     private func writeShot(_ w: NSWindow, to path: String) -> Bool {
+        if options.isSelfTest, options.settingsPreview != nil,
+           let controller = regionSettings?.controller, controller.window === w {
+            Task { _ = await controller.writeSelfTestShot(to: URL(fileURLWithPath: path)) }
+            return true
+        }
         let frame = model.playerController.latestFrameImage()
         if let root = rootView, root.window === w, let content = w.contentView {
             let video = content.convert(root.videoRectForShot, from: root)
