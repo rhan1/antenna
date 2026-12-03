@@ -25,8 +25,8 @@ final class AppModel: ObservableObject {
     }
     func routingDidChange() { let value = availability; availability = value }
     func setRoutingOverride(_ mode: RoutingMode?, channelID: String) {
+        if let onRoutingOverride { onRoutingOverride(channelID, mode); return }
         regionRouter.settings.channelOverrides[channelID] = mode
-        onRoutingOverride?(channelID, mode)
         routingDidChange()
         if current?.id == channelID, let current { play(current) }
     }
