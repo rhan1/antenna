@@ -10,7 +10,7 @@ import Foundation
     private let finish: () -> Void
     private var timer: Timer?
     private let began = Date()
-    private let initialCPU = Self.cpu()
+    private let initialCPU = RegionGateProof.cpu()
     private var rss: [UInt64] = []
     private var advanced: Double = 0
     private var previousMedia: Double = 0
