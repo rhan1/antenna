@@ -169,9 +169,21 @@ final class AppModel: ObservableObject {
         play(favs[index])
     }
 
-    /// Last channel watched, or Bloomberg TV+ on first launch.
+    /// Resolve the launch reference from the cached or refreshed catalog before falling back offline.
     func playLaunchChannel() {
-        if let c = prefs.launchChannel(in: catalog) { play(c) }
+        if let saved = prefs.lastChannelID.flatMap({ catalog.channel(id: $0) }) {
+            play(saved)
+        } else if let first = catalog.channel(id: Seed.firstLaunchChannelID) {
+            play(first)
+        } else {
+            refreshCatalogIfNeeded()
+            Task { [weak self] in
+                guard let self else { return }
+                await self.catalogRefreshTask?.value
+                guard self.current == nil else { return }
+                if let channel = self.prefs.launchChannel(in: self.catalog) { self.play(channel) }
+            }
+        }
     }
 
     func stopPlayback() { playerController.stop() }

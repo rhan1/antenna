@@ -131,24 +131,21 @@ public enum MPVEnginePolicy {
         return 0
     }
 
-    /// Apply to both seed and catalog Plus rows before selecting stream zero.
-    /// In the AV-only build return the exact original ordering and metadata.
+    /// Rank only catalog-supplied streams; preserve their request metadata and stable ties.
     public static func streams(for channel: Channel, mpvAvailable: Bool) -> [StreamSource] {
-        guard mpvAvailable, channel.id == "bloomberg-plus" || channel.id == "BloombergTV.us@Plus" else {
-            return channel.streams
+        guard channel.id == Seed.firstLaunchChannelID else { return channel.streams }
+        func rank(_ stream: StreamSource) -> Int {
+            let properties = (stream.url.path + " " + (stream.quality ?? "")).lowercased()
+            let highResolution = stream.qualityLines >= 2160 ||
+                ["2160", "hevc", "h265", "h.265", "hev1", "hvc1"].contains { properties.contains($0) }
+            let h264 = ["h264", "h.264", "avc"].contains { properties.contains($0) } ||
+                (!highResolution && stream.qualityLines > 0 && stream.qualityLines <= 1080)
+            if mpvAvailable { return highResolution ? 0 : (h264 ? 1 : 2) }
+            return h264 ? 0 : (highResolution ? 2 : 1)
         }
-        let preferred = [StreamSource(url: URL(string: Seed.plus4K)!, quality: "2160p"),
-                         StreamSource(url: URL(string: Seed.plusH264)!, quality: "1080p")]
-        func key(_ url: URL) -> String {
-            var components = URLComponents(url: url, resolvingAgainstBaseURL: false)
-            if let host = components?.host?.lowercased() {
-                components?.host = host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
-            }
-            return components?.string ?? url.absoluteString
-        }
-        var seen = Set<String>()
-        return (preferred.map { wanted in
-            channel.streams.first { key($0.url) == key(wanted.url) } ?? wanted
-        } + channel.streams).filter { seen.insert(key($0.url)).inserted }
+        return channel.streams.enumerated().sorted {
+            let lhs = rank($0.element), rhs = rank($1.element)
+            return lhs == rhs ? $0.offset < $1.offset : lhs < rhs
+        }.map(\.element)
     }
 }

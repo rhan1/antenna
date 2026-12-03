@@ -37,12 +37,17 @@ final class CatalogTests: XCTestCase {
         let row = try XCTUnwrap(c.channel(id: "a@Extra")); XCTAssertEqual(row.name, "Special"); XCTAssertEqual(row.streams.map(\.quality), ["1080p", "720p"]); XCTAssertEqual(row.logoURL?.absoluteString, "https://a.test/large.png"); XCTAssertFalse(row.altNames.contains("Special"))
     }
     func testSeedMerge() {
-        let seedURL = Seed.channels[0].streams[1].url
-        let fallback = StreamSource(url: URL(string: "https://fallback.test/a.m3u8")!)
-        let match = Channel(id: "BloombergTV.us@Plus", name: "Plus", logoURL: URL(string: "https://a.test/logo.png"), streams: [StreamSource(url: seedURL), fallback])
-        let duplicate = Channel(id: "duplicate", name: "Duplicate", streams: [StreamSource(url: URL(string: "https://bloomberg.com/media-manifest/streams/us.m3u8")!)])
-        let merged = Seed.merge(seed: Seed.channels, into: Catalog(channels: [match, duplicate]))
-        XCTAssertEqual(Array(merged.channels.prefix(6)).map(\.id), Seed.favoriteIDs); XCTAssertEqual(merged.channels[0].streams.count, 3); XCTAssertEqual(merged.channels[0].streams.first?.url.absoluteString, Seed.plusH264); XCTAssertEqual(merged.channels[0].streams.last, fallback); XCTAssertNotNil(merged.channels[0].logoURL); XCTAssertNil(merged.channel(id: match.id)); XCTAssertNil(merged.channel(id: duplicate.id))
+        let seeds = [Channel(id: "bloomberg-us", name: "US", streams: [
+            StreamSource(url: URL(string: "https://example.com/us.m3u8")!)], isSeed: true)]
+        let fallback = StreamSource(url: URL(string: "https://example.com/fallback.m3u8")!)
+        let match = Channel(id: "BloombergTV.us@US", name: "US catalog", logoURL: URL(string: "https://example.com/logo.png"), streams: seeds[0].streams + [fallback])
+        let duplicate = Channel(id: "duplicate", name: "Duplicate", streams: seeds[0].streams)
+        let first = FirstLaunchFixture.channel
+        let merged = Seed.merge(seed: seeds, into: Catalog(channels: [match, first, duplicate]))
+        XCTAssertEqual(merged.channels.map(\.id), [Seed.firstLaunchChannelID, "bloomberg-us"])
+        XCTAssertEqual(merged.channels[0], first)
+        XCTAssertEqual(merged.channels[1].streams, seeds[0].streams + [fallback])
+        XCTAssertNotNil(merged.channels[1].logoURL)
     }
     struct Fake: CatalogFetcher {
         let offline: Bool
@@ -60,7 +65,7 @@ final class CatalogTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: dir) }
         let time = Date(timeIntervalSince1970: 1_700_000_000)
         let offline = CatalogStore(cacheDirectory: dir, fetcher: Fake(offline: true), now: { time })
-        XCTAssertEqual(offline.loadCached().channels.map(\.id), Seed.favoriteIDs)
+        XCTAssertEqual(offline.loadCached().channels.map(\.id), Seed.channels.map(\.id))
         do { _ = try await offline.refresh(); XCTFail("Expected failure") } catch {}
         XCTAssertFalse(FileManager.default.fileExists(atPath: dir.appendingPathComponent("catalog.json").path))
         let online = CatalogStore(cacheDirectory: dir, fetcher: Fake(offline: false), now: { time })
@@ -91,6 +96,6 @@ final class CatalogTests: XCTestCase {
         let adult = Set(raw.filter { $0["is_nsfw"] as? Bool == true }.compactMap { $0["id"] as? String })
         let nsfw = merged.channels.filter { $0.iptvChannelID.map(adult.contains) ?? false }.count
         print("LIVE rows=\(merged.channels.count) bloombergHits=\(hits.count) bareIP=\(bare) nsfw=\(nsfw)")
-        XCTAssertGreaterThanOrEqual(merged.channels.count, 8000); XCTAssertGreaterThanOrEqual(hits.count, 8); XCTAssertTrue(hits.contains { ([$0.name] + $0.altNames).contains { $0.localizedCaseInsensitiveContains("Bloomberg TV +") } }); XCTAssertEqual(bare, 0); XCTAssertGreaterThan(nsfw, 0)
+        XCTAssertGreaterThanOrEqual(merged.channels.count, 8000); XCTAssertGreaterThanOrEqual(hits.count, 8); XCTAssertTrue(hits.contains { $0.id == Seed.firstLaunchChannelID }); XCTAssertEqual(bare, 0); XCTAssertGreaterThan(nsfw, 0)
     }
 }

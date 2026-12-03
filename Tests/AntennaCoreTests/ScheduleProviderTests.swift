@@ -30,13 +30,13 @@ final class ScheduleProviderTests: XCTestCase {
     func testCoverageOfSeedChannels() {
         let provider = XMLTVProvider(mappings: XMLTVProvider.verifiedMappings, fetcher: { _ in Data() })
         func seed(_ id: String) -> Channel { Seed.channels.first { $0.id == id }! }
-        XCTAssertTrue(provider.covers(seed("bloomberg-plus")))
+        XCTAssertTrue(provider.covers(FirstLaunchFixture.channel))
         XCTAssertFalse(provider.covers(seed("bloomberg-us"))) // its only source has generic titles: no schedule text
         XCTAssertTrue(provider.covers(seed("bloomberg-eu")))
         XCTAssertTrue(provider.covers(seed("bloomberg-originals")))
         XCTAssertFalse(provider.covers(seed("bloomberg-asia")))  // no verified source
         XCTAssertFalse(provider.covers(seed("bloomberg-aus")))
-        XCTAssertEqual(XMLTVProvider.feed(of: seed("bloomberg-plus")), "Plus")
+        XCTAssertEqual(XMLTVProvider.feed(of: FirstLaunchFixture.channel), "Plus")
         let plusRow = Channel(id: "BloombergTV.us@Plus", name: "x", streams: [], iptvChannelID: "BloombergTV.us")
         let asiaRow = Channel(id: "BloombergTV.us@Asia", name: "x", streams: [], iptvChannelID: "BloombergTV.us")
         let bbc = Channel(id: "BBCNews.uk@HD", name: "BBC News", streams: [], iptvChannelID: "BBCNews.uk")
@@ -61,13 +61,13 @@ final class ScheduleProviderTests: XCTestCase {
         let calls = Calls()
         let provider = XMLTVProvider(mappings: XMLTVProvider.verifiedMappings, fetcher: { url in
             calls.urls.append(url)
-            if url.absoluteString.contains("SamsungTVPlus/gb") { return emptyGz } // first source has nothing
+            if url.absoluteString == XMLTVProvider.guideGB { return emptyGz } // first source has nothing
             return gz
         })
-        let plus = Seed.channels[0]
+        let plus = FirstLaunchFixture.channel
         let programs = try await provider.programs(for: plus)
         XCTAssertEqual(programs.map(\.title), ["Pluto Show", "Pluto Next"])
-        XCTAssertEqual(calls.urls.map(\.absoluteString), [XMLTVProvider.samsungGB, XMLTVProvider.plutoUS])
+        XCTAssertEqual(calls.urls.map(\.absoluteString), [XMLTVProvider.guideGB, XMLTVProvider.plutoUS])
         _ = try await provider.programs(for: plus) // files are cached: no new downloads
         XCTAssertEqual(calls.urls.count, 2)
         let service = ScheduleService(providers: [provider], now: { XMLTVParser.parseDate("20261202153000 +0000")! })

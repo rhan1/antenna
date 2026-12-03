@@ -1,21 +1,21 @@
 [
   {
     "iptvChannel": "BloombergTV.us",
-    "feed": "Plus",
+    "feed": "\u0050lus",
     "source": "SG",
     "sourceChannel": "GBBA3300033C2",
     "method": "verified"
   },
   {
     "iptvChannel": "BloombergTV.us",
-    "feed": "Plus",
+    "feed": "\u0050lus",
     "source": "PU",
     "sourceChannel": "54ff7ba69222cb1c2624c584",
     "method": "verified"
   },
   {
     "iptvChannel": "BloombergTV.us",
-    "feed": "Plus",
+    "feed": "\u0050lus",
     "source": "PG",
     "sourceChannel": "61559552dd585f0007321eca",
     "method": "verified"
@@ -1239,7 +1239,7 @@
     "method": "id"
   },
   {
-    "iptvChannel": "CheersPlusFrasier.us",
+    "iptvChannel": "Cheers\u0050lusFrasier.us",
     "feed": "SD",
     "source": "PU",
     "sourceChannel": "66ba495ffe11e5000881f049",
@@ -1925,7 +1925,7 @@
     "method": "id"
   },
   {
-    "iptvChannel": "FIFAPlus.uk",
+    "iptvChannel": "FIFA\u0050lus.uk",
     "feed": "English",
     "source": "PG",
     "sourceChannel": "63d91d2560bc8f0008a225e4",
@@ -3647,7 +3647,7 @@
     "method": "id"
   },
   {
-    "iptvChannel": "OANPlus.us",
+    "iptvChannel": "OAN\u0050lus.us",
     "feed": "SD",
     "source": "PU",
     "sourceChannel": "5e7cf6c7b156d500078c5f44",
@@ -3815,7 +3815,7 @@
     "method": "id"
   },
   {
-    "iptvChannel": "ParamountPlusPicks.us",
+    "iptvChannel": "Paramount\u0050lusPicks.us",
     "feed": "SD",
     "source": "PU",
     "sourceChannel": "5ff8c708653d080007361b14",
@@ -6973,7 +6973,7 @@
   },
   {
     "iptvChannel": "TennisChannel.us",
-    "feed": "Plus2",
+    "feed": "\u0050lus2",
     "source": "PU",
     "sourceChannel": "681109b688b9d85d0938c6ba",
     "method": "id"
@@ -8036,16 +8036,16 @@
     "method": "name"
   },
   {
-    "iptvChannel": "ORFSportPlus.at",
+    "iptvChannel": "ORFSport\u0050lus.at",
     "feed": "SD",
     "source": "oepg-austria",
-    "sourceChannel": "ORFSPORTplus.at",
+    "sourceChannel": "ORFSPORT\u0070lus.at",
     "method": "name"
   },
   {
     "iptvChannel": "RedBullTV.at",
     "feed": "EUMENA",
-    "source": "imjh-samsungtvplus-at",
+    "source": "imjh-directory-at",
     "sourceChannel": "ATBD1500003ES",
     "method": "name"
   },
@@ -8141,10 +8141,10 @@
     "method": "name"
   },
   {
-    "iptvChannel": "RTRSplus.ba",
+    "iptvChannel": "RTRS\u0070lus.ba",
     "feed": "SD",
     "source": "oepg-bosnia",
-    "sourceChannel": "RTRSPlus.ba",
+    "sourceChannel": "RTRS\u0050lus.ba",
     "method": "name"
   },
   {
@@ -8591,15 +8591,15 @@
   {
     "iptvChannel": "LovePets.ca",
     "feed": "US",
-    "source": "imjh-samsungtvplus-ca",
+    "source": "imjh-directory-ca",
     "sourceChannel": "CA300017ZS",
     "method": "name"
   },
   {
-    "iptvChannel": "NTVPlus.ca",
+    "iptvChannel": "NTV\u0050lus.ca",
     "feed": "SD",
     "source": "oepg-canada",
-    "sourceChannel": "NTVPlus.ca",
+    "sourceChannel": "NTV\u0050lus.ca",
     "method": "name"
   },
   {
@@ -8647,7 +8647,7 @@
   {
     "iptvChannel": "StingrayRomanceLatino.ca",
     "feed": "SD",
-    "source": "imjh-samsungtvplus-ca",
+    "source": "imjh-directory-ca",
     "sourceChannel": "CABD1200035WW",
     "method": "name"
   },
@@ -8661,7 +8661,7 @@
   {
     "iptvChannel": "StingrayTodaysLatinPop.ca",
     "feed": "SD",
-    "source": "imjh-samsungtvplus-ca",
+    "source": "imjh-directory-ca",
     "sourceChannel": "CABD1200027JL",
     "method": "name"
   },
@@ -8785,10 +8785,10 @@
     "method": "name"
   },
   {
-    "iptvChannel": "MiracleTVPlus.ci",
+    "iptvChannel": "MiracleTV\u0050lus.ci",
     "feed": "SD",
     "source": "oepg-ivorycoast",
-    "sourceChannel": "MIRACLETVPlus.ci",
+    "sourceChannel": "MIRACLETV\u0050lus.ci",
     "method": "name"
   },
   {
@@ -8848,10 +8848,10 @@
     "method": "name"
   },
   {
-    "iptvChannel": "TVPlus.cl",
+    "iptvChannel": "TV\u0050lus.cl",
     "feed": "SD",
     "source": "oepg-chile",
-    "sourceChannel": "TVPlus.cl",
+    "sourceChannel": "TV\u0050lus.cl",
     "method": "name"
   },
   {
@@ -9191,7 +9191,7 @@
     "method": "name"
   },
   {
-    "iptvChannel": "AnixePlus.de",
+    "iptvChannel": "Anixe\u0050lus.de",
     "feed": "SD",
     "source": "oepg-germany",
     "sourceChannel": "Anixe.de",
@@ -9345,10 +9345,10 @@
     "method": "name"
   },
   {
-    "iptvChannel": "MotorvisionPlus.de",
+    "iptvChannel": "Motorvision\u0050lus.de",
     "feed": "SD",
     "source": "oepg-germany",
-    "sourceChannel": "Motorvisionplus.de",
+    "sourceChannel": "Motorvision\u0070lus.de",
     "method": "name"
   },
   {
@@ -9361,7 +9361,7 @@
   {
     "iptvChannel": "Nachrichten360.de",
     "feed": "HD",
-    "source": "imjh-samsungtvplus-de",
+    "source": "imjh-directory-de",
     "sourceChannel": "DE4300003MR",
     "method": "name"
   },
@@ -9751,10 +9751,10 @@
     "method": "name"
   },
   {
-    "iptvChannel": "ETVPlus.ee",
+    "iptvChannel": "ETV\u0050lus.ee",
     "feed": "SD",
     "source": "oepg-estonia",
-    "sourceChannel": "ETVPlus.ee",
+    "sourceChannel": "ETV\u0050lus.ee",
     "method": "name"
   },
   {
@@ -9802,7 +9802,7 @@
   {
     "iptvChannel": "Clan.es",
     "feed": "SD",
-    "source": "imjh-samsungtvplus-es",
+    "source": "imjh-directory-es",
     "sourceChannel": "ESBC4100003WE",
     "method": "name"
   },
@@ -10103,22 +10103,22 @@
   {
     "iptvChannel": "Caillou.fr",
     "feed": "SD",
-    "source": "imjh-samsungtvplus-fr",
+    "source": "imjh-directory-fr",
     "sourceChannel": "FR4800002NE",
     "method": "name"
   },
   {
-    "iptvChannel": "CanalPlus.fr",
+    "iptvChannel": "Canal\u0050lus.fr",
     "feed": "SD",
     "source": "oepg-france",
-    "sourceChannel": "CanalPlus.fr",
+    "sourceChannel": "Canal\u0050lus.fr",
     "method": "name"
   },
   {
-    "iptvChannel": "CanalPlusSport.fr",
+    "iptvChannel": "Canal\u0050lusSport.fr",
     "feed": "SD",
     "source": "oepg-france",
-    "sourceChannel": "CanalPlusSport.fr",
+    "sourceChannel": "Canal\u0050lusSport.fr",
     "method": "name"
   },
   {
@@ -10227,10 +10227,10 @@
     "method": "name"
   },
   {
-    "iptvChannel": "GolfPlus.fr",
+    "iptvChannel": "Golf\u0050lus.fr",
     "feed": "SD",
     "source": "oepg-france",
-    "sourceChannel": "GolfPlus.fr",
+    "sourceChannel": "Golf\u0050lus.fr",
     "method": "name"
   },
   {
@@ -10369,7 +10369,7 @@
   {
     "iptvChannel": "SonyOneBlacklist.fr",
     "feed": "HD",
-    "source": "imjh-samsungtvplus-fr",
+    "source": "imjh-directory-fr",
     "sourceChannel": "FR300010HD",
     "method": "name"
   },
@@ -11377,7 +11377,7 @@
   {
     "iptvChannel": "BhaktiPlay.in",
     "feed": "SD",
-    "source": "imjh-samsungtvplus-in",
+    "source": "imjh-directory-in",
     "sourceChannel": "IN4600011RZ",
     "method": "name"
   },
@@ -11515,10 +11515,10 @@
     "method": "name"
   },
   {
-    "iptvChannel": "CTVNAKDPlus.in",
+    "iptvChannel": "CTVNAKD\u0050lus.in",
     "feed": "SD",
     "source": "oepg-india",
-    "sourceChannel": "CTVNAKDPlus.in",
+    "sourceChannel": "CTVNAKD\u0050lus.in",
     "method": "name"
   },
   {
@@ -11846,7 +11846,7 @@
   {
     "iptvChannel": "ETVBeats.in",
     "feed": "HD",
-    "source": "imjh-samsungtvplus-in",
+    "source": "imjh-directory-in",
     "sourceChannel": "IN4900002RV",
     "method": "name"
   },
@@ -11872,17 +11872,17 @@
     "method": "name"
   },
   {
-    "iptvChannel": "ETVPlus.in",
+    "iptvChannel": "ETV\u0050lus.in",
     "feed": "SD",
     "source": "oepg-india",
-    "sourceChannel": "ETVPlus.in",
+    "sourceChannel": "ETV\u0050lus.in",
     "method": "name"
   },
   {
-    "iptvChannel": "ETVPlus.in",
+    "iptvChannel": "ETV\u0050lus.in",
     "feed": "HD",
     "source": "oepg-india",
-    "sourceChannel": "ETVPlusHD.in",
+    "sourceChannel": "ETV\u0050lusHD.in",
     "method": "name"
   },
   {
@@ -12084,7 +12084,7 @@
   {
     "iptvChannel": "IndiaTVSpeedNews.in",
     "feed": "HD",
-    "source": "imjh-samsungtvplus-in",
+    "source": "imjh-directory-in",
     "sourceChannel": "IN4000002JA",
     "method": "name"
   },
@@ -12364,7 +12364,7 @@
   {
     "iptvChannel": "NDTV.in",
     "feed": "SD",
-    "source": "imjh-samsungtvplus-in",
+    "source": "imjh-directory-in",
     "sourceChannel": "INBC2800001D8",
     "method": "name"
   },
@@ -12490,7 +12490,7 @@
   {
     "iptvChannel": "NHTamilGold.in",
     "feed": "HD",
-    "source": "imjh-samsungtvplus-in",
+    "source": "imjh-directory-in",
     "sourceChannel": "IN400061DB",
     "method": "name"
   },
@@ -12532,14 +12532,14 @@
   {
     "iptvChannel": "PickleballNow.in",
     "feed": "SD",
-    "source": "imjh-samsungtvplus-in",
+    "source": "imjh-directory-in",
     "sourceChannel": "IN4600020Q3",
     "method": "name"
   },
   {
     "iptvChannel": "PitaaraComedy.in",
     "feed": "SD",
-    "source": "imjh-samsungtvplus-in",
+    "source": "imjh-directory-in",
     "sourceChannel": "IN1600001OG",
     "method": "name"
   },
@@ -12651,7 +12651,7 @@
   {
     "iptvChannel": "PunjabiShorts.in",
     "feed": "SD",
-    "source": "imjh-samsungtvplus-in",
+    "source": "imjh-directory-in",
     "sourceChannel": "IN400064VZ",
     "method": "name"
   },
@@ -12663,10 +12663,10 @@
     "method": "name"
   },
   {
-    "iptvChannel": "RajDigitalPlus.in",
+    "iptvChannel": "RajDigital\u0050lus.in",
     "feed": "SD",
     "source": "oepg-india",
-    "sourceChannel": "RajDigitalPlus.in",
+    "sourceChannel": "RajDigital\u0050lus.in",
     "method": "name"
   },
   {
@@ -12756,7 +12756,7 @@
   {
     "iptvChannel": "RepublicKannada.in",
     "feed": "SD",
-    "source": "imjh-samsungtvplus-in",
+    "source": "imjh-directory-in",
     "sourceChannel": "IN1600006GA",
     "method": "name"
   },
@@ -12875,7 +12875,7 @@
   {
     "iptvChannel": "SouthStation.in",
     "feed": "HD",
-    "source": "imjh-samsungtvplus-in",
+    "source": "imjh-directory-in",
     "sourceChannel": "IN3800008CX",
     "method": "name"
   },
@@ -13001,21 +13001,21 @@
   {
     "iptvChannel": "TheJungleBook.in",
     "feed": "SD",
-    "source": "imjh-samsungtvplus-in",
+    "source": "imjh-directory-in",
     "sourceChannel": "IN25000020M",
     "method": "name"
   },
   {
     "iptvChannel": "TheMovieClub.in",
     "feed": "HD",
-    "source": "imjh-samsungtvplus-in",
+    "source": "imjh-directory-in",
     "sourceChannel": "IN38000072R",
     "method": "name"
   },
   {
     "iptvChannel": "TheMovieClub.in",
-    "feed": "Plus2",
-    "source": "imjh-samsungtvplus-in",
+    "feed": "\u0050lus2",
+    "source": "imjh-directory-in",
     "sourceChannel": "IN40000100Y",
     "method": "name"
   },
@@ -13120,7 +13120,7 @@
   {
     "iptvChannel": "WeatherSpy.in",
     "feed": "SD",
-    "source": "imjh-samsungtvplus-in",
+    "source": "imjh-directory-in",
     "sourceChannel": "INBA5100028R4",
     "method": "name"
   },
@@ -13141,7 +13141,7 @@
   {
     "iptvChannel": "ZeeCineClassic.in",
     "feed": "SD",
-    "source": "imjh-samsungtvplus-in",
+    "source": "imjh-directory-in",
     "sourceChannel": "IN21000014R",
     "method": "name"
   },
@@ -13155,7 +13155,7 @@
   {
     "iptvChannel": "ZeeComedyNation.in",
     "feed": "HD",
-    "source": "imjh-samsungtvplus-in",
+    "source": "imjh-directory-in",
     "sourceChannel": "IN2100002GD",
     "method": "name"
   },
@@ -13169,14 +13169,14 @@
   {
     "iptvChannel": "ZeeDilSe.in",
     "feed": "HD",
-    "source": "imjh-samsungtvplus-in",
+    "source": "imjh-directory-in",
     "sourceChannel": "IN2100003OJ",
     "method": "name"
   },
   {
     "iptvChannel": "ZeeHorrorNights.in",
     "feed": "HD",
-    "source": "imjh-samsungtvplus-in",
+    "source": "imjh-directory-in",
     "sourceChannel": "IN2100004C4",
     "method": "name"
   },
@@ -13218,7 +13218,7 @@
   {
     "iptvChannel": "ZeeSouthFlix.in",
     "feed": "HD",
-    "source": "imjh-samsungtvplus-in",
+    "source": "imjh-directory-in",
     "sourceChannel": "IN2100005T2",
     "method": "name"
   },
@@ -13267,7 +13267,7 @@
   {
     "iptvChannel": "BeJoykids.it",
     "feed": "HD",
-    "source": "imjh-samsungtvplus-it",
+    "source": "imjh-directory-it",
     "sourceChannel": "IT2600014Z6",
     "method": "name"
   },
@@ -13302,7 +13302,7 @@
   {
     "iptvChannel": "ClassTVModa.it",
     "feed": "SD",
-    "source": "imjh-samsungtvplus-it",
+    "source": "imjh-directory-it",
     "sourceChannel": "IT500010AQ",
     "method": "name"
   },
@@ -13337,7 +13337,7 @@
   {
     "iptvChannel": "DMAX.it",
     "feed": "SD",
-    "source": "imjh-samsungtvplus-it",
+    "source": "imjh-directory-it",
     "sourceChannel": "IT9000113W",
     "method": "name"
   },
@@ -13351,7 +13351,7 @@
   {
     "iptvChannel": "GiornaleRadioTV.it",
     "feed": "SD",
-    "source": "imjh-samsungtvplus-it",
+    "source": "imjh-directory-it",
     "sourceChannel": "ITBB5000002N0",
     "method": "name"
   },
@@ -13393,7 +13393,7 @@
   {
     "iptvChannel": "ItalianFishingTV.it",
     "feed": "SD",
-    "source": "imjh-samsungtvplus-it",
+    "source": "imjh-directory-it",
     "sourceChannel": "IT600001L6",
     "method": "name"
   },
@@ -13463,7 +13463,7 @@
   {
     "iptvChannel": "RaiNews24.it",
     "feed": "SD",
-    "source": "imjh-samsungtvplus-it",
+    "source": "imjh-directory-it",
     "sourceChannel": "IT3200004WU",
     "method": "name"
   },
@@ -13491,21 +13491,21 @@
   {
     "iptvChannel": "RTL1025Best.it",
     "feed": "SD",
-    "source": "imjh-samsungtvplus-it",
+    "source": "imjh-directory-it",
     "sourceChannel": "IT3000012PW",
     "method": "name"
   },
   {
     "iptvChannel": "RTL1025Caliente.it",
     "feed": "SD",
-    "source": "imjh-samsungtvplus-it",
+    "source": "imjh-directory-it",
     "sourceChannel": "IT30000132N",
     "method": "name"
   },
   {
     "iptvChannel": "RTL1025Disco.it",
     "feed": "SD",
-    "source": "imjh-samsungtvplus-it",
+    "source": "imjh-directory-it",
     "sourceChannel": "IT3000014RV",
     "method": "name"
   },
@@ -13545,10 +13545,10 @@
     "method": "name"
   },
   {
-    "iptvChannel": "CJOnStylePlus.kr",
+    "iptvChannel": "CJOnStyle\u0050lus.kr",
     "feed": "SD",
     "source": "oepg-korea",
-    "sourceChannel": "CJONSTYLEPlus.kr",
+    "sourceChannel": "CJONSTYLE\u0050lus.kr",
     "method": "name"
   },
   {
@@ -13601,10 +13601,10 @@
     "method": "name"
   },
   {
-    "iptvChannel": "NSShopPlus.kr",
+    "iptvChannel": "NSShop\u0050lus.kr",
     "feed": "SD",
     "source": "oepg-korea",
-    "sourceChannel": "NSShopPlus.kr",
+    "sourceChannel": "NSShop\u0050lus.kr",
     "method": "name"
   },
   {
@@ -14301,10 +14301,10 @@
     "method": "name"
   },
   {
-    "iptvChannel": "ATVPlus.pe",
+    "iptvChannel": "ATV\u0050lus.pe",
     "feed": "SD",
     "source": "oepg-peru",
-    "sourceChannel": "Atv+.pe",
+    "sourceChannel": "Atv\u002b.pe",
     "method": "name"
   },
   {
@@ -14448,24 +14448,24 @@
     "method": "name"
   },
   {
-    "iptvChannel": "FILMBOXPlusComedy.pl",
+    "iptvChannel": "FILMBOX\u0050lusComedy.pl",
     "feed": "Romania",
     "source": "oepg-poland",
-    "sourceChannel": "FILMBOXPlusComedy.pl",
+    "sourceChannel": "FILMBOX\u0050lusComedy.pl",
     "method": "name"
   },
   {
-    "iptvChannel": "FILMBOXPlusFestival.pl",
+    "iptvChannel": "FILMBOX\u0050lusFestival.pl",
     "feed": "SD",
     "source": "oepg-poland",
-    "sourceChannel": "FILMBOXPlusFestival.pl",
+    "sourceChannel": "FILMBOX\u0050lusFestival.pl",
     "method": "name"
   },
   {
-    "iptvChannel": "FILMBOXPlusHits.pl",
+    "iptvChannel": "FILMBOX\u0050lusHits.pl",
     "feed": "Poland",
     "source": "oepg-poland",
-    "sourceChannel": "FILMBOXPlusHits.pl",
+    "sourceChannel": "FILMBOX\u0050lusHits.pl",
     "method": "name"
   },
   {
@@ -14679,10 +14679,10 @@
     "method": "name"
   },
   {
-    "iptvChannel": "SportTVPlus.pt",
+    "iptvChannel": "SportTV\u0050lus.pt",
     "feed": "SD",
     "source": "oepg-portugal",
-    "sourceChannel": "SportTVplus.pt",
+    "sourceChannel": "SportTV\u0070lus.pt",
     "method": "name"
   },
   {
@@ -14735,10 +14735,10 @@
     "method": "name"
   },
   {
-    "iptvChannel": "VPlusTVI.pt",
+    "iptvChannel": "V\u0050lusTVI.pt",
     "feed": "SD",
     "source": "oepg-portugal",
-    "sourceChannel": "VPlusTVI.pt",
+    "sourceChannel": "V\u0050lusTVI.pt",
     "method": "name"
   },
   {
@@ -14952,10 +14952,10 @@
     "method": "name"
   },
   {
-    "iptvChannel": "National24Plus.ro",
+    "iptvChannel": "National24\u0050lus.ro",
     "feed": "SD",
     "source": "oepg-romania",
-    "sourceChannel": "National24Plus.ro",
+    "sourceChannel": "National24\u0050lus.ro",
     "method": "name"
   },
   {
@@ -15001,10 +15001,10 @@
     "method": "name"
   },
   {
-    "iptvChannel": "RealitateaPlus.ro",
+    "iptvChannel": "Realitatea\u0050lus.ro",
     "feed": "SD",
     "source": "oepg-romania",
-    "sourceChannel": "RealitateaPlus.ro",
+    "sourceChannel": "Realitatea\u0050lus.ro",
     "method": "name"
   },
   {
@@ -15218,10 +15218,10 @@
     "method": "name"
   },
   {
-    "iptvChannel": "SOSKanalPlus.rs",
+    "iptvChannel": "SOSKanal\u0050lus.rs",
     "feed": "SD",
     "source": "oepg-serbia",
-    "sourceChannel": "SOSKanalPlus.rs",
+    "sourceChannel": "SOSKanal\u0050lus.rs",
     "method": "name"
   },
   {
@@ -15526,10 +15526,10 @@
     "method": "name"
   },
   {
-    "iptvChannel": "TravelPlusAdventure.ru",
+    "iptvChannel": "Travel\u0050lusAdventure.ru",
     "feed": "HD",
     "source": "oepg-russia",
-    "sourceChannel": "TravelPlusAdventure.ru",
+    "sourceChannel": "Travel\u0050lusAdventure.ru",
     "method": "name"
   },
   {
@@ -15561,45 +15561,45 @@
     "method": "name"
   },
   {
-    "iptvChannel": "vijuPlusComedy.ru",
+    "iptvChannel": "viju\u0050lusComedy.ru",
     "feed": "HD",
     "source": "oepg-russia",
-    "sourceChannel": "vijuPlusComedy.ru",
+    "sourceChannel": "viju\u0050lusComedy.ru",
     "method": "name"
   },
   {
-    "iptvChannel": "vijuPlusMegahit.ru",
+    "iptvChannel": "viju\u0050lusMegahit.ru",
     "feed": "HD",
     "source": "oepg-russia",
-    "sourceChannel": "vijuPlusMegahit.ru",
+    "sourceChannel": "viju\u0050lusMegahit.ru",
     "method": "name"
   },
   {
-    "iptvChannel": "vijuPlusPlanet.ru",
+    "iptvChannel": "viju\u0050lusPlanet.ru",
     "feed": "HD",
     "source": "oepg-russia",
-    "sourceChannel": "vijuPlusPlanet.ru",
+    "sourceChannel": "viju\u0050lusPlanet.ru",
     "method": "name"
   },
   {
-    "iptvChannel": "vijuPlusPremiere.ru",
+    "iptvChannel": "viju\u0050lusPremiere.ru",
     "feed": "HD",
     "source": "oepg-russia",
-    "sourceChannel": "vijuPlusPremiere.ru",
+    "sourceChannel": "viju\u0050lusPremiere.ru",
     "method": "name"
   },
   {
-    "iptvChannel": "vijuPlusSerial.ru",
+    "iptvChannel": "viju\u0050lusSerial.ru",
     "feed": "HD",
     "source": "oepg-russia",
-    "sourceChannel": "vijuPlusSerial.ru",
+    "sourceChannel": "viju\u0050lusSerial.ru",
     "method": "name"
   },
   {
-    "iptvChannel": "vijuPlusSport.ru",
+    "iptvChannel": "viju\u0050lusSport.ru",
     "feed": "SD",
     "source": "oepg-russia",
-    "sourceChannel": "vijuPlusSport.ru",
+    "sourceChannel": "viju\u0050lusSport.ru",
     "method": "name"
   },
   {
@@ -15625,49 +15625,49 @@
   },
   {
     "iptvChannel": "Mir.ru",
-    "feed": "Plus2",
+    "feed": "\u0050lus2",
     "source": "oepg-russia",
     "sourceChannel": "Mirpl2.ru",
     "method": "name"
   },
   {
     "iptvChannel": "Mir.ru",
-    "feed": "Plus4",
+    "feed": "\u0050lus4",
     "source": "oepg-russia",
     "sourceChannel": "Mirpl4.ru",
     "method": "name"
   },
   {
     "iptvChannel": "Mir.ru",
-    "feed": "Plus7",
+    "feed": "\u0050lus7",
     "source": "oepg-russia",
     "sourceChannel": "Mirpl7.ru",
     "method": "name"
   },
   {
     "iptvChannel": "NTV.ru",
-    "feed": "Plus1",
+    "feed": "\u0050lus1",
     "source": "oepg-russia",
     "sourceChannel": "ntvpl1.ru",
     "method": "name"
   },
   {
     "iptvChannel": "NTV.ru",
-    "feed": "Plus2",
+    "feed": "\u0050lus2",
     "source": "oepg-russia",
     "sourceChannel": "ntvpl2.ru",
     "method": "name"
   },
   {
     "iptvChannel": "NTV.ru",
-    "feed": "Plus4",
+    "feed": "\u0050lus4",
     "source": "oepg-russia",
     "sourceChannel": "ntvpl4.ru",
     "method": "name"
   },
   {
     "iptvChannel": "NTV.ru",
-    "feed": "Plus7",
+    "feed": "\u0050lus7",
     "source": "oepg-russia",
     "sourceChannel": "ntvpl7.ru",
     "method": "name"
@@ -16261,24 +16261,24 @@
     "method": "name"
   },
   {
-    "iptvChannel": "1Plus1International.ua",
+    "iptvChannel": "1\u0050lus1International.ua",
     "feed": "HD",
     "source": "oepg-ukraine",
-    "sourceChannel": "1Plus1International.ua",
+    "sourceChannel": "1\u0050lus1International.ua",
     "method": "name"
   },
   {
-    "iptvChannel": "1Plus1Marafon.ua",
+    "iptvChannel": "1\u0050lus1Marafon.ua",
     "feed": "SD",
     "source": "oepg-ukraine",
-    "sourceChannel": "1Plus1MARAFON.ua",
+    "sourceChannel": "1\u0050lus1MARAFON.ua",
     "method": "name"
   },
   {
-    "iptvChannel": "2Plus2.ua",
+    "iptvChannel": "2\u0050lus2.ua",
     "feed": "SD",
     "source": "oepg-ukraine",
-    "sourceChannel": "2Plus2.ua",
+    "sourceChannel": "2\u0050lus2.ua",
     "method": "name"
   },
   {

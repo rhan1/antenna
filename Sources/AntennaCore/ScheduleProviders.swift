@@ -1,7 +1,7 @@
 import Foundation
 
 /// The schedule providers the app ships with. The sources and every mapping below were verified with real
-/// responses on 2026-12-02 (see docs/schedule-sources.md): free, anonymous HTTPS GETs of hosted XMLTV files.
+/// responses on 2026-12-02: anonymous HTTPS GETs of hosted XMLTV files.
 public enum ScheduleProviders {
     public static func all(cacheDirectory: URL) -> [any ScheduleProvider] {
         [XMLTVProvider(mappings: XMLTVProvider.verifiedMappings, fetcher: XMLTVProvider.httpFetch)]
@@ -24,23 +24,23 @@ public final class XMLTVProvider: ScheduleProvider, @unchecked Sendable {
         }
     }
 
-    static let samsungGB = "https://i.mjh.nz/SamsungTVPlus/gb.xml.gz"
-    static let samsungUS = "https://i.mjh.nz/SamsungTVPlus/us.xml.gz"
+    static let guideGB = GuideSource.url(for: "SG")!.absoluteString
+    static let guideUS = GuideSource.url(for: "SU")!.absoluteString
     static let plutoUS = "https://i.mjh.nz/PlutoTV/us.xml.gz"
     static let plutoGB = "https://i.mjh.nz/PlutoTV/gb.xml.gz"
     static let plexUS = "https://i.mjh.nz/Plex/us.xml.gz"
     static let plexGB = "https://i.mjh.nz/Plex/gb.xml.gz"
     static let openEPGUK = "https://www.open-epg.com/files/unitedkingdom.xml.gz"
 
-    /// The "Recommendation" table of docs/schedule-sources.md, in priority order.
+    /// Verified source channel IDs in priority order.
     public static let verifiedMappings: [Mapping] = [
-        Mapping("BloombergTV.us", feed: "Plus", samsungGB, "GBBA3300033C2"),
+        Mapping("BloombergTV.us", feed: "Plus", guideGB, "GBBA3300033C2"),
         Mapping("BloombergTV.us", feed: "Plus", plutoUS, "54ff7ba69222cb1c2624c584"),
         Mapping("BloombergTV.us", feed: "Plus", plutoGB, "61559552dd585f0007321eca"),
         // Not used: Plex US "6a1610bebdf296985fd95603-68fafc6e558214386ab7ca3a" for BloombergTV.us feed US returns only
         // generic titles ("Episode 1" for every slot, seen 2026-12-02), which tell the viewer nothing.
         Mapping("BloombergTV.us", feed: "Europe", plexGB, "64305451fc3be5947773c339-61d73ab0a7b7c7f703418516"),
-        Mapping("BloombergOriginals.us", feed: nil, samsungUS, "USAJ30000041W"),
+        Mapping("BloombergOriginals.us", feed: nil, guideUS, "USAJ30000041W"),
         Mapping("CNNInternational.us", feed: nil, openEPGUK, "CNNInternational.uk"),
         Mapping("BBCNews.uk", feed: nil, openEPGUK, "BBCNews.uk"),
         Mapping("AlJazeera.qa", feed: "English", openEPGUK, "AlJazeeraEnglish.uk"),
@@ -58,13 +58,7 @@ public final class XMLTVProvider: ScheduleProvider, @unchecked Sendable {
     public static let fileRefreshInterval: TimeInterval = 30 * 60
 
     public static let httpFetch: @Sendable (URL) async throws -> Data = { url in
-        var req = URLRequest(url: url)
-        req.timeoutInterval = 60
-        let (data, resp) = try await URLSession.shared.data(for: req)
-        guard let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
-            throw URLError(.badServerResponse)
-        }
-        return data
+        try await HTTPGuideFetcher().fetch(url)
     }
 
     private let mappings: [Mapping]

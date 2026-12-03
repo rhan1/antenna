@@ -381,8 +381,7 @@ final class PlayerController: ObservableObject {
         }
         // Check a 4K candidate before AVPlayer opens its media connections.
         // Other HLS streams retain the existing immediate AVPlayer path.
-        let is4KCandidate = stream.url.absoluteString == Seed.plus4K ||
-            (Int((stream.quality ?? "").filter(\.isNumber)) ?? 0) >= 2160
+        let is4KCandidate = stream.qualityLines >= 2160
         if MPVEngine.isAvailable, is4KCandidate {
             loadStartedAt = Date()
             formatProbe = Task { [weak self] in

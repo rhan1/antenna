@@ -72,7 +72,7 @@ extension AppDelegate: AvailabilitySelfTestProbe {
     var availabilityCheckElapsedSeconds: Double { model.availabilityCheckStartedAt.map { Date().timeIntervalSince($0) } ?? 0 }
     var availabilityNamedStatus: [String: String] {
         var result: [String: String] = [:]
-        for row in model.catalog.channels where row.id == "bloomberg-plus" || row.iptvChannelID == "CNNHeadlines.us" {
+        for row in model.catalog.channels where row.id == Seed.firstLaunchChannelID || row.iptvChannelID == "CNNHeadlines.us" {
             result[row.name] = model.availability.status(for: row).rawValue
         }
         return result

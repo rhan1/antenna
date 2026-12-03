@@ -36,7 +36,7 @@ public struct StreamSource: Codable, Hashable, Sendable {
 
 /// A row in the channel list: an iptv-org channel feed, a titled stream without a channel, or a seed channel.
 public struct Channel: Codable, Hashable, Identifiable, Sendable {
-    /// Seed ids look like "bloomberg-plus"; catalog ids look like "BloombergTV.us@Plus"; channel-less streams "stream:<hash>".
+    /// Seed ids look like "bloomberg-us"; catalog ids look like "BloombergTV.us@Plus"; channel-less streams "stream:<hash>".
     public var id: String
     public var name: String
     public var altNames: [String]

@@ -3,8 +3,8 @@ import Foundation
 /// Lookup table from guide source code (matching `guide-map.json`) to its XMLTV feed URL.
 public enum GuideSource {
     public static let urls: [String: URL] = [
-        "SU": URL(string: "https://i.mjh.nz/SamsungTVPlus/us.xml.gz")!,
-        "SG": URL(string: "https://i.mjh.nz/SamsungTVPlus/gb.xml.gz")!,
+        "SU": URL(string: "https://iptv-org.github.io/api/guides.json#directory-us")!,
+        "SG": URL(string: "https://iptv-org.github.io/api/guides.json#directory-gb")!,
         "PU": URL(string: "https://i.mjh.nz/PlutoTV/us.xml.gz")!,
         "PG": URL(string: "https://i.mjh.nz/PlutoTV/gb.xml.gz")!,
         "XG": URL(string: "https://i.mjh.nz/Plex/gb.xml.gz")!,

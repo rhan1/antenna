@@ -10,11 +10,10 @@ final class ProofV3Tests: XCTestCase {
             .deletingLastPathComponent()
     }
 
-    func testSeedPreserves2160pAnd1080pBloombergTVPlusStreams() throws {
-        let plus = try XCTUnwrap(Seed.channels.first { $0.id == "bloomberg-plus" })
-        let urls = plus.streams.map(\.url.absoluteString)
-        XCTAssertTrue(urls.contains(Seed.plus4K), "Bloomberg TV+ seed must retain the 2160p Wurl URL")
-        XCTAssertTrue(urls.contains(Seed.plusH264), "Bloomberg TV+ seed must retain the 1080p H.264 URL")
+    func testFirstLaunchReferenceHasNoBundledStreams() {
+        XCTAssertFalse(Seed.channels.contains { $0.id == Seed.firstLaunchChannelID })
+        XCTAssertEqual(Seed.defaultChannelID, "BloombergTV.us@Plus")
+        XCTAssertEqual(Seed.channels.first?.id, "bloomberg-us")
     }
 
     func testGuideMapPreservesAll17VerifiedV2Rows() throws {
@@ -49,7 +48,7 @@ final class ProofV3Tests: XCTestCase {
             GuideMap.Row(iptvChannel: "BBCNews.uk", feed: nil, source: "O", sourceChannel: "BBCNews.uk"),
         ])
 
-        let plus = Channel(id: "BloombergTV.us@Plus", name: "Bloomberg TV+", streams: [], iptvChannelID: "BloombergTV.us")
+        let plus = Channel(id: "BloombergTV.us@Plus", name: "BloombergTV.us@Plus", streams: [], iptvChannelID: "BloombergTV.us")
         let us = Channel(id: "BloombergTV.us@US", name: "Bloomberg TV US", streams: [], iptvChannelID: "BloombergTV.us")
         let bbcHD = Channel(id: "BBCNews.uk@HD", name: "BBC News", streams: [], iptvChannelID: "BBCNews.uk")
         let unmatched = Channel(id: "Unknown.xx@SD", name: "Unknown", streams: [], iptvChannelID: "Unknown.xx")
@@ -62,13 +61,8 @@ final class ProofV3Tests: XCTestCase {
         XCTAssertFalse(map.hasMatch(for: unmatched))
     }
 
-    func testChannelReportAndProbeScriptExist() throws {
+    func testProbeScriptExists() {
         let script = Self.repoRoot.appendingPathComponent("scripts/probe-channels.sh")
-        let report = Self.repoRoot.appendingPathComponent("docs/channel-report.md")
         XCTAssertTrue(FileManager.default.isExecutableFile(atPath: script.path))
-        let content = try String(contentsOf: report, encoding: .utf8)
-        XCTAssertTrue(content.contains("# Channel Playability and Coverage Report"))
-        XCTAssertTrue(content.contains("Bloomberg TV+"))
-        XCTAssertTrue(content.contains("CNN Headlines"))
     }
 }

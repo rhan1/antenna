@@ -13,7 +13,8 @@ public struct HTTPGuideFetcher: GuideFetcher {
     public init() {}
 
     public func fetch(_ url: URL) async throws -> Data {
-        var request = URLRequest(url: url, timeoutInterval: 60)
+        let resolved = try await GuideDirectoryResolver.shared.resolve(url)
+        var request = URLRequest(url: resolved, timeoutInterval: 60)
         request.httpMethod = "GET"
         let (data, response) = try await URLSession.shared.data(for: request)
         guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {

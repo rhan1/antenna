@@ -2,7 +2,7 @@ import Foundation
 
 /// How a row in `Resources/guide-map.json` was established.
 public enum GuideMatchMethod: String, Codable, Hashable, Sendable {
-    /// Hand-verified mapping from `docs/schedule-sources.md` (takes precedence over automated rows).
+    /// Hand-verified source mapping (takes precedence over automated rows).
     case verified
     /// Source channel ID appears verbatim (with non-alphanumeric boundaries) in an iptv-org stream URL.
     case id

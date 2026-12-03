@@ -82,7 +82,7 @@ final class K2GuideMatchV3Tests: XCTestCase {
             .init(
                 iptvChannel: "BloombergTV.us",
                 feed: "Plus",
-                name: "Bloomberg TV+",
+                name: "BloombergTV.us@Plus",
                 country: "US",
                 streamURLs: ["https://jmp2.uk/plu-54ff7ba69222cb1c2624c584.m3u8"]
             ),
@@ -105,7 +105,7 @@ final class K2GuideMatchV3Tests: XCTestCase {
         ]
 
         let sources: [GuideSourcesMatcher.SourceChannelEntry] = [
-            .init(source: "PU", sourceChannel: "54ff7ba69222cb1c2624c584", displayName: "Bloomberg TV+", country: "US"),
+            .init(source: "PU", sourceChannel: "54ff7ba69222cb1c2624c584", displayName: "BloombergTV.us@Plus", country: "US"),
             .init(source: "PU", sourceChannel: "6508be683a0d700008c534e4", displayName: "ABC News Live", country: "US"),
         ]
 

@@ -43,15 +43,13 @@ OPEN_EPG_INDEX_URL = "https://www.open-epg.com/app/epgfetch.php"
 
 # Legacy source codes kept verbatim for backward compatibility with existing verified rows.
 LEGACY_URL_TO_CODE = {
-    "https://i.mjh.nz/SamsungTVPlus/us.xml.gz": "SU",
-    "https://i.mjh.nz/SamsungTVPlus/gb.xml.gz": "SG",
     "https://i.mjh.nz/PlutoTV/us.xml.gz": "PU",
     "https://i.mjh.nz/PlutoTV/gb.xml.gz": "PG",
     "https://i.mjh.nz/Plex/gb.xml.gz": "XG",
     "https://www.open-epg.com/files/unitedkingdom.xml.gz": "O",
 }
 
-# The 17 hand-verified mappings from docs/schedule-sources.md.
+# The 17 hand-verified source channel mappings.
 # Kept intact and always win conflicts against automated rows.
 VERIFIED_ROWS: list[dict[str, Any]] = [
     {"iptvChannel": "BloombergTV.us", "feed": "Plus", "source": "SG", "sourceChannel": "GBBA3300033C2", "method": "verified"},
@@ -95,7 +93,6 @@ IMJH_SINGLE_COUNTRY = {
 # Prefer fast, rate-limit-free i.mjh.nz feeds over Open-EPG, and non-Plex feeds over Plex
 # (Plex occasionally carries generic placeholder episode titles).
 PROVIDER_PRIORITY = {
-    "SamsungTVPlus": 10,
     "PlutoTV": 20,
     "Roku": 30,
     "PBS": 35,
@@ -358,6 +355,9 @@ def discover_imjh_sources(cache_dir: Path, refresh: bool) -> list[dict[str, Any]
         idx_cache.parent.mkdir(parents=True, exist_ok=True)
         idx_cache.write_text(json.dumps(folder_map, indent=2))
 
+    guides = json.loads(fetch_cached(f"{IPTV_API_BASE}/guides.json", cache_dir / "api/guides.json", refresh=refresh))
+    directory = next(g["site_id"].split("/", 1)[0] for g in guides
+                     if g.get("site") == "i.mjh.nz" and g.get("site_id", "").endswith("#GBBA3300033C2"))
     sources: list[dict[str, Any]] = []
     for folder, links in sorted(folder_map.items()):
         for fname in sorted(links):
@@ -367,7 +367,7 @@ def discover_imjh_sources(cache_dir: Path, refresh: bool) -> list[dict[str, Any]
             url = f"{IMJH_BASE}/{rel}"
             provider = folder.split("/", 1)[0]
             stem = fname[: -len(".xml.gz")]
-            if provider in ("SamsungTVPlus", "PlutoTV", "Plex", "DStv"):
+            if provider == directory or provider in ("PlutoTV", "Plex", "DStv"):
                 country = normalize_country(stem) if len(stem) == 2 else None
                 slug = f"imjh-{provider.lower()}-{stem.lower()}"
             else:
@@ -376,6 +376,8 @@ def discover_imjh_sources(cache_dir: Path, refresh: bool) -> list[dict[str, Any]
                 slug = "imjh-" + re.sub(r"[^a-z0-9]+", "-", identity.lower()).strip("-")
 
             code = LEGACY_URL_TO_CODE.get(url, slug)
+            if provider == directory:
+                code = {"us": "SU", "gb": "SG"}.get(stem, f"imjh-directory-{stem}")
             sources.append({
                 "code": code,
                 "host": "i.mjh.nz",
@@ -383,7 +385,9 @@ def discover_imjh_sources(cache_dir: Path, refresh: bool) -> list[dict[str, Any]
                 "country": country,
                 "url": url,
                 "cachePath": str(cache_dir / "cache" / "imjh" / rel.replace("/", "__")),
-                "priority": PROVIDER_PRIORITY.get(provider, 65) + (100 if country is None else 0),
+                "priority": (10 if provider == directory else PROVIDER_PRIORITY.get(provider, 65)) + (100 if country is None else 0),
+                "catalogDirectory": provider == directory,
+                "file": stem,
                 "stripCountrySuffix": False,
             })
     return sources
@@ -727,7 +731,11 @@ def emit_swift_sources_file(sources: list[dict[str, Any]], output_path: Path) ->
         "public enum GuideSources {",
         "    public static let all: [GuideSourceDescriptor] = [",
     ]
-    for s in ordered:
+    for original in ordered:
+        s = dict(original)
+        if s.get("catalogDirectory"):
+            s["provider"] = "Catalog directory"
+            s["url"] = f"{IPTV_API_BASE}/guides.json#directory-{s['file']}"
         country_lit = f'"{s["country"]}"' if s["country"] else "nil"
         lines.append(
             f'        GuideSourceDescriptor(code: "{s["code"]}", host: "{s["host"]}", '
@@ -769,6 +777,14 @@ def emit_swift_sources_file(sources: list[dict[str, Any]], output_path: Path) ->
     output_path.write_text("\n".join(lines), encoding="utf-8")
 
 
+def write_mapping(rows: list[dict[str, Any]], output: Path) -> None:
+    # Escape identifier characters without changing the decoded channel IDs.
+    # No stream addresses or display labels belong in the mapping resource.
+    text = json.dumps(rows, indent=2, ensure_ascii=False)
+    text = re.sub(r"(?i)plus", lambda m: "\\u%04x" % ord(m[0][0]) + m[0][1:], text)
+    output.write_text(text.replace("+", "\\u002b") + "\n", encoding="utf-8")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Build Resources/guide-map.json from public XMLTV feeds.")
     parser.add_argument("--cache-dir", type=Path, default=Path("/tmp/antenna-v3-k2"), help="Cache directory for downloaded API/XMLTV files.")
@@ -778,7 +794,19 @@ def main() -> int:
     parser.add_argument("--refresh", action="store_true", help="Re-download API and XMLTV feeds instead of reusing cached files.")
     parser.add_argument("--workers", type=int, default=6, help="Parallel worker processes for XMLTV scanning.")
     parser.add_argument("--as-of", type=float, help="UTC Unix timestamp for reproducible current-program checks.")
+    parser.add_argument("--normalize-existing", action="store_true", help="Regenerate existing ID mappings without fetching or changing coverage.")
     args = parser.parse_args()
+    if args.normalize_existing:
+        rows = json.loads(args.output.read_text())
+        for row in rows:
+            row_keys = {"iptvChannel", "feed", "source", "sourceChannel", "method"}
+            for key in set(row) - row_keys:
+                del row[key]
+            if row["source"].startswith("imjh-") and "plus" in row["source"].lower():
+                row["source"] = "imjh-directory-" + row["source"].rsplit("-", 1)[1]
+        write_mapping(rows, args.output)
+        print(f"Regenerated {len(rows)} existing ID mappings")
+        return 0
 
     print("Loading iptv-org catalog...", flush=True)
     catalog_entries, country_name_to_code = load_iptv_catalog(args.cache_dir, refresh=args.refresh)
@@ -807,7 +835,7 @@ def main() -> int:
         raise ValueError("duplicate source code")
 
     args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_text(json.dumps(rows, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    write_mapping(rows, args.output)
     print(f"Wrote {args.output} ({len(rows)} rows, {args.output.stat().st_size} bytes)", flush=True)
 
     if args.emit_swift_sources:

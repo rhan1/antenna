@@ -1,5 +1,5 @@
 #!/bin/zsh
-# Probes the fixed channel list against live iptv-org data using ffprobe and writes docs/channel-report.md.
+# Probes the fixed channel list against live iptv-org data using ffprobe and writes an untracked local report.
 set -euo pipefail
 
 root=${0:A:h:h}
@@ -107,29 +107,11 @@ def load_seed_channels():
     with open(seed_path, "r", encoding="utf-8") as f:
         src = f.read()
 
-    m_4k = re.search(r'public static let plus4K\s*=\s*"([^"]+)"', src)
-    m_h264 = re.search(r'public static let plusH264\s*=\s*"([^"]+)"', src)
-    plus_4k = m_4k.group(1) if m_4k else "https://d8975dc3.wurl.com/master/f36d25e7e52f1ba8d7e56eb859c636563214f541/U2Ftc3VuZy1nYl9CbG9vbWJlcmdUVlBsdXNfSExT/playlist.m3u8"
-    plus_h264 = m_h264.group(1) if m_h264 else "https://www.bloomberg.com/media-manifest/streams/phoenix-us.m3u8"
-
     def find_url(slug, fallback):
         m = re.search(rf'"(https://[^"]*/{slug}\.m3u8)"', src)
         return m.group(1) if m else fallback
 
     return [
-        {
-            "name": "Bloomberg TV+",
-            "iptv_id": "BloombergTV.us",
-            "feed": "Plus",
-            "is_seed": True,
-            "streams": [
-                {"url": plus_4k, "user_agent": None, "referrer": None, "quality": "2160p", "labels": []},
-                {"url": plus_h264, "user_agent": None, "referrer": None, "quality": "1080p", "labels": []},
-            ] if MPV_AVAILABLE else [
-                {"url": plus_h264, "user_agent": None, "referrer": None, "quality": "1080p", "labels": []},
-                {"url": plus_4k, "user_agent": None, "referrer": None, "quality": "2160p", "labels": []},
-            ],
-        },
         {
             "name": "Bloomberg TV US",
             "iptv_id": "BloombergTV.us",
@@ -335,8 +317,17 @@ guide_lookup = load_guide_lookup()
 
 target_list = []
 
-# 1. The 6 seed channels
+# 1. The catalog launch reference and remaining built-in seeds
 seeds = load_seed_channels()
+first_launch = next((r for r in catalog_rows if r["iptv_id"] == "BloombergTV.us" and r["feed"] == "Plus"), None)
+if first_launch:
+    streams = first_launch["streams"]
+    def rank(stream):
+        properties = ((stream.get("quality") or "") + " " + urllib.parse.urlsplit(stream["url"]).path).lower()
+        high = quality_lines(stream.get("quality")) >= 2160 or any(x in properties for x in ("hevc", "h265", "hev1", "hvc1", "2160"))
+        compatible = any(x in properties for x in ("h264", "avc")) or (not high and 0 < quality_lines(stream.get("quality")) <= 1080)
+        return (0 if high else 1 if compatible else 2) if MPV_AVAILABLE else (0 if compatible else 2 if high else 1)
+    seeds.insert(0, {"name": "BloombergTV.us@Plus", "iptv_id": "BloombergTV.us", "feed": "Plus", "streams": sorted(streams, key=rank), "is_seed": False})
 def normalized_seed_url(url):
     parts = urllib.parse.urlsplit(url)
     host = (parts.hostname or "").lower().removeprefix("www.")
@@ -588,7 +579,8 @@ for ch in target_list:
         lines.append(f"| {ch['name']} | {index} | {host} | {'yes' if res['answered'] else 'no'} | {size} | {result} |")
 lines.append("")
 
-report_path = os.path.join(root, "docs", "channel-report.md")
+report_path = os.environ.get("ANTENNA_PROBE_REPORT", os.path.join(root, "build", "channel-report.md"))
+os.makedirs(os.path.dirname(os.path.abspath(report_path)), exist_ok=True)
 with open(report_path, "w", encoding="utf-8") as f:
     f.write("\n".join(lines))
 

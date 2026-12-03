@@ -312,7 +312,7 @@ final class PassThroughHostingView<Content: View>: NSHostingView<Content> {
 /// Shows the current item's frames. It pulls pixel buffers from AVPlayerItemVideoOutput on the display link
 /// instead of using AVPlayerLayer, because AVPlayerLayer caps the HLS variant at the layer's pixel size
 /// (a 668 x 376 window would never get past 720p); with a video output AVPlayer picks the variant by bandwidth,
-/// so the 2160p Bloomberg TV+ variant plays.
+/// so the 2160p the first-launch catalog feed variant plays.
 final class VideoView: NSView {
     private weak var controller: PlayerController?
     private let frameLayer = CALayer()

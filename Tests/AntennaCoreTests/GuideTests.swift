@@ -106,8 +106,8 @@ final class GuideTests: XCTestCase {
         let map = try GuideMap.load(from: Self.guideMapURL)
         XCTAssertGreaterThanOrEqual(map.rows.count, 17)
 
-        let plusCatalog = Channel(id: "BloombergTV.us@Plus", name: "Bloomberg TV+", streams: [], iptvChannelID: "BloombergTV.us")
-        let plusSeed = try XCTUnwrap(Seed.channels.first { $0.id == "bloomberg-plus" })
+        let plusCatalog = Channel(id: "BloombergTV.us@Plus", name: "BloombergTV.us@Plus", streams: [], iptvChannelID: "BloombergTV.us")
+        let plusSeed = FirstLaunchFixture.channel
         let usCatalog = Channel(id: "BloombergTV.us@US", name: "Bloomberg TV US", streams: [], iptvChannelID: "BloombergTV.us")
         let bbcAny = Channel(id: "BBCNews.uk@HD", name: "BBC News", streams: [], iptvChannelID: "BBCNews.uk")
         let loose = Channel(id: "stream:1234", name: "Loose", streams: [])
@@ -198,7 +198,7 @@ final class GuideTests: XCTestCase {
         let clock = MutableClock(XMLTVParser.parseDate("20261202143000 +0000")!)
         let fetcher = FakeGuideFetcher(responses: [sgURL: .success(makeXML(title: "First Feed"))])
         let store = GuideStore(cacheDirectory: dir, mapURL: mapURL, fetcher: fetcher, now: { clock.now })
-        let plusSeed = try XCTUnwrap(Seed.channels.first { $0.id == "bloomberg-plus" })
+        let plusSeed = FirstLaunchFixture.channel
 
         XCTAssertTrue(store.hasGuide(plusSeed))
         let snap1 = await store.loadAll()
@@ -306,7 +306,7 @@ final class GuideTests: XCTestCase {
         }
         print("LIVE guide-map: mapped=\(map.rows.count) resolving=\(resolving)")
 
-        let plusSeed = try XCTUnwrap(Seed.channels.first { $0.id == "bloomberg-plus" })
+        let plusSeed = FirstLaunchFixture.channel
         let now = Date()
         let plusNow = snapshot.current(for: plusSeed, at: now)
         if let plusNow {

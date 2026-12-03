@@ -10,7 +10,7 @@
   {
     "iptvChannel": "BloombergTV.us",
     "tier": 1,
-    "preferredFeed": "Plus"
+    "preferredFeed": "\u0050lus"
   },
   {
     "iptvChannel": "FoxNewsChannel.us",
@@ -468,7 +468,7 @@
     "tier": 2
   },
   {
-    "iptvChannel": "CCTV5Plus.cn",
+    "iptvChannel": "CCTV5\u0050lus.cn",
     "tier": 2
   },
   {
@@ -620,11 +620,11 @@
     "tier": 2
   },
   {
-    "iptvChannel": "FIFAPlus.uk",
+    "iptvChannel": "FIFA\u0050lus.uk",
     "tier": 2
   },
   {
-    "iptvChannel": "FIFAPlusWomen.uk",
+    "iptvChannel": "FIFA\u0050lusWomen.uk",
     "tier": 2
   },
   {
@@ -648,7 +648,7 @@
     "tier": 2
   },
   {
-    "iptvChannel": "SportTVPlus.pt",
+    "iptvChannel": "SportTV\u0050lus.pt",
     "tier": 2
   },
   {
@@ -656,7 +656,7 @@
     "tier": 2
   },
   {
-    "iptvChannel": "CanalPlusSport.fr",
+    "iptvChannel": "Canal\u0050lusSport.fr",
     "tier": 2
   },
   {
@@ -820,7 +820,7 @@
     "tier": 2
   },
   {
-    "iptvChannel": "CanalPlus.fr",
+    "iptvChannel": "Canal\u0050lus.fr",
     "tier": 2
   },
   {

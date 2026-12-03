@@ -16,7 +16,26 @@ public final class Preferences: @unchecked Sendable {
         static let frame = "playerFrame"
     }
 
-    public init(defaults: UserDefaults) { self.defaults = defaults }
+    public init(defaults: UserDefaults) {
+        self.defaults = defaults
+        migrateFirstLaunchReference()
+    }
+
+    /// Rewrite the retired seed identity once, preserving order and removing alias duplicates.
+    private func migrateFirstLaunchReference() {
+        let migrationKey = "catalogLaunchReferenceMigrated"
+        guard !defaults.bool(forKey: migrationKey) else { return }
+        let oldID = "bloomberg-plus"
+        if defaults.string(forKey: Key.lastChannel) == oldID {
+            defaults.set(Seed.firstLaunchChannelID, forKey: Key.lastChannel)
+        }
+        for key in [Key.favorites, Key.recents] {
+            if let ids = defaults.stringArray(forKey: key) {
+                defaults.set(Self.dedup(ids.map { $0 == oldID ? Seed.firstLaunchChannelID : $0 }), forKey: key)
+            }
+        }
+        defaults.set(true, forKey: migrationKey)
+    }
 
     public var favorites: [String] {
         get { defaults.stringArray(forKey: Key.favorites) ?? Seed.favoriteIDs }
@@ -89,7 +108,7 @@ public final class Preferences: @unchecked Sendable {
     }
 
     /// Launch rule: the last channel watched when the catalog still has it; on the very first launch, or when
-    /// that channel no longer exists, Bloomberg TV+ (the seed default); else the first channel.
+    /// that channel no longer exists, the catalog launch reference; else the first built-in channel.
     public func launchChannel(in catalog: Catalog) -> Channel? {
         lastChannelID.flatMap { catalog.channel(id: $0) } ?? catalog.channel(id: Seed.defaultChannelID) ?? catalog.channels.first
     }

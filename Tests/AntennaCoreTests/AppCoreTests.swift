@@ -97,12 +97,34 @@ final class AppCoreTests: XCTestCase {
     func testLaunchChannelRule() {
         let (p, name) = freshPrefs()
         defer { cleanup(name) }
-        let catalog = Seed.merge(seed: Seed.channels, into: Catalog(channels: []))
-        XCTAssertEqual(p.launchChannel(in: catalog)?.id, "bloomberg-plus")     // first launch: Bloomberg TV+
+        let offline = Seed.merge(seed: Seed.channels, into: Catalog(channels: []))
+        XCTAssertEqual(p.launchChannel(in: offline)?.id, "bloomberg-us")
+        let online = Seed.merge(seed: Seed.channels, into: Catalog(channels: [FirstLaunchFixture.channel]))
+        XCTAssertEqual(p.launchChannel(in: online)?.id, Seed.firstLaunchChannelID)
         p.noteWatched("bloomberg-us")
-        XCTAssertEqual(p.launchChannel(in: catalog)?.id, "bloomberg-us")       // normal: last watched
+        XCTAssertEqual(p.launchChannel(in: online)?.id, "bloomberg-us")
         p.noteWatched("gone.xx@SD")
-        XCTAssertEqual(p.launchChannel(in: catalog)?.id, "bloomberg-plus")     // saved channel missing: Bloomberg TV+
+        XCTAssertEqual(p.launchChannel(in: online)?.id, Seed.firstLaunchChannelID)
+    }
+
+    func testLegacyLaunchReferenceMigrationIsOrderedDeduplicatedAndOneTime() {
+        let (_, name) = freshPrefs()
+        defer { cleanup(name) }
+        let defaults = UserDefaults(suiteName: name)!
+        defaults.removeObject(forKey: "catalogLaunchReferenceMigrated")
+        defaults.set("bloomberg-plus", forKey: "lastChannel")
+        defaults.set(["bloomberg-us", "bloomberg-plus", Seed.firstLaunchChannelID], forKey: "favorites")
+        defaults.set(["bloomberg-plus", "bloomberg-asia", Seed.firstLaunchChannelID], forKey: "recents")
+        let migrated = Preferences(defaults: defaults)
+        XCTAssertEqual(migrated.lastChannelID, Seed.firstLaunchChannelID)
+        XCTAssertEqual(migrated.favorites, ["bloomberg-us", Seed.firstLaunchChannelID])
+        XCTAssertEqual(migrated.recents, [Seed.firstLaunchChannelID, "bloomberg-asia"])
+        XCTAssertEqual(migrated.launchChannel(in: Catalog(channels: [FirstLaunchFixture.channel]))?.id,
+                       Seed.firstLaunchChannelID)
+        defaults.set("bloomberg-us", forKey: "lastChannel")
+        let reopened = Preferences(defaults: defaults)
+        XCTAssertEqual(reopened.lastChannelID, "bloomberg-us")
+        XCTAssertEqual(reopened.favorites, migrated.favorites)
     }
 
     func testFavoritesOrder() {
@@ -110,11 +132,11 @@ final class AppCoreTests: XCTestCase {
         defer { cleanup(name) }
         XCTAssertEqual(p.favorites, Seed.favoriteIDs)
         p.moveFavorites(from: IndexSet(integer: 5), to: 0) // drag Originals to the top
-        XCTAssertEqual(p.favorites, ["bloomberg-originals", "bloomberg-plus", "bloomberg-us", "bloomberg-asia", "bloomberg-eu", "bloomberg-aus"])
+        XCTAssertEqual(p.favorites, ["bloomberg-originals", Seed.firstLaunchChannelID, "bloomberg-us", "bloomberg-asia", "bloomberg-eu", "bloomberg-aus"])
         p.moveFavorites(from: IndexSet(integer: 0), to: 6) // and to the bottom again
         XCTAssertEqual(p.favorites, Seed.favoriteIDs)
         p.moveFavorites(from: IndexSet([0, 1]), to: 4)
-        XCTAssertEqual(p.favorites, ["bloomberg-asia", "bloomberg-eu", "bloomberg-plus", "bloomberg-us", "bloomberg-aus", "bloomberg-originals"])
+        XCTAssertEqual(p.favorites, ["bloomberg-asia", "bloomberg-eu", Seed.firstLaunchChannelID, "bloomberg-us", "bloomberg-aus", "bloomberg-originals"])
         p.toggleFavorite("CNN.us@SD")
         XCTAssertEqual(p.favorites.last, "CNN.us@SD")
         p.toggleFavorite("bloomberg-eu")

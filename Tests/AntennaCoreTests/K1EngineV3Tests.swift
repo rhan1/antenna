@@ -100,7 +100,7 @@ final class K1EngineV3Tests: XCTestCase {
         XCTAssertFalse(MPVEnginePolicy.hasNoPlayableVideoVariant(in: master("mp4a.40.2"), supportsCodecs: supported))
     }
 
-    private let hlsURL = URL(string: "https://www.bloomberg.com/media-manifest/streams/us.m3u8")!
+    private let hlsURL = URL(string: "https://example.com/us.m3u8")!
     private let dashURL = URL(string: "https://example.test/live/stream.mpd")!
     private let bareIPDashURL = URL(string: "http://23.237.104.106:8080/live/stream.mpd")!
 
@@ -116,15 +116,15 @@ final class K1EngineV3Tests: XCTestCase {
         XCTAssertEqual(player.machine.phase, .playing(stream: 0))
     }
 
-    func testBloombergPlus4KOrderingAndUnplayableHandoffToMPV() throws {
-        let plus = try XCTUnwrap(Seed.channels.first { $0.id == "bloomberg-plus" })
-        let plus4KURL = URL(string: Seed.plus4K)!
-        let plusH264URL = URL(string: Seed.plusH264)!
+    func testFirstLaunch4KOrderingAndUnplayableHandoffToMPV() throws {
+        let plus = FirstLaunchFixture.channel
+        let plus4KURL = FirstLaunchFixture.high.url
+        let plusH264URL = FirstLaunchFixture.compatible.url
 
         // RED (no libmpv): existing v2 order (1080p H.264 first), no mpv handoff.
         XCTAssertEqual(MPVEnginePolicy.streams(for: plus, mpvAvailable: false).first?.url, plusH264URL)
 
-        // GREEN (with libmpv): 2160p Wurl first, 1080p H.264 second.
+        // GREEN (with libmpv): 2160p HEVC first, 1080p H.264 second.
         let mpvStreams = MPVEnginePolicy.streams(for: plus, mpvAvailable: true)
         XCTAssertEqual(mpvStreams.prefix(2).map(\.url), [plus4KURL, plusH264URL])
 
@@ -145,9 +145,9 @@ final class K1EngineV3Tests: XCTestCase {
     }
 
     func testMPVFailureAdvancesToNextStreamWithoutLooping() throws {
-        let plus = try XCTUnwrap(Seed.channels.first { $0.id == "bloomberg-plus" })
-        let plus4KURL = URL(string: Seed.plus4K)!
-        let plusH264URL = URL(string: Seed.plusH264)!
+        let plus = FirstLaunchFixture.channel
+        let plus4KURL = FirstLaunchFixture.high.url
+        let plusH264URL = FirstLaunchFixture.compatible.url
 
         let player = FakeDualEnginePlayer(mpvAvailable: true)
         player.play(plus)
@@ -165,6 +165,23 @@ final class K1EngineV3Tests: XCTestCase {
             .init(streamIndex: 1, url: plusH264URL, engine: .av),
         ])
         XCTAssertEqual(player.machine.phase, .playing(stream: 1))
+    }
+
+    func testCatalogOrderingPreservesMetadataAndDoesNotInventAddresses() {
+        var channel = FirstLaunchFixture.channel
+        let unknown = StreamSource(url: URL(string: "https://example.com/unknown.m3u8")!)
+        channel.streams = [unknown, FirstLaunchFixture.compatible, FirstLaunchFixture.high]
+        XCTAssertEqual(MPVEnginePolicy.streams(for: channel, mpvAvailable: true),
+                       [FirstLaunchFixture.high, FirstLaunchFixture.compatible, unknown])
+        XCTAssertEqual(MPVEnginePolicy.streams(for: channel, mpvAvailable: false),
+                       [FirstLaunchFixture.compatible, unknown, FirstLaunchFixture.high])
+        channel.streams = [unknown]
+        XCTAssertEqual(MPVEnginePolicy.streams(for: channel, mpvAvailable: true), [unknown])
+        channel.streams = []
+        XCTAssertEqual(MPVEnginePolicy.streams(for: channel, mpvAvailable: true), [])
+        channel.id = "Other.us@HD"
+        channel.streams = [unknown, FirstLaunchFixture.high]
+        XCTAssertEqual(MPVEnginePolicy.streams(for: channel, mpvAvailable: true), channel.streams)
     }
 
     func testNetworkErrorDoesNotRouteToMPV() {

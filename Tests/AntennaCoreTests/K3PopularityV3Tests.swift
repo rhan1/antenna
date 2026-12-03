@@ -129,7 +129,7 @@ final class K3PopularityV3Tests: XCTestCase {
             makeChannel(id: "FoxNewsChannel.us@SD", name: "Fox News", iptvID: "FoxNewsChannel.us", streamCount: 3),
             makeChannel(id: "AlJazeera.qa@Arabic", name: "Al Jazeera Arabic", iptvID: "AlJazeera.qa", country: "QA"),
             makeChannel(id: "AlJazeera.qa@English", name: "Al Jazeera English", iptvID: "AlJazeera.qa", country: "QA"),
-            makeChannel(id: "bloomberg-plus", name: "Bloomberg TV+", iptvID: "BloombergTV.us", streamCount: 6, isSeed: true),
+            makeChannel(id: Seed.firstLaunchChannelID, name: "BloombergTV.us@Plus", iptvID: "BloombergTV.us", streamCount: 6, isSeed: true),
             makeChannel(id: "bloomberg-us", name: "Bloomberg TV US", iptvID: "BloombergTV.us", streamCount: 3, isSeed: true),
         ]
 
@@ -144,7 +144,7 @@ final class K3PopularityV3Tests: XCTestCase {
         XCTAssertTrue(PopularityRanking.rank(channels, query: "bbc", context: context).prefix(2).contains { $0.name == "BBC News" })
         XCTAssertTrue(PopularityRanking.rank(channels, query: "fox", context: context).prefix(3).contains { $0.name == "Fox News" })
         XCTAssertEqual(PopularityRanking.rank(channels, query: "al j", context: context).first?.name, "Al Jazeera English")
-        XCTAssertEqual(PopularityRanking.rank(channels, query: "bloom", context: context).first?.name, "Bloomberg TV+")
+        XCTAssertEqual(PopularityRanking.rank(channels, query: "bloom", context: context).first?.name, "BloombergTV.us@Plus")
     }
 
     func testEmptyQueryPreservesFavoriteOrderThenPopularityAndUnavailableLast() throws {
