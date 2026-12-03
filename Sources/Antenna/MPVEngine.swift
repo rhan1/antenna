@@ -19,6 +19,18 @@ struct MPVEngineSnapshot: Sendable {
     var hardwareDecoder: String?
     var errors: [String] = []
     var loadCount = 0
+    var numericStats: [String: Double] = [:]
+    var audioOutput: String?
+    var videoSync: String?
+    /// JSON-ready diagnostics; absent libmpv properties remain absent, never zero-filled.
+    var engineStats: [String: Any] {
+        var result: [String: Any] = numericStats
+        result["hwdec"] = hardwareDecoder ?? "unknown"
+        result["audioOutput"] = audioOutput ?? "unknown"
+        result["videoSync"] = videoSync ?? "unknown"
+        result["renderScheduling"] = "main-thread CAOpenGLLayer"
+        return result
+    }
 }
 
 enum MPVEngineError: LocalizedError {
@@ -74,19 +86,21 @@ final class MPVEngine {
 
     init(muted: Bool, volume: Float, selfTest: Bool) throws {
         #if ANTENNA_MPV
-        // ao=null is set before initialize, and mute before any load command.
-        let core = try MPVEngineCore(muted: selfTest || muted, volume: volume, selfTest: selfTest)
+        // Keep the normal audio device and clock in self-tests; silence precedes initialize/load.
+        let core = try MPVEngineCore(muted: selfTest || muted, volume: selfTest ? 0 : volume, selfTest: selfTest)
         self.core = core
         do { view = try MPVEngineView(handle: core.handle) }
         catch { core.destroy(); throw error }
         snapshot.muted = selfTest || muted
-        snapshot.volume = Self.clampedVolume(volume)
+        snapshot.volume = selfTest ? 0 : Self.clampedVolume(volume)
         core.start { [weak self] value in
             guard let self, !self.closed else { return }
             let previous = self.snapshot.state
-            self.snapshot = value
-            self.onUpdate?(value)
-            if previous != value.state { self.onStateChange?(value) }
+            var measured = value
+            measured.numericStats.merge(self.view.timingStats) { _, renderer in renderer }
+            self.snapshot = measured
+            self.onUpdate?(measured)
+            if previous != measured.state { self.onStateChange?(measured) }
         }
         #else
         throw MPVEngineError.unavailable
@@ -214,7 +228,7 @@ private final class MPVEngineCore: @unchecked Sendable {
                 ("title", "Antenna"), ("force-window", "no"),
                 ("mute", muted ? "yes" : "no"),
                 ("volume", String(MPVEngine.clampedVolume(volume) * 100)),
-            ] + (selfTest ? [("ao", "null"), ("aid", "no")] : [])
+            ]
             for (name, option) in options {
                 try Self.check(mpv_set_option_string(handle, name, option), "option \(name)")
             }
@@ -318,7 +332,7 @@ private final class MPVEngineCore: @unchecked Sendable {
         queue.async {
             guard !self.closed else { return }
             self.value.muted = self.selfTest || muted
-            self.value.volume = volume
+            self.value.volume = self.selfTest ? 0 : volume
             do { try self.audio() } catch { self.fail(error.localizedDescription) }
             self.publish()
         }
@@ -455,12 +469,29 @@ private final class MPVEngineCore: @unchecked Sendable {
             if mpv_get_property(handle, "paused-for-cache", MPV_FORMAT_FLAG, &paused) >= 0 {
                 value.state = paused == 0 ? .playing : .stalled
             }
-            if let decoder = mpv_get_property_string(handle, "hwdec-current") {
-                value.hardwareDecoder = String(cString: decoder)
-                mpv_free(decoder)
+            value.hardwareDecoder = string("hwdec-current")
+            value.audioOutput = string("current-ao")
+            value.videoSync = string("video-sync")
+            for (key, property) in [
+                ("droppedFrames", "frame-drop-count"), ("delayedFrames", "vo-delayed-frame-count"),
+                ("decoderDroppedFrames", "decoder-frame-drop-count"), ("avsync", "avsync"),
+                ("estimatedFps", "estimated-vf-fps"), ("containerFps", "container-fps"),
+                ("displayFps", "display-fps"), ("audioBuffer", "audio-buffer"),
+                ("speedCorrection", "audio-speed-correction"),
+            ] {
+                if let measurement = number(property), measurement.isFinite { value.numericStats[key] = measurement }
             }
+            if let track = string("aid") { value.numericStats["audioTracksSelected"] = track == "no" ? 0 : 1 }
+            value.numericStats["mute"] = string("mute") == "yes" ? 1 : 0
+            value.numericStats["volume"] = number("volume")
         }
         publish()
+    }
+
+    private func string(_ property: String) -> String? {
+        guard let result = mpv_get_property_string(handle, property) else { return nil }
+        defer { mpv_free(result) }
+        return String(cString: result)
     }
 
     private func number(_ property: String) -> Double? {

@@ -8,6 +8,17 @@ import QuartzCore
 private final class MPVRenderWakeup: @unchecked Sendable {
     private let lock = NSLock()
     private var scheduled = false
+    private var callbacks = 0
+    private var dispatches = 0
+    private var totalDelay = 0.0
+    private var maxDelay = 0.0
+    var timingStats: [String: Double] {
+        lock.lock()
+        defer { lock.unlock() }
+        return ["updateCallbacks": Double(callbacks), "renderWakeups": Double(dispatches),
+                "wakeupMeanMs": dispatches == 0 ? 0 : totalDelay * 1000 / Double(dispatches),
+                "wakeupMaxMs": maxDelay * 1000]
+    }
     weak var layer: MPVOpenGLLayer?
 
     init(layer: MPVOpenGLLayer) {
@@ -16,14 +27,20 @@ private final class MPVRenderWakeup: @unchecked Sendable {
 
     func signal() {
         lock.lock()
+        callbacks += 1
         let shouldDispatch = !scheduled
         scheduled = true
         lock.unlock()
         guard shouldDispatch else { return }
+        let began = CACurrentMediaTime()
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             self.lock.lock()
             self.scheduled = false
+            let delay = CACurrentMediaTime() - began
+            self.dispatches += 1
+            self.totalDelay += delay
+            self.maxDelay = max(self.maxDelay, delay)
             self.lock.unlock()
             self.layer?.requestDisplay()
         }
@@ -40,6 +57,24 @@ private final class MPVOpenGLLayer: CAOpenGLLayer {
     private var glLibrary: UnsafeMutableRawPointer?
     private var wakeup: UnsafeMutableRawPointer?
     private(set) var framesRendered = 0
+    private var mainThreadDraws = 0
+    private var renderThreadDraws = 0
+    private var renderSeconds = 0.0
+    private var renderMaxSeconds = 0.0
+    private var drawSeconds = 0.0
+    private var readbackSeconds = 0.0
+    private var readbacks = 0
+    // This renderer does not report swaps; zero counts expose that explicitly.
+    var timingStats: [String: Double] {
+        var stats = wakeup.map { Unmanaged<MPVRenderWakeup>.fromOpaque($0).takeUnretainedValue().timingStats } ?? [:]
+        stats.merge(["mainThreadDraws": Double(mainThreadDraws), "renderThreadDraws": Double(renderThreadDraws),
+                     "framesRendered": Double(framesRendered),
+                     "renderMeanMs": framesRendered == 0 ? 0 : renderSeconds * 1000 / Double(framesRendered),
+                     "renderMaxMs": renderMaxSeconds * 1000, "drawSeconds": drawSeconds,
+                     "readbackCount": Double(readbacks), "readbackSeconds": readbackSeconds,
+                     "reportSwapCount": 0, "reportSwapSeconds": 0]) { _, new in new }
+        return stats
+    }
 
     init(handle: OpaquePointer) throws {
         let primaryAttributes: [CGLPixelFormatAttribute] = [
@@ -151,6 +186,8 @@ private final class MPVOpenGLLayer: CAOpenGLLayer {
     override func draw(inCGLContext ctx: CGLContextObj, pixelFormat pf: CGLPixelFormatObj,
                        forLayerTime t: CFTimeInterval, displayTime ts: UnsafePointer<CVTimeStamp>?) {
         guard let renderer else { return }
+        let drawBegan = CACurrentMediaTime()
+        defer { drawSeconds += CACurrentMediaTime() - drawBegan }
         let previousContext = CGLGetCurrentContext()
         CGLLockContext(ctx)
         defer {
@@ -158,6 +195,7 @@ private final class MPVOpenGLLayer: CAOpenGLLayer {
             CGLUnlockContext(ctx)
         }
         CGLSetCurrentContext(ctx)
+        if Thread.isMainThread { mainThreadDraws += 1 } else { renderThreadDraws += 1 }
         _ = mpv_render_context_update(renderer)
         var framebuffer: GLint = 0
         glGetIntegerv(GLenum(GL_DRAW_FRAMEBUFFER_BINDING), &framebuffer)
@@ -172,6 +210,12 @@ private final class MPVOpenGLLayer: CAOpenGLLayer {
     }
 
     private func render(_ renderer: OpaquePointer, framebuffer: GLint, width: Int32, height: Int32, flipY: Int32) {
+        let began = CACurrentMediaTime()
+        defer {
+            let elapsed = CACurrentMediaTime() - began
+            renderSeconds += elapsed
+            renderMaxSeconds = max(renderMaxSeconds, elapsed)
+        }
         var target = mpv_opengl_fbo(fbo: framebuffer, w: width, h: height, internal_format: 0)
         var flip = flipY
         var block: Int32 = 0
@@ -192,6 +236,8 @@ private final class MPVOpenGLLayer: CAOpenGLLayer {
 
     func latestFrameImage() -> CGImage? {
         guard let renderer else { return nil }
+        let began = CACurrentMediaTime()
+        defer { readbacks += 1; readbackSeconds += CACurrentMediaTime() - began }
         let previousContext = CGLGetCurrentContext()
         CGLLockContext(cglContext)
         defer {
@@ -266,6 +312,7 @@ final class MPVEngineView: NSView {
     private let glLayer: MPVOpenGLLayer
 
     var framesRendered: Int { glLayer.framesRendered }
+    var timingStats: [String: Double] { glLayer.timingStats }
 
     init(handle: OpaquePointer) throws {
         glLayer = try MPVOpenGLLayer(handle: handle)
@@ -321,6 +368,7 @@ final class MPVEngineView: NSView {
 @MainActor
 final class MPVEngineView: NSView {
     var framesRendered: Int { 0 }
+    var timingStats: [String: Double] { [:] }
     func latestFrameImage() -> CGImage? { nil }
     func shutdown() {}
 }
