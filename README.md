@@ -7,6 +7,15 @@ Swift, SwiftUI + AppKit + AVFoundation. macOS 26. When mpv is installed, a secon
 
 ![The guide with the live picture docked](docs/shots/guide-default.png)
 
+## Features
+
+- **Borderless mini player** with click-to-mute, a hover bar for favorites, and a full-screen button.
+- **Program guide** that docks the live picture above a TV-style grid, with filters by region, country, category and language.
+- **Quick switch** (Cmd-K): type a few letters, press Return.
+- **Plays channels blocked in your country through your VPN.** Pick NordVPN or any proxy service in Settings, and Antenna sends only that channel's stream through a server in the channel's country, switching country automatically per channel. The rest of your Mac's connection is untouched. See [Blocked channels and VPNs](#blocked-channels-and-vpns).
+- **4K** Bloomberg TV+ when mpv is installed.
+- **Hide unavailable** channels that are offline or blocked from your network.
+
 ## Install (build it yourself)
 
 There is no download; you build your own copy, which takes about a minute and avoids the "unidentified developer" warning.
