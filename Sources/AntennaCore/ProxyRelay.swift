@@ -42,6 +42,7 @@ public final class ProxyRelay: @unchecked Sendable {
     private let lock = NSLock()
     private var _stats = ProxyRelayStats()
     private var hostSet = Set<String>()
+    private var clients: [ObjectIdentifier: NWConnection] = [:]
     private var _config: ProxyConfig?
     private var _headers: [String: String]
     private var _session: URLSession
@@ -141,6 +142,8 @@ public final class ProxyRelay: @unchecked Sendable {
 
     public func stop() {
         listener.cancel()
+        let connections = lock.withLock { let active = Array(clients.values); clients.removeAll(); return active }
+        connections.forEach { $0.cancel() }
         session.invalidateAndCancel()
     }
 
@@ -183,6 +186,14 @@ public final class ProxyRelay: @unchecked Sendable {
     // MARK: connections
 
     private func accept(_ conn: NWConnection) {
+        lock.withLock { clients[ObjectIdentifier(conn)] = conn }
+        conn.stateUpdateHandler = { [weak self, weak conn] state in
+            guard let conn else { return }
+            switch state {
+            case .failed, .cancelled: _ = self?.lock.withLock { self?.clients.removeValue(forKey: ObjectIdentifier(conn)) }
+            default: break
+            }
+        }
         conn.start(queue: queue)
         readRequest(conn, buffer: Data())
     }
@@ -227,13 +238,17 @@ public final class ProxyRelay: @unchecked Sendable {
         let task = context.0.dataTask(with: req)
         task.delegate = ex
         ex.task = task
-        conn.stateUpdateHandler = { [weak ex] st in
+        conn.stateUpdateHandler = { [weak self, weak ex, weak conn] st in
             switch st {
-            case .failed, .cancelled: ex?.clientGone()
+            case .failed, .cancelled:
+                ex?.clientGone()
+                if let conn { _ = self?.lock.withLock { self?.clients.removeValue(forKey: ObjectIdentifier(conn)) } }
             default: break
             }
         }
-        task.resume()
+        if remote.scheme == "http", let config = context.1 {
+            ex.startHTTP(config: config, request: req)
+        } else { task.resume() }
     }
 }
 
@@ -245,6 +260,11 @@ final class RelayExchange: NSObject, URLSessionDataDelegate, @unchecked Sendable
     let config: ProxyConfig?
     let headers: [String: String]
     var task: URLSessionTask?
+    private var httpTransport: ProxyHTTPTransport?
+    private var usesHTTPTransport = false
+    private var httpGeneration = 0
+    private var redirects = 0
+    private var divertedTasks = Set<Int>()
 
     private enum Mode { case undecided, playlist, stream }
     private var mode = Mode.undecided
@@ -267,12 +287,67 @@ final class RelayExchange: NSObject, URLSessionDataDelegate, @unchecked Sendable
     func clientGone() {
         lock.lock(); gone = true; lock.unlock()
         task?.cancel()
+        httpTransport?.cancel()
     }
 
     static func fail(_ conn: NWConnection, _ code: Int, _ msg: String) {
         let body = Data(msg.utf8)
         let head = "HTTP/1.1 \(code) \(HTTPURLResponse.localizedString(forStatusCode: code))\r\nContent-Type: text/plain\r\nContent-Length: \(body.count)\r\nConnection: close\r\n\r\n"
         conn.send(content: Data(head.utf8) + body, contentContext: .finalMessage, isComplete: true, completion: .contentProcessed { _ in conn.cancel() })
+    }
+
+    func startHTTP(config: ProxyConfig, request: URLRequest) {
+        usesHTTPTransport = true
+        httpGeneration += 1
+        let generation = httpGeneration
+        let session = relay.session
+        let task = self.task as! URLSessionDataTask
+        task.delegate = nil
+        task.cancel()
+        self.task = nil
+        let queue = DispatchQueue(label: "antenna.proxyrelay.http")
+        httpTransport = ProxyHTTPTransport(config: config, request: request, queue: queue,
+            response: { [self] response in
+                guard httpGeneration == generation else { return }
+                if (300..<400).contains(response.statusCode), let location = response.value(forHTTPHeaderField: "Location"),
+                   let target = URL(string: location, relativeTo: response.url)?.absoluteURL {
+                    redirectHTTP(request: request, to: target)
+                    return
+                }
+                self.urlSession(session, dataTask: task, didReceive: response) { _ in }
+            }, data: { [self] data in
+                guard httpGeneration == generation else { return }
+                self.urlSession(session, dataTask: task, didReceive: data)
+            },
+            authenticationFailure: { [relay] in relay.recordAuthenticationFailure() },
+            completion: { [self] error in
+                guard httpGeneration == generation else { return }
+                self.httpTransport = nil
+                self.urlSession(session, task: task, didCompleteWithError: error)
+            })
+        httpTransport?.start()
+    }
+
+    private func redirectHTTP(request: URLRequest, to target: URL) {
+        guard redirects < 5, ["http", "https"].contains(target.scheme), target.user == nil, target.password == nil else {
+            httpTransport?.cancel()
+            Self.fail(conn, 502, "Unsupported stream redirect")
+            return
+        }
+        redirects += 1
+        var redirected = request
+        redirected.url = target
+        relay.record(request: target.host)
+        let old = httpTransport
+        let next = relay.session.dataTask(with: redirected)
+        next.delegate = self; task = next
+        if target.scheme == "http", let config {
+            startHTTP(config: config, request: redirected)
+        } else {
+            httpGeneration += 1; usesHTTPTransport = false; httpTransport = nil
+            next.resume()
+        }
+        old?.cancel()
     }
 
     // Proxy credentials when the proxy answers 407 with a challenge instead of using the configured credential.
@@ -297,12 +372,20 @@ final class RelayExchange: NSObject, URLSessionDataDelegate, @unchecked Sendable
         for (k, v) in headers where r.value(forHTTPHeaderField: k) == nil { r.setValue(v, forHTTPHeaderField: k) }
         if let range = task.originalRequest?.value(forHTTPHeaderField: "Range") { r.setValue(range, forHTTPHeaderField: "Range") }
         if let h = r.url?.host { relay.record(request: h) }
-        completionHandler(r)
+        if r.url?.scheme == "http", let config {
+            divertedTasks.insert(task.taskIdentifier)
+            task.delegate = nil
+            completionHandler(nil)
+            let next = session.dataTask(with: r)
+            self.task = next
+            startHTTP(config: config, request: r)
+        } else { completionHandler(r) }
     }
 
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
                     completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
         guard let http = response as? HTTPURLResponse else { completionHandler(.cancel); return }
+        if http.statusCode == 407 { relay.recordAuthenticationFailure() }
         self.response = http
         let ct = (http.value(forHTTPHeaderField: "Content-Type") ?? "").lowercased()
         let path = (http.url?.path ?? "").lowercased()
@@ -341,6 +424,7 @@ final class RelayExchange: NSObject, URLSessionDataDelegate, @unchecked Sendable
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        if divertedTasks.remove(task.taskIdentifier) != nil { return }
         if let error {
             let ns = error as NSError
             relay.log("complete error \(ns.domain) \(ns.code) gone=\(gone) resp=\(response != nil)")
@@ -397,14 +481,18 @@ final class RelayExchange: NSObject, URLSessionDataDelegate, @unchecked Sendable
         let shouldSuspend = inflight > Self.highWater && !suspended
         if shouldSuspend { suspended = true }
         lock.unlock()
-        if shouldSuspend { task?.suspend() }
+        if shouldSuspend {
+            if usesHTTPTransport { httpTransport?.suspend() } else { task?.suspend() }
+        }
         conn.send(content: data, completion: .contentProcessed { [weak self] _ in
             guard let self else { return }
             self.lock.lock(); self.inflight -= data.count
             let resume = self.suspended && self.inflight < Self.lowWater
             if resume { self.suspended = false }
             self.lock.unlock()
-            if resume { self.task?.resume() }
+            if resume {
+                if self.usesHTTPTransport { self.httpTransport?.resume() } else { self.task?.resume() }
+            }
         })
     }
 
