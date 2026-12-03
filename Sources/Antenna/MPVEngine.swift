@@ -4,6 +4,7 @@ import AVFoundation
 import Foundation
 #if ANTENNA_MPV
 import CLibMPV
+import Darwin
 #endif
 
 struct MPVEngineSnapshot: Sendable {
@@ -28,7 +29,7 @@ struct MPVEngineSnapshot: Sendable {
         result["hwdec"] = hardwareDecoder ?? "unknown"
         result["audioOutput"] = audioOutput ?? "unknown"
         result["videoSync"] = videoSync ?? "unknown"
-        result["renderScheduling"] = "main-thread CAOpenGLLayer"
+        result["renderScheduling"] = "serial OpenGL queue + IOSurface"
         return result
     }
 }
@@ -93,12 +94,36 @@ final class MPVEngine {
         catch { core.destroy(); throw error }
         snapshot.muted = selfTest || muted
         snapshot.volume = selfTest ? 0 : Self.clampedVolume(volume)
+        let proofStart = ProcessInfo.processInfo.systemUptime
+        var lastProofSample = proofStart - 1
         core.start { [weak self] value in
             guard let self, !self.closed else { return }
             let previous = self.snapshot.state
             var measured = value
             measured.numericStats.merge(self.view.timingStats) { _, renderer in renderer }
             self.snapshot = measured
+            if selfTest {
+                let now = ProcessInfo.processInfo.systemUptime
+                if now - lastProofSample >= 0.99 {
+                    lastProofSample = now
+                    self.view.samplePresentationMetrics()
+                    var sample = measured.engineStats
+                    sample["elapsed"] = now - proofStart
+                    sample["state"] = measured.state.rawValue
+                    sample["mediaTime"] = measured.mediaTime
+                    sample["secondsAdvanced"] = measured.secondsAdvanced
+                    var usage = rusage()
+                    if getrusage(RUSAGE_SELF, &usage) == 0 {
+                        sample["cpuSeconds"] = [usage.ru_utime, usage.ru_stime].reduce(0.0) {
+                            $0 + Double($1.tv_sec) + Double($1.tv_usec) / 1_000_000
+                        }
+                    }
+                    if let data = try? JSONSerialization.data(withJSONObject: sample, options: [.sortedKeys]),
+                       let line = String(data: data, encoding: .utf8) {
+                        print("mpv-sample " + line)
+                    }
+                }
+            }
             self.onUpdate?(measured)
             if previous != measured.state { self.onStateChange?(measured) }
         }
@@ -145,8 +170,7 @@ final class MPVEngine {
         onUpdate = nil
         onStateChange = nil
         #if ANTENNA_MPV
-        // Keep drawing until the control queue is idle. Blocking main while a
-        // client API call waits for a rendered frame can deadlock libmpv.
+        // Drain control work while the render queue can still service callbacks.
         core.shutdown(renderer: view)
         #endif
     }
@@ -181,8 +205,8 @@ final class MPVEngine {
 }
 
 #if ANTENNA_MPV
-/// All client API calls after setup run on this queue, independently of the
-/// main-thread render API. A synchronous property read must never hold up GL.
+/// Client API calls run independently of the render queue. A synchronous
+/// property read must never hold up GL.
 private final class MPVEngineCore: @unchecked Sendable {
     let handle: OpaquePointer
     private let queue = DispatchQueue(label: "io.github.rhan1.antenna.mpv.control", qos: .userInitiated)
@@ -323,6 +347,15 @@ private final class MPVEngineCore: @unchecked Sendable {
                 }
                 try Self.check(mpv_set_property_string(handle, name, header), name)
             }
+            // A selected HLS rendition is already known to be a media playlist.
+            // Open it directly and limit the scan needed to populate track info.
+            let selected4KPlaylist = source.qualityLines >= 2160 && url != source.url && MPVEnginePolicy.isHLS(url)
+            try Self.check(mpv_set_property_string(handle, "options/demuxer-lavf-format",
+                                                   selected4KPlaylist ? "hls" : ""), "set demuxer format")
+            try Self.check(mpv_set_property_string(handle, "options/demuxer-lavf-probesize",
+                                                   selected4KPlaylist ? "131072" : "0"), "set demuxer probe size")
+            try Self.check(mpv_set_property_string(handle, "options/demuxer-lavf-probe-info",
+                                                   selected4KPlaylist ? "no" : "auto"), "set demuxer probe mode")
             try command(["loadfile", url.absoluteString, "replace"])
         } catch { fail(error.localizedDescription) }
         publish()
@@ -475,6 +508,8 @@ private final class MPVEngineCore: @unchecked Sendable {
             for (key, property) in [
                 ("droppedFrames", "frame-drop-count"), ("delayedFrames", "vo-delayed-frame-count"),
                 ("decoderDroppedFrames", "decoder-frame-drop-count"), ("avsync", "avsync"),
+                ("mistimedFrames", "mistimed-frame-count"), ("cacheSeconds", "demuxer-cache-duration"),
+                ("cacheSpeed", "cache-speed"),
                 ("estimatedFps", "estimated-vf-fps"), ("containerFps", "container-fps"),
                 ("displayFps", "display-fps"), ("audioBuffer", "audio-buffer"),
                 ("speedCorrection", "audio-speed-correction"),

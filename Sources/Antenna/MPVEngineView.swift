@@ -1,325 +1,301 @@
 import AppKit
 #if ANTENNA_MPV
+import AVFoundation
 import CLibMPV
-import Darwin
+import CoreImage
+import OpenGL
 import OpenGL.GL3
 import QuartzCore
 
-private final class MPVRenderWakeup: @unchecked Sendable {
+/// The render API and GL context stay on one serial queue. The libmpv
+/// callback only schedules work. Neither the player core nor AppKit drives GL.
+private final class MPVRenderWorker: @unchecked Sendable {
+    private let queue = DispatchQueue(label: "antenna.mpv.render", qos: .userInteractive)
     private let lock = NSLock()
-    private var scheduled = false
-    private var callbacks = 0
-    private var dispatches = 0
-    private var totalDelay = 0.0
-    private var maxDelay = 0.0
-    var timingStats: [String: Double] {
-        lock.lock()
-        defer { lock.unlock() }
-        return ["updateCallbacks": Double(callbacks), "renderWakeups": Double(dispatches),
-                "wakeupMeanMs": dispatches == 0 ? 0 : totalDelay * 1000 / Double(dispatches),
-                "wakeupMaxMs": maxDelay * 1000]
-    }
-    weak var layer: MPVOpenGLLayer?
+    private let output: AVSampleBufferVideoRenderer
+    private let context: CGLContextObj
+    private var renderer: OpaquePointer?
+    private var glLibrary: UnsafeMutableRawPointer?
+    private var framebuffer: GLuint = 0
+    private var texture: GLuint = 0
+    private var pending = false
+    private var target = CGSize.zero
+    private var forceDraw = false
+    private var stats: [String: Double] = [
+        "updateCallbacks": 0, "renderWakeups": 0, "renderUpdateCount": 0, "newFrameUpdates": 0,
+        "framesRendered": 0, "submittedFrames": 0, "mainThreadDraws": 0, "renderThreadDraws": 0,
+        "wakeupMeanMs": 0, "wakeupMaxMs": 0, "renderMeanMs": 0, "renderMaxMs": 0,
+        "fboWidth": 0, "fboHeight": 0, "readbackCount": 0, "reportSwapCount": 0,
+        "canDrawCalls": 0, "asynchronousLayer": 0, "outputDrops": 0,
+    ]
+    private var pool: CVPixelBufferPool?
+    private var poolSize = CGSize.zero
+    private var format: CMVideoFormatDescription?
 
-    init(layer: MPVOpenGLLayer) {
-        self.layer = layer
-    }
+    var timingStats: [String: Double] { lock.withLock { stats } }
 
-    func signal() {
-        lock.lock()
-        callbacks += 1
-        let shouldDispatch = !scheduled
-        scheduled = true
-        lock.unlock()
-        guard shouldDispatch else { return }
-        let began = CACurrentMediaTime()
-        DispatchQueue.main.async { [weak self] in
-            guard let self else { return }
-            self.lock.lock()
-            self.scheduled = false
-            let delay = CACurrentMediaTime() - began
-            self.dispatches += 1
-            self.totalDelay += delay
-            self.maxDelay = max(self.maxDelay, delay)
-            self.lock.unlock()
-            self.layer?.requestDisplay()
+    func samplePresentationMetrics() {
+        output.loadVideoPerformanceMetrics { [weak self] metrics in
+            guard let self, let metrics else { return }
+            self.lock.withLock {
+                self.stats["presentedFrames"] = Double(metrics.totalNumberOfFrames - metrics.numberOfDroppedFrames)
+                self.stats["displayDroppedFrames"] = Double(metrics.numberOfDroppedFrames)
+            }
         }
+    }
+
+    init(handle: OpaquePointer, output: AVSampleBufferVideoRenderer) throws {
+        self.output = output
+        let attributes = [
+            kCGLPFAOpenGLProfile, CGLPixelFormatAttribute(kCGLOGLPVersion_3_2_Core.rawValue),
+            kCGLPFAAccelerated, CGLPixelFormatAttribute(0),
+        ]
+        var pixelFormat: CGLPixelFormatObj?
+        var count: GLint = 0
+        guard CGLChoosePixelFormat(attributes, &pixelFormat, &count) == kCGLNoError, let pixelFormat else {
+            throw MPVEngineError.rendering("Could not create an OpenGL pixel format")
+        }
+        defer { CGLReleasePixelFormat(pixelFormat) }
+        var context: CGLContextObj?
+        guard CGLCreateContext(pixelFormat, nil, &context) == kCGLNoError, let context else {
+            throw MPVEngineError.rendering("Could not create an OpenGL context")
+        }
+        self.context = context
+        try queue.sync {
+            try withContext {
+                guard let library = dlopen("/System/Library/Frameworks/OpenGL.framework/OpenGL",
+                                           RTLD_LAZY | RTLD_LOCAL) else {
+                    throw MPVEngineError.rendering("Could not load OpenGL functions")
+                }
+                var gl = mpv_opengl_init_params(get_proc_address: { library, name in
+                    guard let library, let name else { return nil }
+                    return dlsym(library, name)
+                }, get_proc_address_ctx: library)
+                let code = "opengl".withCString { api in
+                    withUnsafeMutablePointer(to: &gl) { gl in
+                        var params = [
+                            mpv_render_param(type: MPV_RENDER_PARAM_API_TYPE,
+                                             data: UnsafeMutableRawPointer(mutating: api)),
+                            mpv_render_param(type: MPV_RENDER_PARAM_OPENGL_INIT_PARAMS, data: gl),
+                            mpv_render_param(),
+                        ]
+                        return mpv_render_context_create(&renderer, handle, &params)
+                    }
+                }
+                guard code >= 0, let renderer else {
+                    dlclose(library)
+                    throw MPVEngineError.operation("create renderer", code)
+                }
+                glLibrary = library
+                glGenFramebuffers(1, &framebuffer)
+                glGenTextures(1, &texture)
+                mpv_render_context_set_update_callback(renderer, { userData in
+                    guard let userData else { return }
+                    Unmanaged<MPVRenderWorker>.fromOpaque(userData).takeUnretainedValue().signal()
+                }, Unmanaged.passUnretained(self).toOpaque())
+            }
+        }
+    }
+
+    private func withContext<T>(_ body: () throws -> T) rethrows -> T {
+        let previous = CGLGetCurrentContext()
+        CGLSetCurrentContext(context)
+        defer { CGLSetCurrentContext(previous) }
+        return try body()
+    }
+
+    func resize(to size: CGSize) {
+        guard size.width > 0, size.height > 0 else { return }
+        let changed = lock.withLock {
+            guard target != size else { return false }
+            target = size
+            forceDraw = true
+            return true
+        }
+        if changed { signal(fromMPV: false) }
+    }
+
+    private func signal(fromMPV: Bool = true) {
+        let began = CACurrentMediaTime()
+        let schedule = lock.withLock {
+            if fromMPV { stats["updateCallbacks", default: 0] += 1 }
+            guard !pending else { return false }
+            pending = true
+            return true
+        }
+        if schedule {
+            queue.async { [weak self] in self?.serviceUpdate(scheduledAt: began) }
+        }
+    }
+
+    private func serviceUpdate(scheduledAt: CFTimeInterval) {
+        let (size, redraw) = lock.withLock {
+            pending = false
+            let redraw = forceDraw
+            forceDraw = false
+            let delay = (CACurrentMediaTime() - scheduledAt) * 1000
+            let count = stats["renderWakeups", default: 0] + 1
+            stats["renderWakeups"] = count
+            stats["wakeupMeanMs", default: 0] += (delay - stats["wakeupMeanMs", default: 0]) / count
+            stats["wakeupMaxMs"] = max(delay, stats["wakeupMaxMs", default: 0])
+            return (target, redraw)
+        }
+        guard let renderer else { return }
+        withContext {
+            let flags = mpv_render_context_update(renderer)
+            let ready = flags & UInt64(MPV_RENDER_UPDATE_FRAME.rawValue) != 0
+            lock.withLock {
+                stats["renderUpdateCount", default: 0] += 1
+                if ready { stats["newFrameUpdates", default: 0] += 1 }
+            }
+            guard ready || redraw else { return }
+            var info = mpv_render_frame_info()
+            withUnsafeMutablePointer(to: &info) {
+                _ = mpv_render_context_get_info(renderer,
+                    mpv_render_param(type: MPV_RENDER_PARAM_NEXT_FRAME_INFO, data: $0))
+            }
+            let isNew = info.flags & UInt64(MPV_RENDER_FRAME_INFO_PRESENT.rawValue) != 0
+                && info.flags & UInt64(MPV_RENDER_FRAME_INFO_REDRAW.rawValue | MPV_RENDER_FRAME_INFO_REPEAT.rawValue) == 0
+            // The pool's allocation threshold bounds in-flight buffers. The
+            // renderer's readiness flag is tuned for buffered media and can
+            // reject frames even when immediate display has capacity.
+            let buffer = makeBuffer(size: size)
+            let begin = CACurrentMediaTime()
+            let rendered = render(renderer, size: size, skip: buffer == nil)
+            let renderMs = (CACurrentMediaTime() - begin) * 1000
+            let submitted = rendered && buffer.map { enqueue($0) } == true
+            lock.withLock {
+                let threadKey = Thread.isMainThread ? "mainThreadDraws" : "renderThreadDraws"
+                stats[threadKey, default: 0] += 1
+                let count = stats["mainThreadDraws", default: 0] + stats["renderThreadDraws", default: 0]
+                stats["renderMeanMs", default: 0] += (renderMs - stats["renderMeanMs", default: 0]) / count
+                stats["renderMaxMs"] = max(renderMs, stats["renderMaxMs", default: 0])
+                if submitted {
+                    stats["fboWidth"] = size.width
+                    stats["fboHeight"] = size.height
+                    stats["framesRendered", default: 0] += 1
+                }
+                if isNew { stats[submitted ? "submittedFrames" : "outputDrops", default: 0] += 1 }
+            }
+        }
+    }
+
+    private func makeBuffer(size: CGSize) -> CVPixelBuffer? {
+        guard size.width > 0, size.height > 0 else { return nil }
+        if size != poolSize || pool == nil {
+            pool = nil
+            format = nil
+            let attributes: [CFString: Any] = [
+                kCVPixelBufferWidthKey: Int(size.width), kCVPixelBufferHeightKey: Int(size.height),
+                kCVPixelBufferPixelFormatTypeKey: kCVPixelFormatType_32BGRA,
+                kCVPixelBufferIOSurfacePropertiesKey: [:],
+            ]
+            guard CVPixelBufferPoolCreate(nil, nil, attributes as CFDictionary, &pool) == kCVReturnSuccess else {
+                return nil
+            }
+            poolSize = size
+        }
+        guard let pool else { return nil }
+        var buffer: CVPixelBuffer?
+        let limits = [kCVPixelBufferPoolAllocationThresholdKey: 12] as CFDictionary
+        guard CVPixelBufferPoolCreatePixelBufferWithAuxAttributes(nil, pool, limits, &buffer) == kCVReturnSuccess,
+              let buffer, let surface = CVPixelBufferGetIOSurface(buffer)?.takeUnretainedValue() else { return nil }
+        let target = GLenum(GL_TEXTURE_RECTANGLE)
+        glBindTexture(target, texture)
+        guard CGLTexImageIOSurface2D(context, target, GLenum(GL_RGBA8), GLsizei(size.width), GLsizei(size.height),
+                                     GLenum(GL_BGRA), GLenum(GL_UNSIGNED_INT_8_8_8_8_REV), surface, 0) == kCGLNoError
+        else { return nil }
+        glBindFramebuffer(GLenum(GL_FRAMEBUFFER), framebuffer)
+        glFramebufferTexture2D(GLenum(GL_FRAMEBUFFER), GLenum(GL_COLOR_ATTACHMENT0), target, texture, 0)
+        guard glCheckFramebufferStatus(GLenum(GL_FRAMEBUFFER)) == GLenum(GL_FRAMEBUFFER_COMPLETE) else { return nil }
+        if format == nil {
+            _ = CMVideoFormatDescriptionCreateForImageBuffer(allocator: nil, imageBuffer: buffer,
+                                                            formatDescriptionOut: &format)
+        }
+        return buffer
+    }
+
+    private func render(_ renderer: OpaquePointer, size: CGSize, skip: Bool) -> Bool {
+        var fbo = mpv_opengl_fbo(fbo: GLint(framebuffer), w: Int32(size.width), h: Int32(size.height),
+                                 internal_format: GLint(GL_RGBA8))
+        var skipped: Int32 = skip ? 1 : 0
+        return withUnsafeMutablePointer(to: &fbo) { fbo in
+            withUnsafeMutablePointer(to: &skipped) { skipped in
+                var params = [
+                    mpv_render_param(type: MPV_RENDER_PARAM_OPENGL_FBO, data: fbo),
+                    mpv_render_param(type: MPV_RENDER_PARAM_SKIP_RENDERING, data: skipped),
+                    mpv_render_param(),
+                ]
+                return mpv_render_context_render(renderer, &params) >= 0
+            }
+        }
+    }
+
+    private func enqueue(_ buffer: CVPixelBuffer) -> Bool {
+        guard let format else { return false }
+        // Complete GL writes before the display renderer reads the shared IOSurface.
+        glFinish()
+        var timing = CMSampleTimingInfo(duration: .invalid, presentationTimeStamp: CMClock.hostTimeClock.time,
+                                        decodeTimeStamp: .invalid)
+        var sample: CMSampleBuffer?
+        guard CMSampleBufferCreateReadyWithImageBuffer(allocator: nil, imageBuffer: buffer,
+                    formatDescription: format, sampleTiming: &timing, sampleBufferOut: &sample) == noErr,
+              let sample, let attachments = CMSampleBufferGetSampleAttachmentsArray(sample, createIfNecessary: true)
+        else { return false }
+        let first = unsafeBitCast(CFArrayGetValueAtIndex(attachments, 0), to: CFMutableDictionary.self)
+        CFDictionarySetValue(first, Unmanaged.passUnretained(kCMSampleAttachmentKey_DisplayImmediately).toOpaque(),
+                             Unmanaged.passUnretained(kCFBooleanTrue!).toOpaque())
+        if output.requiresFlushToResumeDecoding { output.flush() }
+        output.enqueue(sample)
+        return true
+    }
+
+    func shutdown() {
+        queue.sync { dispose() }
+    }
+
+    private func dispose() {
+        guard let renderer else { return }
+        withContext {
+            mpv_render_context_set_update_callback(renderer, nil, nil)
+            mpv_render_context_free(renderer)
+            self.renderer = nil
+            glDeleteFramebuffers(1, &framebuffer)
+            glDeleteTextures(1, &texture)
+            if let glLibrary { dlclose(glLibrary) }
+            glLibrary = nil
+        }
+        output.flush()
+    }
+
+    deinit {
+        dispose()
+        CGLReleaseContext(context)
     }
 }
 
-/// Core Animation OpenGL layer backed by one stable CGLContext so reparenting
-/// between the floating player and docked guide never detaches the mpv renderer,
-/// and parent corner clipping + sibling overlays composite natively.
-private final class MPVOpenGLLayer: CAOpenGLLayer {
-    private let pixelFormat: CGLPixelFormatObj
-    private let cglContext: CGLContextObj
-    private var renderer: OpaquePointer?
-    private var glLibrary: UnsafeMutableRawPointer?
-    private var wakeup: UnsafeMutableRawPointer?
-    private(set) var framesRendered = 0
-    private var mainThreadDraws = 0
-    private var renderThreadDraws = 0
-    private var renderSeconds = 0.0
-    private var renderMaxSeconds = 0.0
-    private var drawSeconds = 0.0
-    private var readbackSeconds = 0.0
+/// The same picture view and display layer move between the player and guide.
+@MainActor
+final class MPVEngineView: NSView {
+    private let worker: MPVRenderWorker
+    private let displayLayer: AVSampleBufferDisplayLayer
     private var readbacks = 0
-    // This renderer does not report swaps; zero counts expose that explicitly.
+
     var timingStats: [String: Double] {
-        var stats = wakeup.map { Unmanaged<MPVRenderWakeup>.fromOpaque($0).takeUnretainedValue().timingStats } ?? [:]
-        stats.merge(["mainThreadDraws": Double(mainThreadDraws), "renderThreadDraws": Double(renderThreadDraws),
-                     "framesRendered": Double(framesRendered),
-                     "renderMeanMs": framesRendered == 0 ? 0 : renderSeconds * 1000 / Double(framesRendered),
-                     "renderMaxMs": renderMaxSeconds * 1000, "drawSeconds": drawSeconds,
-                     "readbackCount": Double(readbacks), "readbackSeconds": readbackSeconds,
-                     "reportSwapCount": 0, "reportSwapSeconds": 0]) { _, new in new }
+        var stats = worker.timingStats
+        stats["readbackCount"] = Double(readbacks)
         return stats
     }
 
     init(handle: OpaquePointer) throws {
-        let primaryAttributes: [CGLPixelFormatAttribute] = [
-            kCGLPFAOpenGLProfile, CGLPixelFormatAttribute(kCGLOGLPVersion_3_2_Core.rawValue),
-            kCGLPFAAccelerated,
-            kCGLPFADoubleBuffer,
-            kCGLPFAColorSize, CGLPixelFormatAttribute(24),
-            kCGLPFAAlphaSize, CGLPixelFormatAttribute(8),
-            kCGLPFAAllowOfflineRenderers,
-            CGLPixelFormatAttribute(0),
-        ]
-        let fallbackAttributes: [CGLPixelFormatAttribute] = [
-            kCGLPFAOpenGLProfile, CGLPixelFormatAttribute(kCGLOGLPVersion_3_2_Core.rawValue),
-            kCGLPFAAccelerated,
-            CGLPixelFormatAttribute(0),
-        ]
-        var format: CGLPixelFormatObj?
-        var screenCount: GLint = 0
-        if CGLChoosePixelFormat(primaryAttributes, &format, &screenCount) != kCGLNoError || format == nil {
-            _ = CGLChoosePixelFormat(fallbackAttributes, &format, &screenCount)
-        }
-        guard let pixelFormat = format else {
-            throw MPVEngineError.rendering("Could not create an OpenGL pixel format")
-        }
-        var context: CGLContextObj?
-        let createStatus = CGLCreateContext(pixelFormat, nil, &context)
-        guard createStatus == kCGLNoError, let cglContext = context else {
-            CGLReleasePixelFormat(pixelFormat)
-            throw MPVEngineError.rendering("Could not create an OpenGL context")
-        }
-        self.pixelFormat = pixelFormat
-        self.cglContext = cglContext
-        super.init()
-
-        isAsynchronous = false
-        isOpaque = true
-        needsDisplayOnBoundsChange = true
-        backgroundColor = NSColor.black.cgColor
-        contentsScale = NSScreen.main?.backingScaleFactor ?? 2.0
-
-        let previousContext = CGLGetCurrentContext()
-        CGLLockContext(cglContext)
-        defer {
-            CGLSetCurrentContext(previousContext)
-            CGLUnlockContext(cglContext)
-        }
-        CGLSetCurrentContext(cglContext)
-
-        glLibrary = dlopen("/System/Library/Frameworks/OpenGL.framework/OpenGL", RTLD_LAZY | RTLD_LOCAL)
-        guard let glLibrary else {
-            throw MPVEngineError.rendering("Could not load OpenGL functions")
-        }
-        var gl = mpv_opengl_init_params(get_proc_address: { library, name in
-            guard let library, let name else { return nil }
-            return dlsym(library, name)
-        }, get_proc_address_ctx: glLibrary)
-        let code = "opengl".withCString { api in
-            withUnsafeMutablePointer(to: &gl) { parameters in
-                var params = [
-                    mpv_render_param(type: MPV_RENDER_PARAM_API_TYPE, data: UnsafeMutableRawPointer(mutating: api)),
-                    mpv_render_param(type: MPV_RENDER_PARAM_OPENGL_INIT_PARAMS, data: parameters),
-                    mpv_render_param(type: MPV_RENDER_PARAM_INVALID, data: nil),
-                ]
-                return mpv_render_context_create(&renderer, handle, &params)
-            }
-        }
-        guard code >= 0, let renderer else {
-            dlclose(glLibrary)
-            self.glLibrary = nil
-            throw MPVEngineError.operation("create renderer", code)
-        }
-        let token = Unmanaged.passRetained(MPVRenderWakeup(layer: self)).toOpaque()
-        wakeup = token
-        mpv_render_context_set_update_callback(renderer, { context in
-            guard let context else { return }
-            let signal = Unmanaged<MPVRenderWakeup>.fromOpaque(context).takeUnretainedValue()
-            signal.signal()
-        }, token)
-    }
-
-    override init(layer: Any) {
-        let other = layer as! MPVOpenGLLayer
-        self.pixelFormat = CGLRetainPixelFormat(other.pixelFormat)
-        self.cglContext = CGLRetainContext(other.cglContext)
-        super.init(layer: layer)
-    }
-
-    required init?(coder: NSCoder) { nil }
-
-    override func copyCGLPixelFormat(forDisplayMask mask: UInt32) -> CGLPixelFormatObj {
-        CGLRetainPixelFormat(pixelFormat)
-    }
-
-    override func copyCGLContext(forPixelFormat pf: CGLPixelFormatObj) -> CGLContextObj {
-        CGLRetainContext(cglContext)
-    }
-
-    override func canDraw(inCGLContext ctx: CGLContextObj, pixelFormat pf: CGLPixelFormatObj,
-                          forLayerTime t: CFTimeInterval, displayTime ts: UnsafePointer<CVTimeStamp>?) -> Bool {
-        renderer != nil
-    }
-
-    func requestDisplay() {
-        guard renderer != nil else { return }
-        setNeedsDisplay()
-        displayIfNeeded()
-    }
-
-    override func draw(inCGLContext ctx: CGLContextObj, pixelFormat pf: CGLPixelFormatObj,
-                       forLayerTime t: CFTimeInterval, displayTime ts: UnsafePointer<CVTimeStamp>?) {
-        guard let renderer else { return }
-        let drawBegan = CACurrentMediaTime()
-        defer { drawSeconds += CACurrentMediaTime() - drawBegan }
-        let previousContext = CGLGetCurrentContext()
-        CGLLockContext(ctx)
-        defer {
-            CGLSetCurrentContext(previousContext)
-            CGLUnlockContext(ctx)
-        }
-        CGLSetCurrentContext(ctx)
-        if Thread.isMainThread { mainThreadDraws += 1 } else { renderThreadDraws += 1 }
-        _ = mpv_render_context_update(renderer)
-        var framebuffer: GLint = 0
-        glGetIntegerv(GLenum(GL_DRAW_FRAMEBUFFER_BINDING), &framebuffer)
-        var viewport: [GLint] = [0, 0, 0, 0]
-        glGetIntegerv(GLenum(GL_VIEWPORT), &viewport)
-        let width = viewport[2] > 0 ? viewport[2] : Int32((bounds.width * contentsScale).rounded())
-        let height = viewport[3] > 0 ? viewport[3] : Int32((bounds.height * contentsScale).rounded())
-        if width > 0, height > 0 {
-            render(renderer, framebuffer: framebuffer, width: width, height: height, flipY: 1)
-        }
-        super.draw(inCGLContext: ctx, pixelFormat: pf, forLayerTime: t, displayTime: ts)
-    }
-
-    private func render(_ renderer: OpaquePointer, framebuffer: GLint, width: Int32, height: Int32, flipY: Int32) {
-        let began = CACurrentMediaTime()
-        defer {
-            let elapsed = CACurrentMediaTime() - began
-            renderSeconds += elapsed
-            renderMaxSeconds = max(renderMaxSeconds, elapsed)
-        }
-        var target = mpv_opengl_fbo(fbo: framebuffer, w: width, h: height, internal_format: 0)
-        var flip = flipY
-        var block: Int32 = 0
-        withUnsafeMutablePointer(to: &target) { fbo in
-            withUnsafeMutablePointer(to: &flip) { flip in
-                withUnsafeMutablePointer(to: &block) { block in
-                    var params = [
-                        mpv_render_param(type: MPV_RENDER_PARAM_OPENGL_FBO, data: fbo),
-                        mpv_render_param(type: MPV_RENDER_PARAM_FLIP_Y, data: flip),
-                        mpv_render_param(type: MPV_RENDER_PARAM_BLOCK_FOR_TARGET_TIME, data: block),
-                        mpv_render_param(type: MPV_RENDER_PARAM_INVALID, data: nil),
-                    ]
-                    if mpv_render_context_render(renderer, &params) >= 0 { framesRendered += 1 }
-                }
-            }
-        }
-    }
-
-    func latestFrameImage() -> CGImage? {
-        guard let renderer else { return nil }
-        let began = CACurrentMediaTime()
-        defer { readbacks += 1; readbackSeconds += CACurrentMediaTime() - began }
-        let previousContext = CGLGetCurrentContext()
-        CGLLockContext(cglContext)
-        defer {
-            CGLSetCurrentContext(previousContext)
-            CGLUnlockContext(cglContext)
-        }
-        CGLSetCurrentContext(cglContext)
-        let width = Int((bounds.width * contentsScale).rounded())
-        let height = Int((bounds.height * contentsScale).rounded())
-        guard width > 0, height > 0 else { return nil }
-        var previous: GLint = 0
-        glGetIntegerv(GLenum(GL_FRAMEBUFFER_BINDING), &previous)
-        var fbo: GLuint = 0
-        var color: GLuint = 0
-        glGenFramebuffers(1, &fbo)
-        glGenRenderbuffers(1, &color)
-        defer {
-            glBindFramebuffer(GLenum(GL_FRAMEBUFFER), GLuint(previous))
-            glDeleteRenderbuffers(1, &color)
-            glDeleteFramebuffers(1, &fbo)
-        }
-        glBindFramebuffer(GLenum(GL_FRAMEBUFFER), fbo)
-        glBindRenderbuffer(GLenum(GL_RENDERBUFFER), color)
-        glRenderbufferStorage(GLenum(GL_RENDERBUFFER), GLenum(GL_RGBA8), GLsizei(width), GLsizei(height))
-        glFramebufferRenderbuffer(GLenum(GL_FRAMEBUFFER), GLenum(GL_COLOR_ATTACHMENT0), GLenum(GL_RENDERBUFFER), color)
-        guard glCheckFramebufferStatus(GLenum(GL_FRAMEBUFFER)) == GLenum(GL_FRAMEBUFFER_COMPLETE) else { return nil }
-        // FLIP_Y=0 puts row 0 at the top of the video so glReadPixels matches CGImage's top-down layout.
-        render(renderer, framebuffer: GLint(fbo), width: Int32(width), height: Int32(height), flipY: 0)
-        // libmpv leaves GL state dirty; explicitly select our read framebuffer.
-        // Discard errors from its renderer before checking the readback itself.
-        while glGetError() != GLenum(GL_NO_ERROR) {}
-        glBindFramebuffer(GLenum(GL_READ_FRAMEBUFFER), fbo)
-        var bytes = [UInt8](repeating: 0, count: width * height * 4)
-        glReadBuffer(GLenum(GL_COLOR_ATTACHMENT0))
-        glPixelStorei(GLenum(GL_PACK_ALIGNMENT), 1)
-        glReadPixels(0, 0, GLsizei(width), GLsizei(height), GLenum(GL_RGBA), GLenum(GL_UNSIGNED_BYTE), &bytes)
-        guard glGetError() == GLenum(GL_NO_ERROR) else { return nil }
-        guard let provider = CGDataProvider(data: Data(bytes) as CFData) else { return nil }
-        return CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32,
-                       bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
-                       bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue),
-                       provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
-    }
-
-    func shutdown() {
-        guard let renderer else { return }
-        let previousContext = CGLGetCurrentContext()
-        CGLLockContext(cglContext)
-        CGLSetCurrentContext(cglContext)
-        mpv_render_context_set_update_callback(renderer, nil, nil)
-        mpv_render_context_free(renderer)
-        self.renderer = nil
-        CGLSetCurrentContext(previousContext == cglContext ? nil : previousContext)
-        CGLUnlockContext(cglContext)
-        if let wakeup { Unmanaged<MPVRenderWakeup>.fromOpaque(wakeup).release() }
-        wakeup = nil
-        if let glLibrary { dlclose(glLibrary) }
-        glLibrary = nil
-    }
-
-    deinit {
-        shutdown()
-        CGLReleaseContext(cglContext)
-        CGLReleasePixelFormat(pixelFormat)
-    }
-}
-
-/// Layer-hosting view for libmpv's OpenGL output, kept alive across floating/docked
-/// handoffs. The parent picture view retains ownership of all input, clipping and overlays.
-@MainActor
-final class MPVEngineView: NSView {
-    private let glLayer: MPVOpenGLLayer
-
-    var framesRendered: Int { glLayer.framesRendered }
-    var timingStats: [String: Double] { glLayer.timingStats }
-
-    init(handle: OpaquePointer) throws {
-        glLayer = try MPVOpenGLLayer(handle: handle)
-        super.init(frame: NSRect(x: 0, y: 0, width: 1, height: 1))
+        let display = AVSampleBufferDisplayLayer()
+        display.videoGravity = .resizeAspect
+        display.backgroundColor = NSColor.black.cgColor
+        displayLayer = display
+        worker = try MPVRenderWorker(handle: handle, output: display.sampleBufferRenderer)
+        super.init(frame: .zero)
         wantsLayer = true
-        layer = glLayer
-        layerContentsRedrawPolicy = .duringViewResize
+        layer = display
     }
 
     required init?(coder: NSCoder) { nil }
@@ -329,45 +305,39 @@ final class MPVEngineView: NSView {
 
     override func layout() {
         super.layout()
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        glLayer.frame = bounds
-        CATransaction.commit()
-        glLayer.setNeedsDisplay()
+        updateTarget()
     }
 
     override func viewDidChangeBackingProperties() {
         super.viewDidChangeBackingProperties()
-        updateBackingScale()
-        glLayer.setNeedsDisplay()
+        updateTarget()
     }
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        updateBackingScale()
-        glLayer.setNeedsDisplay()
+        updateTarget()
     }
 
-    private func updateBackingScale() {
-        let scale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2.0
-        if glLayer.contentsScale != scale {
-            glLayer.contentsScale = scale
-        }
+    private func updateTarget() {
+        guard window != nil else { return }
+        let backing = convertToBacking(bounds)
+        worker.resize(to: CGSize(width: backing.width.rounded(), height: backing.height.rounded()))
     }
 
-    /// Only invoked by the existing screenshot hook, never on the frame loop.
+    /// The only image extraction is for the existing screenshot hook.
     func latestFrameImage() -> CGImage? {
-        glLayer.latestFrameImage()
+        guard let buffer = displayLayer.sampleBufferRenderer.displayedPixelBuffer() else { return nil }
+        readbacks += 1
+        let image = CIImage(cvPixelBuffer: buffer)
+        return CIContext().createCGImage(image, from: image.extent)
     }
 
-    func shutdown() {
-        glLayer.shutdown()
-    }
+    func shutdown() { worker.shutdown() }
+    func samplePresentationMetrics() { worker.samplePresentationMetrics() }
 }
 #else
 @MainActor
 final class MPVEngineView: NSView {
-    var framesRendered: Int { 0 }
     var timingStats: [String: Double] { [:] }
     func latestFrameImage() -> CGImage? { nil }
     func shutdown() {}

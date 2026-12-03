@@ -151,7 +151,8 @@ enum WindowShot {
         quickSwitchResults = []
         SelfTestProofV3.schedule(options: options, guide: guide, continuity: continuity)
         if options.openGuide && !options.runsGuideCycles {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+            let at = options.guideOpenAt.flatMap { $0.isFinite ? max(0, $0) : nil } ?? 2
+            DispatchQueue.main.asyncAfter(deadline: .now() + at) {
                 continuity.mark()
                 guide?.openGuideForTesting()
             }

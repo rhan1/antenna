@@ -9,6 +9,7 @@ struct LaunchOptions {
     var channelName: String?
     var fullScreenCycles: Int?
     var frame: CGRect?
+    var frameUsesAppKitCoordinates = false
     var out: String?
     var dataDir: String?
     var refreshCatalog = false
@@ -24,6 +25,7 @@ struct LaunchOptions {
     var dumpMenus: String?
     var offlineCatalog = false
     var openGuide = false
+    var guideOpenAt: Double?
     var filterCountry: String?
     var selectRow: Int?
     var quickSwitch: String?
@@ -73,6 +75,7 @@ struct LaunchOptions {
             case "--channel": o.channel = value()
             case "--channel-name": o.channelName = value()
             case "--fullscreen-cycle": o.fullScreenCycles = value().flatMap(Int.init) ?? 0
+            case "--appkit-frame": o.frameUsesAppKitCoordinates = true
             case "--frame":
                 if let v = value() {
                     let p = v.split(separator: ",").compactMap { Double($0.trimmingCharacters(in: .whitespaces)) }
@@ -96,6 +99,7 @@ struct LaunchOptions {
             case "--browser-select": o.browserSelect = value()
             case "--capture-browser": o.captureBrowser = value()
             case "--open-guide": o.openGuide = true
+            case "--guide-open-at": o.guideOpenAt = value().flatMap(Double.init)
             case "--filter-country": o.filterCountry = value()
             case "--select-row": o.selectRow = value().flatMap(Int.init)
             case "--quick-switch": o.quickSwitch = value()

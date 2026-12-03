@@ -122,7 +122,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
         buildMainMenu()
         showPlayerWindow(activate: !options.isSelfTest)
-        model.playerController.setPresentationRequirement(width: playerWindow?.frame.width ?? 668, fullScreen: false)
         startPlayback()
         if options.isSelfTest, let raw = options.settingsPreview,
            let provider = RegionSettingsStore.Provider(rawValue: raw) { regionSettings?.preview(provider) }
@@ -164,26 +163,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     // MARK: Player window
 
     private func initialFrame() -> CGRect {
-        if let f = options.frame { return f }
-        return FrameRules.launchFrame(saved: model.prefs.savedFrame, displays: ScreenGeometry.displays)
+        if let frame = options.frame {
+            return options.isSelfTest && options.frameUsesAppKitCoordinates
+                ? frame : ScreenGeometry.appKitRect(fromTopLeft: frame)
+        }
+        let saved = FrameRules.launchFrame(saved: model.prefs.savedFrame, displays: ScreenGeometry.displays)
+        return ScreenGeometry.appKitRect(fromTopLeft: saved)
     }
 
     func showPlayerWindow(activate: Bool) {
         if playerWindow == nil {
-            let w = PlayerWindow(frame: ScreenGeometry.appKitRect(fromTopLeft: initialFrame()))
+            let frame = initialFrame()
+            let w = PlayerWindow(frame: frame)
             let root = PlayerRootView(model: model)
             root.onOpenGuide = { [weak self] in self?.openGuide(nil) }
             root.onQuickSwitch = { [weak self] in self?.openQuickSwitch(nil) }
             root.onToggleFullScreen = { [weak self] in self?.togglePlayerFullScreen(nil) }
             w.contentView = root
             w.delegate = self
-            w.setFrame(ScreenGeometry.appKitRect(fromTopLeft: initialFrame()), display: false)
+            w.setFrame(frame, display: false)
             playerWindow = w
             rootView = root
             let fullScreen = FullScreenController(window: w, root: root, prefs: model.prefs, selfTest: options.isSelfTest)
             fullScreen.onChange = { [weak self] active in
                 self?.fullScreenMenuItem?.title = active ? "Exit Full Screen" : "Enter Full Screen"
-                self?.model.playerController.setPresentationRequirement(width: w.frame.width, fullScreen: active)
                 self?.onFullScreenPlaybackRequirementChanged(active)
             }
             fullScreenController = fullScreen
@@ -213,7 +216,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         guard let w = notification.object as? PlayerWindow, w === playerWindow, w.isVisible,
               !w.isPlayerFullScreen else { return }
         model.prefs.savedFrame = ScreenGeometry.topLeftRect(fromAppKit: w.frame)
-        model.playerController.setPresentationRequirement(width: w.frame.width, fullScreen: false)
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
