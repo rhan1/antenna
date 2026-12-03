@@ -42,6 +42,7 @@ func countMatches(_ pattern: String) -> Int? {
 }
 guard let positive = countMatches("Antenna"), positive > 0 else { print("positive_control_failed"); exit(2) }
 print("positive_control_matches=\(positive)")
+if CommandLine.arguments.contains("--positive-control-only") { exit(0) }
 SecKeychainSetUserInteractionAllowed(false)
 var result: CFTypeRef?
 let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
