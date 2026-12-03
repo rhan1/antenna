@@ -8045,7 +8045,7 @@
   {
     "iptvChannel": "RedBullTV.at",
     "feed": "EUMENA",
-    "source": "imjh-directory-at",
+    "source": "imjh-samsungtv\u0070lus-at",
     "sourceChannel": "ATBD1500003ES",
     "method": "name"
   },
@@ -8591,7 +8591,7 @@
   {
     "iptvChannel": "LovePets.ca",
     "feed": "US",
-    "source": "imjh-directory-ca",
+    "source": "imjh-samsungtv\u0070lus-ca",
     "sourceChannel": "CA300017ZS",
     "method": "name"
   },
@@ -8647,7 +8647,7 @@
   {
     "iptvChannel": "StingrayRomanceLatino.ca",
     "feed": "SD",
-    "source": "imjh-directory-ca",
+    "source": "imjh-samsungtv\u0070lus-ca",
     "sourceChannel": "CABD1200035WW",
     "method": "name"
   },
@@ -8661,7 +8661,7 @@
   {
     "iptvChannel": "StingrayTodaysLatinPop.ca",
     "feed": "SD",
-    "source": "imjh-directory-ca",
+    "source": "imjh-samsungtv\u0070lus-ca",
     "sourceChannel": "CABD1200027JL",
     "method": "name"
   },
@@ -9361,7 +9361,7 @@
   {
     "iptvChannel": "Nachrichten360.de",
     "feed": "HD",
-    "source": "imjh-directory-de",
+    "source": "imjh-samsungtv\u0070lus-de",
     "sourceChannel": "DE4300003MR",
     "method": "name"
   },
@@ -9802,7 +9802,7 @@
   {
     "iptvChannel": "Clan.es",
     "feed": "SD",
-    "source": "imjh-directory-es",
+    "source": "imjh-samsungtv\u0070lus-es",
     "sourceChannel": "ESBC4100003WE",
     "method": "name"
   },
@@ -10103,7 +10103,7 @@
   {
     "iptvChannel": "Caillou.fr",
     "feed": "SD",
-    "source": "imjh-directory-fr",
+    "source": "imjh-samsungtv\u0070lus-fr",
     "sourceChannel": "FR4800002NE",
     "method": "name"
   },
@@ -10369,7 +10369,7 @@
   {
     "iptvChannel": "SonyOneBlacklist.fr",
     "feed": "HD",
-    "source": "imjh-directory-fr",
+    "source": "imjh-samsungtv\u0070lus-fr",
     "sourceChannel": "FR300010HD",
     "method": "name"
   },
@@ -11377,7 +11377,7 @@
   {
     "iptvChannel": "BhaktiPlay.in",
     "feed": "SD",
-    "source": "imjh-directory-in",
+    "source": "imjh-samsungtv\u0070lus-in",
     "sourceChannel": "IN4600011RZ",
     "method": "name"
   },
@@ -11846,7 +11846,7 @@
   {
     "iptvChannel": "ETVBeats.in",
     "feed": "HD",
-    "source": "imjh-directory-in",
+    "source": "imjh-samsungtv\u0070lus-in",
     "sourceChannel": "IN4900002RV",
     "method": "name"
   },
@@ -12084,7 +12084,7 @@
   {
     "iptvChannel": "IndiaTVSpeedNews.in",
     "feed": "HD",
-    "source": "imjh-directory-in",
+    "source": "imjh-samsungtv\u0070lus-in",
     "sourceChannel": "IN4000002JA",
     "method": "name"
   },
@@ -12364,7 +12364,7 @@
   {
     "iptvChannel": "NDTV.in",
     "feed": "SD",
-    "source": "imjh-directory-in",
+    "source": "imjh-samsungtv\u0070lus-in",
     "sourceChannel": "INBC2800001D8",
     "method": "name"
   },
@@ -12490,7 +12490,7 @@
   {
     "iptvChannel": "NHTamilGold.in",
     "feed": "HD",
-    "source": "imjh-directory-in",
+    "source": "imjh-samsungtv\u0070lus-in",
     "sourceChannel": "IN400061DB",
     "method": "name"
   },
@@ -12532,14 +12532,14 @@
   {
     "iptvChannel": "PickleballNow.in",
     "feed": "SD",
-    "source": "imjh-directory-in",
+    "source": "imjh-samsungtv\u0070lus-in",
     "sourceChannel": "IN4600020Q3",
     "method": "name"
   },
   {
     "iptvChannel": "PitaaraComedy.in",
     "feed": "SD",
-    "source": "imjh-directory-in",
+    "source": "imjh-samsungtv\u0070lus-in",
     "sourceChannel": "IN1600001OG",
     "method": "name"
   },
@@ -12651,7 +12651,7 @@
   {
     "iptvChannel": "PunjabiShorts.in",
     "feed": "SD",
-    "source": "imjh-directory-in",
+    "source": "imjh-samsungtv\u0070lus-in",
     "sourceChannel": "IN400064VZ",
     "method": "name"
   },
@@ -12756,7 +12756,7 @@
   {
     "iptvChannel": "RepublicKannada.in",
     "feed": "SD",
-    "source": "imjh-directory-in",
+    "source": "imjh-samsungtv\u0070lus-in",
     "sourceChannel": "IN1600006GA",
     "method": "name"
   },
@@ -12875,7 +12875,7 @@
   {
     "iptvChannel": "SouthStation.in",
     "feed": "HD",
-    "source": "imjh-directory-in",
+    "source": "imjh-samsungtv\u0070lus-in",
     "sourceChannel": "IN3800008CX",
     "method": "name"
   },
@@ -13001,21 +13001,21 @@
   {
     "iptvChannel": "TheJungleBook.in",
     "feed": "SD",
-    "source": "imjh-directory-in",
+    "source": "imjh-samsungtv\u0070lus-in",
     "sourceChannel": "IN25000020M",
     "method": "name"
   },
   {
     "iptvChannel": "TheMovieClub.in",
     "feed": "HD",
-    "source": "imjh-directory-in",
+    "source": "imjh-samsungtv\u0070lus-in",
     "sourceChannel": "IN38000072R",
     "method": "name"
   },
   {
     "iptvChannel": "TheMovieClub.in",
     "feed": "\u0050lus2",
-    "source": "imjh-directory-in",
+    "source": "imjh-samsungtv\u0070lus-in",
     "sourceChannel": "IN40000100Y",
     "method": "name"
   },
@@ -13120,7 +13120,7 @@
   {
     "iptvChannel": "WeatherSpy.in",
     "feed": "SD",
-    "source": "imjh-directory-in",
+    "source": "imjh-samsungtv\u0070lus-in",
     "sourceChannel": "INBA5100028R4",
     "method": "name"
   },
@@ -13141,7 +13141,7 @@
   {
     "iptvChannel": "ZeeCineClassic.in",
     "feed": "SD",
-    "source": "imjh-directory-in",
+    "source": "imjh-samsungtv\u0070lus-in",
     "sourceChannel": "IN21000014R",
     "method": "name"
   },
@@ -13155,7 +13155,7 @@
   {
     "iptvChannel": "ZeeComedyNation.in",
     "feed": "HD",
-    "source": "imjh-directory-in",
+    "source": "imjh-samsungtv\u0070lus-in",
     "sourceChannel": "IN2100002GD",
     "method": "name"
   },
@@ -13169,14 +13169,14 @@
   {
     "iptvChannel": "ZeeDilSe.in",
     "feed": "HD",
-    "source": "imjh-directory-in",
+    "source": "imjh-samsungtv\u0070lus-in",
     "sourceChannel": "IN2100003OJ",
     "method": "name"
   },
   {
     "iptvChannel": "ZeeHorrorNights.in",
     "feed": "HD",
-    "source": "imjh-directory-in",
+    "source": "imjh-samsungtv\u0070lus-in",
     "sourceChannel": "IN2100004C4",
     "method": "name"
   },
@@ -13218,7 +13218,7 @@
   {
     "iptvChannel": "ZeeSouthFlix.in",
     "feed": "HD",
-    "source": "imjh-directory-in",
+    "source": "imjh-samsungtv\u0070lus-in",
     "sourceChannel": "IN2100005T2",
     "method": "name"
   },
@@ -13267,7 +13267,7 @@
   {
     "iptvChannel": "BeJoykids.it",
     "feed": "HD",
-    "source": "imjh-directory-it",
+    "source": "imjh-samsungtv\u0070lus-it",
     "sourceChannel": "IT2600014Z6",
     "method": "name"
   },
@@ -13302,7 +13302,7 @@
   {
     "iptvChannel": "ClassTVModa.it",
     "feed": "SD",
-    "source": "imjh-directory-it",
+    "source": "imjh-samsungtv\u0070lus-it",
     "sourceChannel": "IT500010AQ",
     "method": "name"
   },
@@ -13337,7 +13337,7 @@
   {
     "iptvChannel": "DMAX.it",
     "feed": "SD",
-    "source": "imjh-directory-it",
+    "source": "imjh-samsungtv\u0070lus-it",
     "sourceChannel": "IT9000113W",
     "method": "name"
   },
@@ -13351,7 +13351,7 @@
   {
     "iptvChannel": "GiornaleRadioTV.it",
     "feed": "SD",
-    "source": "imjh-directory-it",
+    "source": "imjh-samsungtv\u0070lus-it",
     "sourceChannel": "ITBB5000002N0",
     "method": "name"
   },
@@ -13393,7 +13393,7 @@
   {
     "iptvChannel": "ItalianFishingTV.it",
     "feed": "SD",
-    "source": "imjh-directory-it",
+    "source": "imjh-samsungtv\u0070lus-it",
     "sourceChannel": "IT600001L6",
     "method": "name"
   },
@@ -13463,7 +13463,7 @@
   {
     "iptvChannel": "RaiNews24.it",
     "feed": "SD",
-    "source": "imjh-directory-it",
+    "source": "imjh-samsungtv\u0070lus-it",
     "sourceChannel": "IT3200004WU",
     "method": "name"
   },
@@ -13491,21 +13491,21 @@
   {
     "iptvChannel": "RTL1025Best.it",
     "feed": "SD",
-    "source": "imjh-directory-it",
+    "source": "imjh-samsungtv\u0070lus-it",
     "sourceChannel": "IT3000012PW",
     "method": "name"
   },
   {
     "iptvChannel": "RTL1025Caliente.it",
     "feed": "SD",
-    "source": "imjh-directory-it",
+    "source": "imjh-samsungtv\u0070lus-it",
     "sourceChannel": "IT30000132N",
     "method": "name"
   },
   {
     "iptvChannel": "RTL1025Disco.it",
     "feed": "SD",
-    "source": "imjh-directory-it",
+    "source": "imjh-samsungtv\u0070lus-it",
     "sourceChannel": "IT3000014RV",
     "method": "name"
   },

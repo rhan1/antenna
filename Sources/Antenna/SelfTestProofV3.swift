@@ -28,7 +28,7 @@ import Foundation
     var hideUnavailableEnabled: Bool { get }
     var availabilityPeakConcurrency: Int { get }
     var availabilityCheckElapsedSeconds: Double { get }
-    /// Optional spot-check map (for example `"the first-launch catalog feed": "ok"`, `"CNN Headlines": "blocked"`).
+    /// Optional spot-check map (for example `"BloombergTV.us@Plus": "ok"`, `"CNN Headlines": "blocked"`).
     var availabilityNamedStatus: [String: String] { get }
     func setHideUnavailableForTesting(_ on: Bool)
     func startAvailabilityCheckForTesting()

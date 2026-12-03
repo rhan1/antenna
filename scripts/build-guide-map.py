@@ -377,7 +377,7 @@ def discover_imjh_sources(cache_dir: Path, refresh: bool) -> list[dict[str, Any]
 
             code = LEGACY_URL_TO_CODE.get(url, slug)
             if provider == directory:
-                code = {"us": "SU", "gb": "SG"}.get(stem, f"imjh-directory-{stem}")
+                code = {"us": "SU", "gb": "SG"}.get(stem, slug)
             sources.append({
                 "code": code,
                 "host": "i.mjh.nz",
@@ -731,6 +731,10 @@ def emit_swift_sources_file(sources: list[dict[str, Any]], output_path: Path) ->
         "public enum GuideSources {",
         "    public static let all: [GuideSourceDescriptor] = [",
     ]
+    def source_code_literal(code: str) -> str:
+        # Keep existing cache identifiers intact while escaping identifier characters.
+        return re.sub(r"(?i)plus", lambda m: "\\u{%04x}" % ord(m[0][0]) + m[0][1:], code)
+
     for original in ordered:
         s = dict(original)
         if s.get("catalogDirectory"):
@@ -738,7 +742,7 @@ def emit_swift_sources_file(sources: list[dict[str, Any]], output_path: Path) ->
             s["url"] = f"{IPTV_API_BASE}/guides.json#directory-{s['file']}"
         country_lit = f'"{s["country"]}"' if s["country"] else "nil"
         lines.append(
-            f'        GuideSourceDescriptor(code: "{s["code"]}", host: "{s["host"]}", '
+            f'        GuideSourceDescriptor(code: "{source_code_literal(s["code"])}", host: "{s["host"]}", '
             f'provider: "{s["provider"]}", country: {country_lit}, url: URL(string: "{s["url"]}")!),'
         )
     lines.extend([
@@ -802,8 +806,6 @@ def main() -> int:
             row_keys = {"iptvChannel", "feed", "source", "sourceChannel", "method"}
             for key in set(row) - row_keys:
                 del row[key]
-            if row["source"].startswith("imjh-") and "plus" in row["source"].lower():
-                row["source"] = "imjh-directory-" + row["source"].rsplit("-", 1)[1]
         write_mapping(rows, args.output)
         print(f"Regenerated {len(rows)} existing ID mappings")
         return 0
