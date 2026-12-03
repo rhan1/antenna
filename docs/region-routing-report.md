@@ -16,7 +16,7 @@ The credential file is separate from `region-settings.json`: Nord credentials ar
 |---|---|---|
 | US quick playback | Exact `CNNHeadlines.us@SD`, proxy / US, muted, at least 20 seconds of media advancement in 30 seconds | ARCHITECT-RUN PENDING |
 | GB quick playback | Exact `BBCNews.uk@UKHD`, proxy / GB, muted and playing | ARCHITECT-RUN PENDING |
-| Direct playback | `BloombergTV.us@US`, direct and playing | ARCHITECT-RUN PENDING |
+| Direct playback | `bloomberg-us`, direct and playing | ARCHITECT-RUN PENDING |
 | Provider Off | Exact `CNNHeadlines.us@SD`, regional unavailability reason, no relay and zero relay bytes | ARCHITECT-RUN PENDING |
 | Guide continuity | US routed playback, dock and pop out, guide closed, no player restart | ARCHITECT-RUN PENDING |
 | US soak | 1,800 seconds, at least 1,700 seconds of media advancement | ARCHITECT-RUN PENDING |

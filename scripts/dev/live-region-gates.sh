@@ -53,7 +53,7 @@ else:
 control = bool(fixture or custom_file or os.environ.get('ANTENNA_REGION_GATE_CREDENTIALS_FILE'))
 us_channel = 'CNNHeadlines.us@SD'
 gb_channel = 'BBCNews.uk@UKHD'
-direct_channel = 'BloombergTV.us@US'
+direct_channel = 'bloomberg-us'
 
 failed = False
 def emit(gate, ok, **values):
