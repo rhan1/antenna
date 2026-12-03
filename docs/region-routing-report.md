@@ -168,3 +168,5 @@ Guide dock/pop-out reported `playerRestarted=false`. Public-country comparisons 
 | 20 | GB | 1.77 s | PASS | None |
 
 Local control: 20/20 successful; median 1.5 s, worst 2.32 s; zero recoveries and no CoreMedia errors. This does not bound real-provider failures. The initial all-loopback HTTP fixture failed the routed checks with zero proxy CONNECTs; the script correctly emitted FAIL. Its direct and Off controls passed. Positive routing controls therefore use the prototype's HTTPS tunnel path.
+
+Final integrated validation: the default signed app builds successfully. Unfiltered default and `ANTENNA_NO_MPV=1` test runs each pass 140 XCTest cases (3 existing skips) plus 11 Swift Testing cases, with zero failures. The five full-screen cycles restore `[300,200,668,376]` exactly, stay at window level 0, and report no player restart. The engine remains opt-in because its separate 2160p timing gate failed; no 4K timing fix is claimed.
