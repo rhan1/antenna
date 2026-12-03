@@ -57,23 +57,26 @@ Region routing is **off by default**. Open **Antenna > Settings…** (Cmd-,), ch
 - **Custom proxies:** enter a country, hostname, port, and HTTP or HTTPS scheme for each proxy, with optional credentials. This works with any provider that supplies compatible HTTP CONNECT proxies. SOCKS proxies are not supported.
 - **Run a command:** save a connect command containing `{country}`, an optional restore command, and a timeout. Antenna replaces the placeholder with a validated two-letter country code and checks the public country before retrying playback. **This changes the whole Mac’s connection, not just the TV stream.** The restore command runs when leaving a channel that needs it, turning routing off, or quitting. Command output goes to a rotating log in Antenna’s Application Support folder.
 
-Proxy credentials live only in the macOS Keychain: `antenna-nord-proxy` for NordVPN and `antenna-proxy-<country>` for custom rows. The configuration JSON contains no proxy username or password. Saved entries use open access so a rebuilt, re-signed copy can read them without a Keychain password dialog. **Any app running as you can read these entries.** An inaccessible older entry fails silently; save it again in Settings to replace its access policy.
+Proxy credentials live in `Application Support/Antenna/credentials.json` inside your user Library folder. The private file uses permissions `0600` (owner read/write) inside the `0700` Antenna directory (owner access only). NordVPN uses the `nord` entry; custom credentials use normalized country keys such as `US` or `GB` under `custom`. The separate region configuration contains no proxy username or password. **The credential file is unencrypted at rest, and another process running as the same user can read it.** This trade-off avoids credential permission dialogs after rebuilding or re-signing Antenna.
 
 During setup the picture shows “Connecting via <Country>…”. Routed playback adds a small “via <Country>” label to the hover bar and guide header. A stream that works only through a provider remains classified as blocked, but stays visible with Hide unavailable when routing is configured for it. If a country has no usable server or playback fails, Antenna tries the channel’s next stream and then shows the regional unavailability reason. DRM and some low-latency playlist features may still prevent a routed stream from playing.
 
-Developer verification of an already-built app: `scripts/dev/live-region-gates.sh build/Antenna.app quick` (about three minutes), `switches` (20 switches), or `soak` (30 minutes). These gates require an existing provider Keychain entry, stay muted, and use isolated test settings. They print compact JSON with PASS/FAIL and leave the Mac’s network settings unchanged.
+Developer verification of an already-built app: `scripts/dev/live-region-gates.sh build/Antenna.app quick` (about three minutes), `switches` (20 switches), or `soak` (30 minutes). The app reads its credential file through `--credentials-file`; the script passes only its path and never opens it. All other settings and data are isolated, and playback stays muted. The gates select `CNNHeadlines.us@SD` and `BBCNews.uk@UKHD` with per-channel Always routing overrides, print compact JSON with PASS/FAIL, and leave the Mac’s network settings unchanged. Fake-file controls can inject `ANTENNA_REGION_GATE_CREDENTIALS_FILE` and `ANTENNA_REGION_GATE_CUSTOM_FILE` (a custom-provider configuration without credentials). Acceptance after the storage change is pending; see [the routing report](docs/region-routing-report.md).
 
 ## Where data lives
 
+File paths below are relative to your user Library folder.
+
 | What | Where |
 |---|---|
-| Settings (favorites, last channel, mute, volume, window frame, recents) | `defaults read io.github.rhan1.antenna` (`~/Library/Preferences/io.github.rhan1.antenna.plist`) |
-| Channel catalog cache (refreshed at most once every 24 h, in the background) | `~/Library/Application Support/Antenna/catalog.json` (or `catalog-mpv.json` when built with `ANTENNA_MPV=1`) |
-| Channel logos (loaded lazily) | `~/Library/Application Support/Antenna/Logos/` |
-| Channel directory details (regions, languages, networks…; refreshed at most once every 24 h) | `~/Library/Application Support/Antenna/directory.json` |
-| Program guide files (on demand, at most once every 6 h per file; 200 MB LRU cap) | `~/Library/Application Support/Antenna/Guide/` |
-| Region provider, mode, per-channel overrides, proxy hosts, and command settings | `~/Library/Application Support/Antenna/region-settings.json` (proxy credentials are in Keychain only) |
-| Availability observations and Hide unavailable setting | `~/Library/Application Support/Antenna/availability.json` |
+| Settings (favorites, last channel, mute, volume, window frame, recents) | `defaults read io.github.rhan1.antenna` (`Preferences/io.github.rhan1.antenna.plist`) |
+| Channel catalog cache (refreshed at most once every 24 h, in the background) | `Application Support/Antenna/catalog.json` (or `catalog-mpv.json` when built with `ANTENNA_MPV=1`) |
+| Channel logos (loaded lazily) | `Application Support/Antenna/Logos/` |
+| Channel directory details (regions, languages, networks…; refreshed at most once every 24 h) | `Application Support/Antenna/directory.json` |
+| Program guide files (on demand, at most once every 6 h per file; 200 MB LRU cap) | `Application Support/Antenna/Guide/` |
+| Region provider, mode, per-channel overrides, proxy hosts, and command settings | `Application Support/Antenna/region-settings.json` (contains no proxy credentials) |
+| Proxy usernames and passwords | `Application Support/Antenna/credentials.json` (`0600` inside the `0700` Antenna directory) |
+| Availability observations and Hide unavailable setting | `Application Support/Antenna/availability.json` |
 | Guide window frame | the `guideFrame` key in the settings above |
 
 With no network the app works from the cached catalog, or from the six built-in Bloomberg channels.
@@ -93,8 +96,9 @@ scripts/build.sh
 
 ```sh
 defaults delete io.github.rhan1.antenna                 # settings: favorites, last channel, mute, window frame
-rm -rf ~/Library/Application\ Support/Antenna        # catalog and logo caches
 ```
+
+To remove cached data and saved proxy credentials, quit Antenna and delete its folder from your user Library's Application Support directory.
 
 ## Self-test (unattended proof)
 
@@ -102,7 +106,7 @@ rm -rf ~/Library/Application\ Support/Antenna        # catalog and logo caches
 build/Antenna.app/Contents/MacOS/Antenna --self-test 30 --muted [--channel <id or URL>] [--frame x,y,w,h] --out result.json
 ```
 
-Launches normally but muted, plays for the given seconds, writes `{playing, presentationWidth, presentationHeight, secondsAdvanced, muted, windowLevel, frame, cornerRadius, channel, errors, …}` and exits 0. It never reads or writes the real settings (it uses a temporary defaults suite, or `--defaults-suite <name>`) or the real Application Support folder (it uses a temporary folder, or `--data-dir <dir>`). Test hooks: `--pointer x,y` (a simulated pointer position in the window, top-left origin), `--capture <png> [--capture-at <s>]`, `--open-guide`, `--filter-country <code>`, `--favorites-only`, `--select-row <n>`, `--click-row <n>`, `--filter-category <id>`, `--hide-unavailable on|off`, `--check-availability` (explicitly enables background checks in self-test), `--guide-size w,h`, `--pop-out-at <s>`, `--quick-switch <text>`, `--shot <png> [--shot-at <s>]` (the app's own window image), `--show-browser [--browser-search <text>] [--capture-browser <png>]` (round-1 names, now open the guide), `--dump-menus <txt>`, `--refresh-catalog`, `--offline-catalog`.
+Launches normally but muted, plays for the given seconds, writes `{playing, presentationWidth, presentationHeight, secondsAdvanced, muted, windowLevel, frame, cornerRadius, channel, errors, …}` and exits 0. It uses a temporary defaults suite (or `--defaults-suite <name>`) and a temporary data folder (or `--data-dir <dir>`). Credentials default to that isolated data folder; only an explicit `--credentials-file <path>` selects a file elsewhere. Test hooks: `--pointer x,y` (a simulated pointer position in the window, top-left origin), `--capture <png> [--capture-at <s>]`, `--open-guide`, `--filter-country <code>`, `--favorites-only`, `--select-row <n>`, `--click-row <n>`, `--filter-category <id>`, `--hide-unavailable on|off`, `--check-availability` (explicitly enables background checks in self-test), `--guide-size w,h`, `--pop-out-at <s>`, `--quick-switch <text>`, `--shot <png> [--shot-at <s>]` (the app's own window image), `--show-browser [--browser-search <text>] [--capture-browser <png>]` (round-1 names, now open the guide), `--dump-menus <txt>`, `--refresh-catalog`, `--offline-catalog`.
 
 ## Known limits
 

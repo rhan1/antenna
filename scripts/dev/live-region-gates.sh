@@ -12,37 +12,55 @@ binary = app / 'Contents/MacOS/Antenna' if app.is_dir() else app
 if not binary.is_file():
     sys.exit('app executable not found')
 mode = sys.argv[2]
-# Optional isolated local-proxy control. Values read from Keychain never enter this script.
+# Only the app opens this file. Its contents never enter this script or its arguments.
+credentials_file = os.environ.get('ANTENNA_REGION_GATE_CREDENTIALS_FILE') or str(
+    pathlib.Path.home() / 'Library/Application Support/Antenna/credentials.json')
+# Optional isolated local-proxy configuration and catalog, containing no credentials.
 fixture = os.environ.get('ANTENNA_REGION_GATE_FIXTURE')
-service = os.environ.get('ANTENNA_REGION_GATE_TEST_SERVICE')
-keychain = os.environ.get('ANTENNA_REGION_GATE_TEST_KEYCHAIN')
-if service and not re.fullmatch(r'antenna-settings-test-[0-9a-fA-F-]{36}', service):
-    sys.exit('test service must be a throwaway Settings service')
-if service:
-    try:
-        uuid.UUID(service.removeprefix('antenna-settings-test-'))
-    except ValueError:
-        sys.exit('test service must contain a valid UUID')
-if keychain and not service:
-    sys.exit('private test Keychain requires a throwaway service')
+custom_file = os.environ.get('ANTENNA_REGION_GATE_CUSTOM_FILE')
 if fixture:
     fixture = pathlib.Path(fixture).resolve()
-    configuration = json.loads((fixture / 'region-settings.json').read_text())
+if custom_file or fixture:
+    source = pathlib.Path(custom_file) if custom_file else fixture / 'region-settings.json'
+    configuration = json.loads(source.read_text())
+    def contains_credentials(value):
+        if isinstance(value, dict):
+            return any(key.lower() in ('username', 'password', 'credentials', 'authorization', 'proxy-authorization')
+                or contains_credentials(item) for key, item in value.items())
+        return isinstance(value, list) and any(contains_credentials(item) for item in value)
+    if contains_credentials(configuration):
+        sys.exit('custom configuration must not contain credentials')
+    # Accept either Settings configuration or the CustomProxyProvider wire-row array.
+    if isinstance(configuration, list):
+        rows = []
+        for row in configuration:
+            cc = row['country'].upper()
+            cc = 'GB' if cc == 'UK' else cc
+            if row.get('credentialKey') not in (None, cc):
+                sys.exit('custom credentialKey must be the normalized country')
+            rows.append(dict(id=str(uuid.uuid4()), country=cc, host=row['host'],
+                port=row.get('port', 443 if row.get('scheme') == 'https' else 8080),
+                scheme=row.get('scheme', 'http'), usesCredentials=row.get('credentialKey') is not None))
+        configuration = dict(provider='custom', routing=dict(activeProviderID='custom',
+            defaultMode='whenBlocked', channelOverrides={}), customRows=rows,
+            command=dict(connect='', restore='', timeout=20))
     if configuration.get('provider') != 'custom':
         sys.exit('local control must use Custom proxies')
 else:
-    if service:
-        sys.exit('test service requires a local fixture')
     configuration = {'provider': 'nord', 'routing': {'activeProviderID': 'nord',
         'defaultMode': 'whenBlocked', 'channelOverrides': {}}, 'customRows': [],
         'command': {'connect': '', 'restore': '', 'timeout': 20}}
+control = bool(fixture or custom_file or os.environ.get('ANTENNA_REGION_GATE_CREDENTIALS_FILE'))
+us_channel = 'CNNHeadlines.us@SD'
+gb_channel = 'BBCNews.uk@UKHD'
+direct_channel = 'BloombergTV.us@US'
 
 failed = False
 def emit(gate, ok, **values):
     global failed
     failed |= not ok
     print(json.dumps(dict(gate=gate, result='PASS' if ok else 'FAIL',
-        control=bool(fixture), **values), separators=(',', ':'), sort_keys=True), flush=True)
+        control=control, **values), separators=(',', ':'), sort_keys=True), flush=True)
 
 def country():
     try:
@@ -61,11 +79,13 @@ with tempfile.TemporaryDirectory(prefix='antenna-region-gates-') as scratch:
     root = pathlib.Path(scratch)
     # Reuse only this script's isolated catalog cache across launches.
     cache = None
-    def run(label, seconds, name=None, off=False, extra=()):
+    def run(label, seconds, channel=None, off=False, extra=()):
         global cache
         directory = root / label
         directory.mkdir()
         config = copy.deepcopy(configuration)
+        config['routing'].setdefault('channelOverrides', {}).update({
+            us_channel: 'always', gb_channel: 'always', direct_channel: 'off'})
         if off:
             config['provider'] = 'off'
             config['routing']['activeProviderID'] = None
@@ -80,16 +100,12 @@ with tempfile.TemporaryDirectory(prefix='antenna-region-gates-') as scratch:
         output = directory / 'result.json'
         args = [str(binary), '--self-test', str(seconds), '--muted', '--frame', '300,200,668,376',
             '--data-dir', str(directory), '--defaults-suite', str(directory / 'defaults'), '--out', str(output),
-            '--region-measure']
-        if name:
-            args += ['--channel-name', name]
+            '--region-measure', '--credentials-file', credentials_file]
+        if channel:
+            args += ['--channel', channel]
         if fixture:
             fixture_catalog = fixture / ('off-catalog.json' if off and (fixture / 'off-catalog.json').exists() else 'catalog.json')
             args += ['--offline-catalog', '--region-fixture-catalog', str(fixture_catalog)]
-        if service:
-            args += ['--region-test-service', service]
-            if keychain:
-                args += ['--region-test-keychain', keychain]
         args += list(extra)
         start = time.monotonic()
         env = os.environ.copy()
@@ -134,7 +150,7 @@ with tempfile.TemporaryDirectory(prefix='antenna-region-gates-') as scratch:
     before = country()
     observations = [before]
     def summary(d):
-        keys = ('route', 'routeCountry', 'routeSetupSeconds', 'playing', 'secondsAdvanced', 'muted',
+        keys = ('channel', 'route', 'routeCountry', 'routeSetupSeconds', 'playing', 'secondsAdvanced', 'muted',
             'relayRunning', 'relayBytes', 'relayRecoveries', 'unavailable', 'unavailableReason',
             'playerRestarted', 'channelNameMatched', 'measurementSeconds', 'totalSecondsAdvanced',
             'guideDockedAndPoppedOut', 'guideOpen',
@@ -142,28 +158,28 @@ with tempfile.TemporaryDirectory(prefix='antenna-region-gates-') as scratch:
         result = {k: d[k] for k in keys if k in d}
         result['errors'] = errors(d.get('errors', []))
         return result
-    def routed(d, cc):
+    def routed(d, cc, channel):
         return (d.get('route') == 'proxy' and d.get('routeCountry') in cc and d.get('playing') is True
-            and d.get('muted') is True and d.get('channelNameMatched', True) is True)
+            and d.get('muted') is True and d.get('channel') == channel)
 
     if mode == 'quick':
-        gates = [('cnn-us', 'CNN Headlines', 30, False, ()),
-            ('bbc-gb', 'BBC News UK HD', 30, False, ()),
-            ('bloomberg-direct', 'Bloomberg TV US', 30, False, ()),
-            ('provider-off', 'CNN Headlines', 60, True, ()),
-            ('guide-continuity', 'CNN Headlines', 35, False, ('--open-guide', '--pop-out-at', '20'))]
-        for label, name, seconds, off, extra in gates:
-            d, during = run(label, seconds, name, off, extra)
+        gates = [('cnn-us', us_channel, 30, False, ()),
+            ('bbc-gb', gb_channel, 30, False, ()),
+            ('bloomberg-direct', direct_channel, 30, False, ()),
+            ('provider-off', us_channel, 60, True, ()),
+            ('guide-continuity', us_channel, 35, False, ('--open-guide', '--pop-out-at', '20'))]
+        for label, channel, seconds, off, extra in gates:
+            d, during = run(label, seconds, channel, off, extra)
             observations.append(during)
-            if label == 'cnn-us': ok = routed(d, ('US',)) and d.get('secondsAdvanced', 0) >= 20
-            elif label == 'bbc-gb': ok = routed(d, ('GB', 'UK'))
-            elif label == 'bloomberg-direct': ok = d.get('route') == 'direct' and d.get('playing') is True
-            elif off: ok = (d.get('unavailable') is True and d.get('unavailableReason') == 'Not available in your region'
+            if label == 'cnn-us': ok = routed(d, ('US',), us_channel) and d.get('secondsAdvanced', 0) >= 20
+            elif label == 'bbc-gb': ok = routed(d, ('GB', 'UK'), gb_channel)
+            elif label == 'bloomberg-direct': ok = d.get('route') == 'direct' and d.get('playing') is True and d.get('channel') == direct_channel
+            elif off: ok = (d.get('channel') == us_channel and d.get('unavailable') is True and d.get('unavailableReason') == 'Not available in your region'
                 and d.get('relayRunning') is False and d.get('relayBytes', 0) == 0)
-            else: ok = routed(d, ('US',)) and d.get('playerRestarted') is False and d.get('guideOpen') is False and d.get('guideDockedAndPoppedOut') is True
+            else: ok = routed(d, ('US',), us_channel) and d.get('playerRestarted') is False and d.get('guideOpen') is False and d.get('guideDockedAndPoppedOut') is True
             emit(label, ok, **summary(d))
     elif mode == 'switches':
-        d, during = run('switches', 850, extra=('--region-switches', '20'))
+        d, during = run('switches', 850, us_channel, extra=('--region-switches', '20'))
         observations.append(during or country())
         rows = d.get('switches', [])
         successes = 0
@@ -184,9 +200,9 @@ with tempfile.TemporaryDirectory(prefix='antenna-region-gates-') as scratch:
             attempts=len(rows), successes=successes, medianSeconds=statistics.median(timings) if timings else None,
             worstSeconds=max(timings) if timings else None, **summary(d))
     else:
-        d, during = run('soak', 1800, 'CNN Headlines')
+        d, during = run('soak', 1800, us_channel)
         observations.append(during)
-        emit('soak', routed(d, ('US',)) and d.get('totalSecondsAdvanced', 0) >= 1700, **summary(d))
+        emit('soak', routed(d, ('US',), us_channel) and d.get('totalSecondsAdvanced', 0) >= 1700, **summary(d))
     after = country()
     observations.append(after)
     emit('public-country', bool(before) and all(c == before for c in observations),
