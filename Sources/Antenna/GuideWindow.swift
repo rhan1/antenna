@@ -141,14 +141,19 @@ final class GuideContentView: NSView {
     var onPopOut: () -> Void = {}
 
     static let margin: CGFloat = 20
-    static let filterHeight: CGFloat = 76
+    private var filterHeight: CGFloat = 76
 
     init(guide: GuideModel, grid: GuideGridView) {
         self.guide = guide
         self.grid = grid
         header = NSHostingView(rootView: GuideHeaderView(guide: guide, app: guide.app, popOut: {}))
-        filterBar = NSHostingView(rootView: GuideFilterBar(guide: guide))
+        filterBar = NSHostingView(rootView: GuideFilterBar(guide: guide, onHeightChange: { _ in }))
         super.init(frame: NSRect(origin: .zero, size: GuideWindowController.defaultSize))
+        filterBar.rootView = GuideFilterBar(guide: guide, onHeightChange: { [weak self] height in
+            guard let self, self.filterHeight != height else { return }
+            self.filterHeight = height
+            self.needsLayout = true
+        })
         header.rootView = GuideHeaderView(guide: guide, app: guide.app, popOut: { [weak self] in self?.onPopOut() })
         wantsLayer = true
         layer?.backgroundColor = GuideGridView.background.cgColor
@@ -195,10 +200,10 @@ final class GuideContentView: NSView {
         for v in pictureSlot.subviews { v.frame = pictureSlot.bounds }
         header.frame = NSRect(x: m + pic.width + 24, y: 16, width: max(0, bounds.width - (m + pic.width + 24) - m), height: pic.height)
         let fy = 16 + pic.height + 12
-        filterStrip.frame = NSRect(x: 0, y: fy, width: bounds.width, height: Self.filterHeight)
-        filterBar.frame = NSRect(x: m, y: fy, width: bounds.width - 2 * m, height: Self.filterHeight)
+        filterStrip.frame = NSRect(x: 0, y: fy, width: bounds.width, height: filterHeight)
+        filterBar.frame = NSRect(x: m, y: fy, width: bounds.width - 2 * m, height: filterHeight)
         needsDisplay = true
-        let gy = fy + Self.filterHeight + 8
+        let gy = fy + filterHeight + 8
         grid.frame = NSRect(x: 0, y: gy, width: bounds.width, height: max(0, bounds.height - gy))
     }
 }
@@ -235,7 +240,9 @@ struct GuideHeaderView: View {
                     nowPlayingPane
                 }
                 upNext(for: app.current)
-                    .frame(width: upNextWidth, alignment: .topLeading)
+                    .padding(16)
+                    .frame(width: upNextWidth, height: geo.size.height, alignment: .topLeading)
+                    .background(RoundedRectangle(cornerRadius: 10).fill(Color(nsColor: GuideGridView.filterBackground)))
             }
             .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
         }
@@ -383,7 +390,7 @@ struct GuideHeaderView: View {
                             .fixedSize()
                         Text(p.title)
                             .font(.system(size: 13))
-                            .lineLimit(2)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
             } else {
@@ -402,67 +409,103 @@ struct GuideHeaderView: View {
 struct GuideFilterBar: View {
     @ObservedObject var guide: GuideModel
 
+    var onHeightChange: (CGFloat) -> Void
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        ViewThatFits(in: .horizontal) {
             HStack(spacing: 8) {
-            HStack(spacing: 6) {
-                Image(systemName: "magnifyingglass").foregroundStyle(.white.opacity(0.5))
-                TextField("Search channels", text: $guide.filter.searchText)
-                    .textFieldStyle(.plain)
-                    .font(.system(size: 13))
-            }
-            .padding(.horizontal, 10)
-            .frame(minWidth: 150, maxWidth: 300, minHeight: 30)
-            .background(RoundedRectangle(cornerRadius: 8).fill(.white.opacity(0.08)))
-            .layoutPriority(1)
-
-            pill("Favorites", active: guide.filter.favoritesOnly) { guide.filter.favoritesOnly.toggle() }
-
-                pill("Has guide", active: guide.filter.hasGuideOnly) { guide.filter.hasGuideOnly.toggle() }
-                pill("Hide unavailable", active: guide.hideUnavailable) { guide.setHideUnavailable(!guide.hideUnavailable) }
+                search
+                toggles
+                menus
                 Spacer(minLength: 6)
-                Text(guide.countText)
-                    .font(.system(size: 12.5).monospacedDigit())
-                    .foregroundStyle(.white.opacity(0.6))
-                    .lineLimit(1)
-                    .fixedSize()
+                count
             }
-            HStack(spacing: 8) {
-            menuPill(title: guide.filter.region.map { "Region: \(guide.regionName($0))" } ?? "Region", active: guide.filter.region != nil) {
-                Button("All Regions") { guide.filter.region = nil; guide.filter.country = nil }
-                Divider()
-                ForEach(guide.regionOptions, id: \.code) { r in
-                    Button("\(r.name) (\(r.count))") { guide.filter.region = r.code; guide.filter.country = nil; guide.filter.subdivision = nil }
+            .fixedSize(horizontal: false, vertical: true)
+            .background(heightReader)
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 8) {
+                    search
+                    toggles
+                    Spacer(minLength: 6)
+                    count
+                }
+                HStack(spacing: 8) {
+                    menus
+                    Spacer(minLength: 0)
                 }
             }
-            menuPill(title: guide.filter.country.map { "Country: \(guide.countryName($0))" } ?? "Country", active: guide.filter.country != nil) {
-                Button("All Countries") { guide.filter.country = nil; guide.filter.subdivision = nil }
-                Divider()
-                ForEach(guide.countryOptions, id: \.code) { c in
-                    Button("\(c.flag) \(c.name) (\(c.count))") { guide.filter.country = c.code; guide.filter.subdivision = nil }
-                }
-            }
-            menuPill(title: guide.filter.category.map { "Category: \(guide.categoryName($0))" } ?? "Category", active: guide.filter.category != nil) {
-                Button("All Categories") { guide.filter.category = nil }
-                Divider()
-                ForEach(guide.categoryOptions, id: \.id) { c in
-                    Button(c.name) { guide.filter.category = c.id }
-                }
-            }
-            menuPill(title: guide.filter.language.map { "Language: \(guide.languageName($0))" } ?? "Language", active: guide.filter.language != nil) {
-                Button("All Languages") { guide.filter.language = nil }
-                Divider()
-                ForEach(guide.languageOptions, id: \.code) { l in
-                    Button(l.name) { guide.filter.language = l.code }
-                }
-            }
-                Spacer(minLength: 0)
-            }
+            .fixedSize(horizontal: false, vertical: true)
+            .background(heightReader)
         }
         .foregroundStyle(.white)
         .frame(maxHeight: .infinity)
     }
 
+    private var heightReader: some View {
+        GeometryReader { geometry in
+            Color.clear
+                .onAppear { onHeightChange(geometry.size.height + 16) }
+                .onChange(of: geometry.size.height) { _, height in onHeightChange(height + 16) }
+        }
+    }
+
+    private var search: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass").foregroundStyle(.white.opacity(0.5))
+            TextField("Search channels", text: $guide.filter.searchText)
+                .textFieldStyle(.plain)
+                .font(.system(size: 13))
+        }
+        .padding(.horizontal, 10)
+        .frame(minWidth: 180, maxWidth: 300, minHeight: 30)
+        .background(RoundedRectangle(cornerRadius: 8).fill(.white.opacity(0.08)))
+        .layoutPriority(1)
+    }
+
+    @ViewBuilder private var toggles: some View {
+        pill("Favorites", active: guide.filter.favoritesOnly) { guide.filter.favoritesOnly.toggle() }
+        pill("Has guide", active: guide.filter.hasGuideOnly) { guide.filter.hasGuideOnly.toggle() }
+        pill("Hide unavailable", active: guide.hideUnavailable) { guide.setHideUnavailable(!guide.hideUnavailable) }
+    }
+
+    private var count: some View {
+        Text(guide.countText)
+            .font(.system(size: 12.5).monospacedDigit())
+            .foregroundStyle(.white.opacity(0.6))
+            .lineLimit(1)
+            .fixedSize()
+    }
+
+    @ViewBuilder private var menus: some View {
+        menuPill(title: guide.filter.region.map { "Region: \(guide.regionName($0))" } ?? "Region", active: guide.filter.region != nil) {
+            Button("All Regions") { guide.filter.region = nil; guide.filter.country = nil }
+            Divider()
+            ForEach(guide.regionOptions, id: \.code) { r in
+                Button("\(r.name) (\(r.count))") { guide.filter.region = r.code; guide.filter.country = nil; guide.filter.subdivision = nil }
+            }
+        }
+        menuPill(title: guide.filter.country.map { "Country: \(guide.countryName($0))" } ?? "Country", active: guide.filter.country != nil) {
+            Button("All Countries") { guide.filter.country = nil; guide.filter.subdivision = nil }
+            Divider()
+            ForEach(guide.countryOptions, id: \.code) { c in
+                Button("\(c.flag) \(c.name) (\(c.count))") { guide.filter.country = c.code; guide.filter.subdivision = nil }
+            }
+        }
+        menuPill(title: guide.filter.category.map { "Category: \(guide.categoryName($0))" } ?? "Category", active: guide.filter.category != nil) {
+            Button("All Categories") { guide.filter.category = nil }
+            Divider()
+            ForEach(guide.categoryOptions, id: \.id) { c in
+                Button(c.name) { guide.filter.category = c.id }
+            }
+        }
+        menuPill(title: guide.filter.language.map { "Language: \(guide.languageName($0))" } ?? "Language", active: guide.filter.language != nil) {
+            Button("All Languages") { guide.filter.language = nil }
+            Divider()
+            ForEach(guide.languageOptions, id: \.code) { l in
+                Button(l.name) { guide.filter.language = l.code }
+            }
+        }
+    }
     private func pill(_ title: String, active: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title)
