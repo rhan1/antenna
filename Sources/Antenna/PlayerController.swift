@@ -24,6 +24,7 @@ final class PlayerController: ObservableObject {
     private(set) var routeSetupSeconds: Double = 0
     private var routeTask: Task<Void, Never>?
     private var routeGeneration = 0
+    private var routingInProgress = false
     private var routedAttempts = Set<URL>()
     private var routedRecovery = Set<URL>()
     private var playableURL: URL?
@@ -297,7 +298,7 @@ final class PlayerController: ObservableObject {
     private func detachItem() {
         routeGeneration += 1
         routeTask?.cancel(); routeTask = nil
-        connectingCountry = nil
+        connectingCountry = nil; routingInProgress = false
         formatProbe?.cancel()
         formatProbe = nil
         engineName = "av"
@@ -325,16 +326,19 @@ final class PlayerController: ObservableObject {
         routeTask = Task { [weak self] in
             guard let self else { return }
             let began = Date()
+            self.timer?.invalidate(); self.timer = nil
+            self.routingInProgress = true
             if let router = self.regionRouter {
                 router.onRouteSetup = { [weak self] code in
                     Task { @MainActor in
-                        guard let self, self.routeGeneration == generation else { return }
+                        guard let self, self.routeGeneration == generation, self.routingInProgress else { return }
                         self.connectingCountry = RegionRoutingPolicy.countryName(code)
                     }
                 }
                 let result = await router.playableURL(for: stream, channel: channel,
                     streams: self.routingAvailability?(channel, stream) ?? [], directFailureStatus: directFailureStatus)
                 guard !Task.isCancelled, self.routeGeneration == generation else { return }
+                self.routingInProgress = false
                 self.routeSetupSeconds = Date().timeIntervalSince(began)
                 self.connectingCountry = nil
                 switch result.route.route {
