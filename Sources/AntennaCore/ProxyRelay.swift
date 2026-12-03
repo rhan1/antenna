@@ -25,6 +25,7 @@ public struct ProxyConfig: Sendable, Equatable {
 public struct ProxyRelayStats: Sendable, Equatable {
     public var requests = 0
     public var bytesRelayed = 0
+    public var playbackRecoveries = 0
     public var upstreamHosts: [String] = []
     public var errors: [String] = []
 }
@@ -43,6 +44,7 @@ public final class ProxyRelay: @unchecked Sendable {
     private var _config: ProxyConfig?
     private var _headers: [String: String]
     private var _session: URLSession
+    private var recoveryUsed = false
     var session: URLSession { lock.lock(); defer { lock.unlock() }; return _session }
     let delegateQueue: OperationQueue
 
@@ -99,9 +101,37 @@ public final class ProxyRelay: @unchecked Sendable {
         let fresh = URLSession(configuration: Self.sessionConfiguration(config), delegate: nil, delegateQueue: delegateQueue)
         lock.lock()
         let old = _session
-        _session = fresh; _config = config; _headers = headers
+        _session = fresh; _config = config; _headers = headers; recoveryUsed = false
         lock.unlock()
         old.finishTasksAndInvalidate()
+    }
+
+    /// Replaces stale upstream connections once per configured route after a transient player failure.
+    /// The player must then replace its failed item with the same local URL and resume playback.
+    /// Calling this again before the next explicit route configuration never starts a retry loop.
+    @discardableResult
+    public func recoverPlayback(after error: NSError) -> Bool {
+        guard Self.isRecoverablePlaybackError(error) else { return false }
+        lock.lock()
+        guard !recoveryUsed else { lock.unlock(); return false }
+        recoveryUsed = true
+        let old = _session
+        _session = URLSession(configuration: Self.sessionConfiguration(_config), delegate: nil, delegateQueue: delegateQueue)
+        _stats.playbackRecoveries += 1
+        lock.unlock()
+        old.invalidateAndCancel()
+        return true
+    }
+
+    static func isRecoverablePlaybackError(_ error: NSError, depth: Int = 0) -> Bool {
+        guard depth < 8 else { return false }
+        if error.domain == "CoreMediaErrorDomain", error.code == -12865 { return true }
+        if error.domain == NSURLErrorDomain,
+           [NSURLErrorTimedOut, NSURLErrorNetworkConnectionLost, NSURLErrorCannotConnectToHost].contains(error.code) { return true }
+        if let underlying = error.userInfo[NSUnderlyingErrorKey] as? NSError {
+            return isRecoverablePlaybackError(underlying, depth: depth + 1)
+        }
+        return false
     }
 
     private final class StartBox: @unchecked Sendable { var error: NWError? }
@@ -181,14 +211,15 @@ public final class ProxyRelay: @unchecked Sendable {
                 range = l[l.index(after: c)...].trimmingCharacters(in: .whitespaces)
             }
         }
+        let context = lock.withLock { (_session, _config, _headers) }
         var req = URLRequest(url: remote)
         req.httpMethod = method
-        for (k, v) in headers { req.setValue(v, forHTTPHeaderField: k) }
+        for (k, v) in context.2 { req.setValue(v, forHTTPHeaderField: k) }
         if let range { req.setValue(range, forHTTPHeaderField: "Range") }
         req.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
         record(request: remote.host)
-        let ex = RelayExchange(relay: self, conn: conn, head: method == "HEAD")
-        let task = session.dataTask(with: req)
+        let ex = RelayExchange(relay: self, conn: conn, head: method == "HEAD", config: context.1, headers: context.2)
+        let task = context.0.dataTask(with: req)
         task.delegate = ex
         ex.task = task
         conn.stateUpdateHandler = { [weak ex] st in
@@ -206,6 +237,8 @@ final class RelayExchange: NSObject, URLSessionDataDelegate, @unchecked Sendable
     let relay: ProxyRelay
     let conn: NWConnection
     let isHead: Bool
+    let config: ProxyConfig?
+    let headers: [String: String]
     var task: URLSessionTask?
 
     private enum Mode { case undecided, playlist, stream }
@@ -221,8 +254,9 @@ final class RelayExchange: NSObject, URLSessionDataDelegate, @unchecked Sendable
     private static let highWater = 1_000_000
     private static let lowWater = 250_000
 
-    init(relay: ProxyRelay, conn: NWConnection, head: Bool) {
+    init(relay: ProxyRelay, conn: NWConnection, head: Bool, config: ProxyConfig?, headers: [String: String]) {
         self.relay = relay; self.conn = conn; self.isHead = head
+        self.config = config; self.headers = headers
     }
 
     func clientGone() {
@@ -239,7 +273,7 @@ final class RelayExchange: NSObject, URLSessionDataDelegate, @unchecked Sendable
     // Proxy credentials when the proxy answers 407 with a challenge instead of using the configured credential.
     func urlSession(_ session: URLSession, task: URLSessionTask, didReceive challenge: URLAuthenticationChallenge,
                     completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
-        if challenge.protectionSpace.isProxy(), !triedCreds, let u = relay.config?.username, let p = relay.config?.password {
+        if challenge.protectionSpace.isProxy(), !triedCreds, let u = config?.username, let p = config?.password {
             triedCreds = true
             completionHandler(.useCredential, URLCredential(user: u, password: p, persistence: .none))
         } else if challenge.protectionSpace.isProxy() {
@@ -250,12 +284,12 @@ final class RelayExchange: NSObject, URLSessionDataDelegate, @unchecked Sendable
         }
     }
 
-    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, willPerformHTTPRedirection response: HTTPURLResponse,
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
                     newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
         var r = request
         // Keep forwarded headers across redirects (URLSession drops some).
-        for (k, v) in relay.headers where r.value(forHTTPHeaderField: k) == nil { r.setValue(v, forHTTPHeaderField: k) }
-        if let range = dataTask.originalRequest?.value(forHTTPHeaderField: "Range") { r.setValue(range, forHTTPHeaderField: "Range") }
+        for (k, v) in headers where r.value(forHTTPHeaderField: k) == nil { r.setValue(v, forHTTPHeaderField: k) }
+        if let range = task.originalRequest?.value(forHTTPHeaderField: "Range") { r.setValue(range, forHTTPHeaderField: "Range") }
         if let h = r.url?.host { relay.record(request: h) }
         completionHandler(r)
     }
@@ -303,10 +337,10 @@ final class RelayExchange: NSObject, URLSessionDataDelegate, @unchecked Sendable
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
         if let error {
             let ns = error as NSError
-            relay.log("complete error \(ns.domain) \(ns.code) gone=\(gone) resp=\(response != nil) \(task.originalRequest?.url?.absoluteString ?? "")")
+            relay.log("complete error \(ns.domain) \(ns.code) gone=\(gone) resp=\(response != nil)")
             if ns.code == NSURLErrorCancelled && gone { return }
             let host = task.originalRequest?.url?.host ?? "?"
-            var msg = "\(host): \(ns.domain) \(ns.code) \(ns.localizedDescription)"
+            var msg = "\(host): \(ns.domain) \(ns.code)"
             if ns.domain == NSPOSIXErrorDomain && ns.code == 80 { msg = "\(host): proxy authentication failed (credentials rejected by proxy): \(msg)" }
             if ns.domain == NSURLErrorDomain && ns.code == NSURLErrorCancelled && relay.stats.errors.contains(where: { $0.hasPrefix("proxy authentication required") }) { return Self.fail(conn, 502, "proxy authentication required (407)") }
             relay.record(error: msg)
