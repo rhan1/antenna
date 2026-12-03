@@ -47,6 +47,7 @@ struct LaunchOptions {
     var regionMeasure = false
     var regionTestService: String?
     var regionFixtureCatalog: String?
+    var regionTestKeychain: String?
 
     var isSelfTest: Bool { selfTestSeconds != nil }
 
@@ -64,6 +65,7 @@ struct LaunchOptions {
             case "--region-measure": o.regionMeasure = true
             case "--region-test-service": o.regionTestService = value()
             case "--region-fixture-catalog": o.regionFixtureCatalog = value()
+            case "--region-test-keychain": o.regionTestKeychain = value()
             case "--settings-preview": o.settingsPreview = value()
             case "--settings-keychain-phase": o.settingsKeychainPhase = value()
             case "--settings-keychain-service": o.settingsKeychainService = value()

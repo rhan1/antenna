@@ -34,6 +34,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private var channelMenu = NSMenu(title: "Channel")
     private var tempDataDir: URL?
     private var regionGateProof: RegionGateProof?
+    private var guideDockedForProof = false
+    private var guidePoppedForProof = false
 
     init(options: LaunchOptions) {
         self.options = options
@@ -93,12 +95,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         model.isSelfTest = options.isSelfTest
         model.playerController.selfTest = options.isSelfTest
         if options.isSelfTest, let path = options.regionFixtureCatalog,
-           let bytes = try? Data(contentsOf: URL(fileURLWithPath: path)),
-           let fixture = try? JSONDecoder().decode(Catalog.self, from: bytes) {
-            model.setCatalogForTesting(fixture)
+           let bytes = try? Data(contentsOf: URL(fileURLWithPath: path)) {
+            let decoder = JSONDecoder(); decoder.dateDecodingStrategy = .iso8601
+            if let fixture = try? decoder.decode(Catalog.self, from: bytes) { model.setCatalogForTesting(fixture) }
         }
         regionSettings = RegionSettingsIntegration(model: model, dataDirectory: dataDir,
-            testService: options.regionTestService)
+            testService: options.regionTestService, testKeychainPath: options.regionTestKeychain)
         if options.isSelfTest && options.settingsRoundTrip {
             Task {
                 let ok: Bool
@@ -245,6 +247,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         if playerWindow == nil { showPlayerWindow(activate: false) }
         guard let w = playerWindow, let root = rootView else { return }
         fullScreenController?.exit()
+        if options.isSelfTest { guideDockedForProof = true }
         if !model.playerController.hasActivePlayback { model.resumeIfStopped() }
         frameBeforeDock = w.frame
         displayBeforeDock = w.screen?.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber
@@ -276,6 +279,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             w.setFrame(restored, display: false)
         }
         g.hideSilently()
+        if options.isSelfTest { guidePoppedForProof = true }
         if options.isSelfTest { w.orderFrontRegardless() } else { w.makeKeyAndOrderFront(nil) }
         w.makeFirstResponder(root)
     }
@@ -593,6 +597,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             "relayRunning": model.regionRouter.relayIsRunning,
             "relayBytes": model.regionRouter.relayStats?.bytesRelayed ?? 0,
             "relayRecoveries": model.regionRouter.relayStats?.playbackRecoveries ?? 0,
+            "guideDockedAndPoppedOut": guideDockedForProof && guidePoppedForProof,
             "unavailableReason": pc.unavailableReason == nil ? "" : "Not available in your region",
             "routeFailureReason": pc.unavailableReason ?? "",
             "engine": pc.engineName,
