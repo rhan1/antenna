@@ -381,10 +381,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     private func runSelfTest() {
         let seconds = options.selfTestSeconds ?? 30
-        if options.refreshCatalog {
-            model.refreshCatalogIfNeeded(force: true)
-        } else if options.openGuide || options.quickSwitch != nil || options.showBrowser {
-            // The guide and quick switch need the full catalog; a fresh self-test data folder has only the 6 seed channels.
+        if options.refreshCatalog || options.quickSwitch != nil {
+            model.refreshCatalogIfNeeded(force: options.refreshCatalog)
+        } else if options.openGuide || options.showBrowser {
+            // The guide needs the full catalog; a fresh self-test data folder has only the 6 seed channels.
             // Fetched once the stream is playing (as the guide's own downloads are), so it never slows the picture's start.
             GuideModel.whenPlaying(model.playerController, maxWait: 6) { [weak self] in self?.model.refreshCatalogIfNeeded() }
         }
