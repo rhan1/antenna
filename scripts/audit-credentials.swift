@@ -1,9 +1,27 @@
 #!/usr/bin/env swift
 import Foundation
-import Security
 
 // Secrets remain in memory and travel to git only on standard input.
 // Only match counts are reported, including the tracked positive control.
+// No credential file is opened unless --credentials-file PATH is explicit.
+let args = Array(CommandLine.arguments.dropFirst())
+var credentialsFile: URL?
+var positiveControlOnly = false
+var index = 0
+while index < args.count {
+    switch args[index] {
+    case "--positive-control-only": positiveControlOnly = true
+    case "--credentials-file":
+        guard credentialsFile == nil, index + 1 < args.count, !args[index + 1].hasPrefix("--"), !args[index + 1].isEmpty else {
+            print("credential_file_argument_invalid"); exit(2)
+        }
+        index += 1
+        credentialsFile = URL(fileURLWithPath: args[index])
+    default: print("audit_argument_invalid"); exit(2)
+    }
+    index += 1
+}
+
 func capture(_ arguments: [String], input: Data? = nil) -> (Int32, Data) {
     let process = Process()
     process.executableURL = URL(fileURLWithPath: "/usr/bin/git")
@@ -42,19 +60,34 @@ func countMatches(_ pattern: String) -> Int? {
 }
 guard let positive = countMatches("Antenna"), positive > 0 else { print("positive_control_failed"); exit(2) }
 print("positive_control_matches=\(positive)")
-if CommandLine.arguments.contains("--positive-control-only") { exit(0) }
-SecKeychainSetUserInteractionAllowed(false)
-var result: CFTypeRef?
-let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
-    kSecAttrService as String: "antenna-nord-proxy", kSecMatchLimit as String: kSecMatchLimitOne,
-    kSecReturnAttributes as String: true, kSecReturnData as String: true]
-guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
-      let item = result as? [String: Any], let username = item[kSecAttrAccount as String] as? String,
-      let bytes = item[kSecValueData as String] as? Data,
-      let password = String(data: bytes, encoding: .utf8), !username.isEmpty, !password.isEmpty else {
+if positiveControlOnly { exit(0) }
+guard let credentialsFile else {
+    print("credential_file_required; secret_match_counts_not_measured")
+    exit(2)
+}
+struct AuditCredentials: Decodable {
+    let username: String
+    let password: String
+}
+struct AuditCredentialFile: Decodable {
+    let nord: AuditCredentials?
+    let custom: [String: AuditCredentials]?
+}
+guard let data = try? Data(contentsOf: credentialsFile),
+      let file = try? JSONDecoder().decode(AuditCredentialFile.self, from: data) else {
     print("credential_read_unavailable; secret_match_counts_not_measured")
     exit(2)
 }
-guard let first = countMatches(username), let second = countMatches(password) else { print("git_scan_failed"); exit(2) }
-print("\(first) \(second)")
-exit(first == 0 && second == 0 ? 0 : 1)
+let credentials = (file.nord.map { [$0] } ?? []) + (file.custom ?? [:]).sorted { $0.key < $1.key }.map(\.value)
+guard !credentials.isEmpty, credentials.allSatisfy({ item in
+    [item.username, item.password].allSatisfy { !$0.isEmpty && !$0.contains("\n") && !$0.contains("\r") && !$0.contains("\0") }
+}) else { print("credential_file_invalid; secret_match_counts_not_measured"); exit(2) }
+var usernameMatches = 0
+var passwordMatches = 0
+for item in credentials {
+    guard let first = countMatches(item.username), let second = countMatches(item.password) else { print("git_scan_failed"); exit(2) }
+    usernameMatches += first
+    passwordMatches += second
+}
+print("credential_pairs=\(credentials.count) username_matches=\(usernameMatches) password_matches=\(passwordMatches)")
+exit(usernameMatches == 0 && passwordMatches == 0 ? 0 : 1)

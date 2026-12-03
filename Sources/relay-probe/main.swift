@@ -2,12 +2,12 @@ import AVFoundation
 import AntennaCore
 import Darwin
 import Foundation
-import Security
 
 // Developer-only muted playback probe. No credentials are accepted on the command line.
 // --reliability-soak --seconds 1800 --muted --out <json>
 // --switch-test US,UK,... --seconds 3 --muted --out <json>
 // --url <m3u8> [--nord-country US | --proxy http://example.com:8080] --muted
+// Authenticated providers require --credentials-file <path>; no default file is read.
 // --route-test <country> <ok|offline|blocked|unknown> --muted
 let args = Array(CommandLine.arguments.dropFirst())
 func opt(_ name: String) -> String? {
@@ -17,10 +17,13 @@ func opt(_ name: String) -> String? {
 func fail(_ message: String) -> Never {
     FileHandle.standardError.write(Data((message + "\n").utf8)); exit(2)
 }
-// Process-wide: even denied access must immediately fail rather than display a dialog.
-guard SecKeychainSetUserInteractionAllowed(false) == errSecSuccess else { fail("could not disable Keychain interaction") }
 guard args.contains("--muted") else { fail("--muted is required") }
-guard !args.contains("--proxy-user"), !args.contains("--proxy-pass") else { fail("credential arguments are not supported; use the existing Keychain provider") }
+guard !args.contains("--proxy-user"), !args.contains("--proxy-pass") else { fail("credential arguments are not supported; use --credentials-file PATH") }
+let credentialStore: ProxyCredentialStore? = {
+    guard args.contains("--credentials-file") else { return nil }
+    guard let path = opt("--credentials-file"), !path.isEmpty, !path.hasPrefix("--") else { fail("--credentials-file requires a path") }
+    return ProxyCredentialStore(file: URL(fileURLWithPath: path))
+}()
 
 func rounded(_ value: Double) -> Double { value.isFinite ? (value * 100).rounded() / 100 : 0 }
 func cpuSeconds() -> Double {
@@ -82,7 +85,7 @@ if let i = args.firstIndex(of: "--route-test") {
     let decision = RegionRoutingPolicy.decide(RegionRoutingInput(channelCountry: args[i + 1],
         streams: [StreamAvailability(status: status, labels: args.contains("--geo-label") ? ["Geo-blocked"] : [])],
         currentCountry: current, mode: RoutingMode(rawValue: opt("--mode") ?? "whenBlocked") ?? .whenBlocked,
-        hasProvider: KeychainCredentials.exists(service: NordProxyDirectory.keychainService),
+        hasProvider: credentialStore?.read(key: "nord") != nil,
         directFailureStatus: opt("--fail").flatMap(Int.init)))
     print("route=\(decision.route)"); exit(0)
 }
@@ -118,20 +121,26 @@ final class RelayBox: @unchecked Sendable {
         if let path = opt("--custom-providers") {
             guard let data = try? Data(contentsOf: URL(fileURLWithPath: path)),
                   let parsed = try? CustomProxyProvider.parse(data),
-                  parsed.rows.allSatisfy({ $0.keychainService == nil || $0.keychainService == NordProxyDirectory.keychainService }) else {
-                fail("custom probe rows require a valid injected file and may reference only the existing provider Keychain service")
+                  parsed.rows.allSatisfy({ $0.credentialKey == nil || $0.credentialKey == $0.country }) else {
+                fail("custom probe rows require a valid injected file and normalized country credential keys")
             }
             custom = parsed
         }
-        let live = args.contains("--reliability-soak") || opt("--switch-test") != nil || opt("--nord-country") != nil
-            || custom?.rows.contains(where: { $0.keychainService != nil }) == true
-        let credentials = live ? KeychainCredentials.read(service: NordProxyDirectory.keychainService) : nil
-        if live && credentials == nil { fail("existing proxy Keychain entry unavailable with interaction disabled") }
-        secrets = credentials.map { [$0.username, $0.password, Data(($0.username + ":" + $0.password).utf8).base64EncodedString()] } ?? []
+        let needsNord = custom == nil && (args.contains("--reliability-soak") || opt("--switch-test") != nil || opt("--nord-country") != nil)
+        let keys = custom.map { Array(Set($0.rows.compactMap(\.credentialKey))).sorted() } ?? (needsNord ? ["nord"] : [])
+        if !keys.isEmpty && credentialStore == nil { fail("authenticated providers require --credentials-file PATH") }
+        let pairs: [(String, ProxyCredentials)] = keys.map { key in
+            guard let credentials = credentialStore?.read(key: key), !credentials.username.isEmpty, !credentials.password.isEmpty else {
+                fail("required proxy credentials unavailable in the supplied file")
+            }
+            return (key, credentials)
+        }
+        let credentials = Dictionary(uniqueKeysWithValues: pairs)
+        secrets = credentials.values.flatMap { [$0.username, $0.password, Data(($0.username + ":" + $0.password).utf8).base64EncodedString()] }
         if let custom {
-            provider = CustomProxyProvider(parsed: custom, credentials: { _ in credentials })
+            provider = CustomProxyProvider(parsed: custom, credentials: { credentials[$0] })
         } else {
-            provider = NordProxyProvider(directory: NordProxyDirectory(cacheFile: nil, credentials: { credentials }))
+            provider = NordProxyProvider(directory: NordProxyDirectory(cacheFile: nil, credentials: { credentials["nord"] }))
         }
         let box = self.box
         router = RegionRouter(provider: provider, settings: RegionRoutingSettings(activeProviderID: provider.id, defaultMode: .always),
@@ -336,7 +345,7 @@ final class RelayBox: @unchecked Sendable {
         let after = await publicIP("after")
         let passed = rows.allSatisfy { ($0["playing"] as? Bool) == true }
         var output: [String: Any] = ["status": "complete", "scope": "core RegionRouter/provider AVPlayer probe; app integration pending", "muted": true,
-            "keychainInteractionAllowed": false, "publicIPBefore": before, "publicIPAfter": after,
+            "publicIPBefore": before, "publicIPAfter": after,
             "results": rows, "failures": failures, "samples": progressSamples, "playing": passed,
             "elapsedSeconds": rounded(Date().timeIntervalSince(started)), "cpuSeconds": rounded(cpuSeconds() - cpuStart)]
         // Keep the existing single-URL probe's top-level measurements available to scripts.
