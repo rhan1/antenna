@@ -98,7 +98,7 @@ with tempfile.TemporaryDirectory(prefix='antenna-region-gates-') as scratch:
             for filename in ('catalog.json', 'catalog-mpv.json'):
                 (directory / filename).write_bytes(cache)
         output = directory / 'result.json'
-        args = [str(binary), '--self-test', str(seconds), '--muted', '--frame', '300,200,668,376',
+        args = [str(binary), '--self-test', str(seconds), '--muted', '--frame', os.environ.get('ANTENNA_REGION_GATE_FRAME', '300,200,668,376'),
             '--data-dir', str(directory), '--defaults-suite', str(directory / 'defaults'), '--out', str(output),
             '--region-measure', '--credentials-file', credentials_file]
         if channel:
