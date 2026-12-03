@@ -6,21 +6,21 @@ cd "$root"
 if [[ ${ANTENNA_NO_MPV:-0} == 1 ]]; then
     export ANTENNA_MPV=0
     echo "Playback engine: AVPlayer (ANTENNA_NO_MPV=1)"
-elif [[ ${ANTENNA_MPV:-0} == 1 ]]; then
+elif [[ ${ANTENNA_MPV:-auto} != 0 ]]; then
     if command -v pkg-config >/dev/null 2>&1 && pkg-config --exists mpv; then
         export ANTENNA_MPV=1 ANTENNA_MPV_PKG_CONFIG=1
-        echo "Playback engines: AVPlayer + libmpv (opt-in, pkg-config)"
+        echo "Playback engines: AVPlayer + libmpv (pkg-config)"
     elif command -v brew >/dev/null 2>&1 && [[ -f "$(brew --prefix)/lib/libmpv.dylib" ]]; then
         export ANTENNA_MPV=1 ANTENNA_MPV_PKG_CONFIG=0
         export ANTENNA_MPV_PREFIX=$(brew --prefix)
-        echo "Playback engines: AVPlayer + libmpv (opt-in, Homebrew)"
+        echo "Playback engines: AVPlayer + libmpv (Homebrew)"
     else
         export ANTENNA_MPV=0
-        echo "Playback engine: AVPlayer (ANTENNA_MPV=1 requested, but libmpv not found)"
+        echo "Playback engine: AVPlayer (libmpv not found; brew install mpv for 4K and non-HLS streams)"
     fi
 else
     export ANTENNA_MPV=0
-    echo "Playback engine: AVPlayer (default)"
+    echo "Playback engine: AVPlayer (ANTENNA_MPV=0)"
 fi
 build_args=(-debug-info-format none)
 if [[ -n ${ANTENNA_SCRATCH_PATH:-} ]]; then
