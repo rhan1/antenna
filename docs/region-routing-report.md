@@ -1,6 +1,6 @@
 # Region routing reliability
 
-Status: **ARCHITECT-RUN PENDING — real-provider quick gates, 30-minute soak, 20 switches, and credential-value history audit**. The storage-file gate passed on the integrated tree with fake credentials. No real credential file was opened and no live-provider result was obtained in this fix round. Local quick/switch and visual regression checks are in progress.
+Status: **ARCHITECT-RUN PENDING — real-provider quick gates, 30-minute soak, 20 switches, and credential-value history audit**. The storage-file gate passed on the integrated tree with fake credentials. No real credential file was opened and no live-provider result was obtained in this fix round. Local authenticated quick and 20-switch controls passed; four fake Settings captures and the refused-login player capture were inspected. Full-screen regression is tracked in the external handoff report.
 
 ## Acceptance reset
 
@@ -43,7 +43,7 @@ All channel selections use `--channel ID`. The manager must also make the app's 
 
 `quick` takes about three minutes. `switches` allows a 40-second deadline per switch and at most one recovery per route; its aggregate threshold remains 19 of 20. Individual failures remain visible even when the aggregate passes. `soak` measures 1,800 seconds with a 1,700-second advancement threshold. Missing public-country observations fail all modes. Output is compact JSON with PASS/FAIL and numeric measurements; errors contain only approved domains and codes. Heartbeats go to standard error every 45 seconds, and scratch output is removed on exit.
 
-Local controls can inject `ANTENNA_REGION_GATE_CREDENTIALS_FILE` with a fake credential-file path and `ANTENNA_REGION_GATE_CUSTOM_FILE` with a credentials-free custom Settings configuration or a custom proxy wire-row array. Wire rows with authentication reference their normalized country through `credentialKey`; the harness converts them to isolated Settings rows. The harness rejects credential fields in configuration. `ANTENNA_REGION_GATE_FIXTURE` remains an optional catalog fixture directory; it provides `catalog.json` and, unless the custom-file override is used, `region-settings.json`. An optional `off-catalog.json` supplies an unavailable source for the Off control. Fixture catalogs must retain the exact gate IDs. Any injected control is labeled `control:true` and cannot count as real-provider acceptance. The same local fixture source returned 401 directly and 200 only through the authenticated stand-in. Correct credentials produced proxy/US, relay running, playing, and 26.7 seconds of media advancement in 30 seconds. An absent file produced the regional reason with no relay. A wrong password produced “Region server refused the saved login” without a crash. The by-name control selected the country-bearing catalog row; an unknown exact ID recorded an error and exited 1.
+Local controls can inject `ANTENNA_REGION_GATE_CREDENTIALS_FILE` with a fake credential-file path and `ANTENNA_REGION_GATE_CUSTOM_FILE` with a credentials-free custom Settings configuration or a custom proxy wire-row array. Wire rows with authentication reference their normalized country through `credentialKey`; the harness converts them to isolated Settings rows. The harness rejects credential fields in configuration. `ANTENNA_REGION_GATE_FIXTURE` remains an optional catalog fixture directory; it provides `catalog.json` and, unless the custom-file override is used, `region-settings.json`. An optional `off-catalog.json` supplies an unavailable source for the Off control. Fixture catalogs must retain the exact gate IDs. Any injected control is labeled `control:true` and cannot count as real-provider acceptance. The same local fixture source returned 401 directly and 200 only through the authenticated stand-in. Correct credentials produced proxy/US, relay running, playing, and 28.9 seconds of media advancement in 30 seconds. An absent file produced the regional reason with no relay. A wrong password produced “Region server refused the saved login” without a crash. The by-name control selected the country-bearing catalog row; an unknown exact ID recorded an error and exited 1.
 
 ## Developer probe and history audit
 
@@ -67,4 +67,55 @@ swift scripts/audit-credentials.swift --credentials-file /path/to/credentials.js
 
 ## Verification for this conversion
 
-The signed default build passed. Default and ANTENNA_NO_MPV=1 each passed 147 XCTest cases (3 skipped) plus 15 Swift Testing cases with zero failures. Command tests proved connect US, restore on leaving, injection rejection, bounded timeout/descendant cleanup, and rotating output logs. The forbidden credential-security API scan was empty. A synthetic history audit found zero username/password matches and 8,554 positive-control matches; the real-value history audit remains architect-run. Final visual and local harness measurements will be recorded below after completion.
+The signed default build passed. Default and ANTENNA_NO_MPV=1 each passed 147 XCTest cases (3 skipped) plus 15 Swift Testing cases with zero failures. Command tests proved connect US, restore on leaving, injection rejection, bounded timeout/descendant cleanup, and rotating output logs. The forbidden credential-security API scan was empty. A synthetic history audit found zero username/password matches and 8,554 positive-control matches; the real-value history audit remains architect-run. All four fake Settings captures were inspected, with the exact private-file notice and no clipped controls. Save→Test→reload returned ok=true; rebuilt file access exited 0 in 0.606 seconds. The refused-login capture shows the exact new reason. The following controls used the final app source; they do not establish real-provider acceptance.
+
+## Final authenticated local controls
+
+These controls used one private fake-credentials file and a loopback Basic-auth CONNECT proxy. The US fixture's only stream returned 401 directly and 200 through the proxy. The same URL was used for provider Off; no separate Off source was substituted. BBC used an unblocked fixture source, so its Always override was necessary to establish GB routing. US and Bloomberg retained When blocked. The direct target is `bloomberg-us`, the seed ID retained after the catalog row is absorbed.
+
+| Gate | Route | Media advanced | Stalls | Result |
+|---|---|---:|---:|---|
+| cnn-us | proxy/US | 29 s | 0 | PASS |
+| bbc-gb | proxy/GB | 29.2 s | 0 | PASS |
+| bloomberg-direct | direct/— | 29.1 s | 0 | PASS |
+| provider-off | direct/— | 0 s | 0 | PASS |
+| guide-continuity | proxy/US | 34 s | 0 | PASS |
+
+The routed dock/pop-out control restored the floating player without a restart. Correct-login playback cleared stale failure text. Missing credentials produced the regional reason with no relay; a wrong password produced the visible refused-login reason without a crash. By-name selection preferred the country-bearing row, and an unknown exact ID wrote an error and exited 1.
+
+| US measurement | Elapsed | Media advanced | Relay bytes | App CPU | Mean / peak RSS | Result |
+|---|---:|---:|---:|---:|---:|---|
+| Local fixture control | 30.12 s | 28.83 s | 35486404 | 8.01% | 122.76 / 135.11 MiB | PASS |
+| Real-provider soak | 1,800 s required | ≥ 1,700 s required | Unmeasured | Unmeasured | Unmeasured | ARCHITECT-RUN PENDING |
+
+| Switch | Country | First advancing frame | Retries | Numeric errors | Result |
+|---|---|---:|---:|---|---|
+| 1 | US | 1.03 s | 0 | None | PASS |
+| 2 | GB | 0.75 s | 0 | None | PASS |
+| 3 | US | 0.71 s | 0 | None | PASS |
+| 4 | GB | 0.71 s | 0 | None | PASS |
+| 5 | US | 0.71 s | 0 | None | PASS |
+| 6 | GB | 0.75 s | 0 | None | PASS |
+| 7 | US | 0.72 s | 0 | None | PASS |
+| 8 | GB | 0.76 s | 0 | None | PASS |
+| 9 | US | 0.71 s | 0 | None | PASS |
+| 10 | GB | 0.74 s | 0 | None | PASS |
+| 11 | US | 0.73 s | 0 | None | PASS |
+| 12 | GB | 0.72 s | 0 | None | PASS |
+| 13 | US | 0.75 s | 0 | None | PASS |
+| 14 | GB | 0.72 s | 0 | None | PASS |
+| 15 | US | 0.71 s | 0 | None | PASS |
+| 16 | GB | 0.75 s | 0 | None | PASS |
+| 17 | US | 0.71 s | 0 | None | PASS |
+| 18 | GB | 0.72 s | 0 | None | PASS |
+| 19 | US | 1.01 s | 0 | None | PASS |
+| 20 | GB | 0.75 s | 0 | None | PASS |
+
+Local switch success: 20/20; median 0.725 s, worst 1.03 s; stalls 0; relay recoveries 0. No natural CoreMedia -12865 failure occurred in these controls. The one-retry boundary and authentication refusal were verified with tests. Real-provider switches remain ARCHITECT-RUN PENDING.
+
+| Public-country control | Before | During | After | Result |
+|---|---|---|---|---|
+| quick | VN | VN, VN, VN, VN, VN | VN | PASS |
+| switches | VN | VN | VN | PASS |
+
+R4 remains NOT DONE and opt-in: its recorded 2160p timing and dropped-frame gates failed. No R4 engine work was performed in this fix round.
