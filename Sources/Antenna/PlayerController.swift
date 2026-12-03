@@ -235,7 +235,7 @@ final class PlayerController: ObservableObject {
                 }
             }) == true
         if route != "direct" {
-            unavailableReason = "Not available in your region"
+            unavailableReason = regionRouter?.relayStats?.authenticationFailed == true ? "Region server refused the saved login" : "Not available in your region"
             // Keep the same local URL and route; the relay owns the one-session recovery budget.
             let failure = (error as NSError?) ?? URLError(.timedOut) as NSError
             if route == "proxy", !routedRecovery.contains(stream.url), regionRouter?.recoverPlayback(after: failure) == true {

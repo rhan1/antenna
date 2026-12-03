@@ -113,11 +113,14 @@ final class AppModel: ObservableObject {
     var favoriteChannels: [Channel] { favorites.compactMap { channel(id: $0) } }
     var recentChannels: [Channel] { recents.compactMap { channel(id: $0) } }
 
+    private(set) var catalogRefreshTask: Task<Void, Never>?
+
     /// Background refresh, at most once per 24 h (the store decides).
     func refreshCatalogIfNeeded(force: Bool = false) {
-        guard force || store.needsRefresh() else { return }
+        guard catalogRefreshTask == nil, force || store.needsRefresh() else { return }
         catalogStatus = "Updating channel list…"
-        Task {
+        catalogRefreshTask = Task {
+            defer { self.catalogRefreshTask = nil }
             do {
                 let fresh = try await store.refresh(force: force)
                 self.catalog = Self.playbackCatalog(fresh)

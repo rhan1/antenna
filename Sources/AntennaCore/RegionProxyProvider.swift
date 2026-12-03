@@ -28,8 +28,10 @@ public protocol SystemVPNProvider: RegionProxyProvider {
 }
 
 public enum RegionProviderError: Error, CustomStringConvertible {
+    case missingCredentials
     case rejectedRoute(country: String, reason: String)
     public var description: String {
-        switch self { case .rejectedRoute(let c, let r): return "custom route for \(c) rejected: \(r)" }
+        switch self { case .missingCredentials: return "No saved proxy login"
+        case .rejectedRoute(let c, let r): return "custom route for \(c) rejected: \(r)" }
     }
 }

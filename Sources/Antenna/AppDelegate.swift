@@ -33,6 +33,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private var displayBeforeDock: NSNumber?
     private var channelMenu = NSMenu(title: "Channel")
     private var tempDataDir: URL?
+    private var launchErrors: [String] = []
+    private var requestedChannelPending = false
     private var regionGateProof: RegionGateProof?
     private var guideDockedForProof = false
     private var guidePoppedForProof = false
@@ -45,9 +47,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     // MARK: Launch
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        if options.isSelfTest, let phase = options.settingsKeychainPhase {
+        if options.isSelfTest, let phase = options.settingsCredentialsPhase {
             let began = Date()
-            let ok = options.muted && SettingsSelfTest.keychain(phase: phase, service: options.settingsKeychainService ?? "")
+            let ok = options.muted && options.credentialsFile.map { SettingsSelfTest.credentials(phase: phase, file: URL(fileURLWithPath: $0)) } == true
             let result: [String: Any] = ["ok": ok, "phase": phase, "seconds": Date().timeIntervalSince(began)]
             if let path = options.out, let bytes = try? JSONSerialization.data(withJSONObject: result, options: [.sortedKeys]) {
                 try? bytes.write(to: URL(fileURLWithPath: path))
@@ -100,7 +102,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             if let fixture = try? decoder.decode(Catalog.self, from: bytes) { model.setCatalogForTesting(fixture) }
         }
         regionSettings = RegionSettingsIntegration(model: model, dataDirectory: dataDir,
-            testService: options.regionTestService, testKeychainPath: options.regionTestKeychain)
+            credentialsFile: options.credentialsFile.map { URL(fileURLWithPath: $0) })
+        if options.isSelfTest, let id = options.regionAlwaysChannel {
+            model.regionRouter.settings.channelOverrides[id] = .always
+        }
         if options.isSelfTest && options.settingsRoundTrip {
             Task {
                 let ok: Bool
@@ -132,29 +137,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     private func startPlayback() {
         if options.isSelfTest, options.regionSwitches != nil { return }
-        if let name = options.channelName {
-            func find() -> Channel? {
-                model.catalog.channels.first { $0.name.localizedCaseInsensitiveCompare(name) == .orderedSame }
-            }
-            if let channel = find() { model.play(channel); return }
-            model.refreshCatalogIfNeeded()
-            Task { [self] in
-                let deadline = Date().addingTimeInterval(20)
-                while Date() < deadline {
-                    if let channel = find() { model.play(channel); return }
-                    try? await Task.sleep(for: .milliseconds(100))
-                }
-                model.playLaunchChannel()
-            }
+        guard options.channelName != nil || options.channel != nil else { model.playLaunchChannel(); return }
+        if let text = options.channel, let url = URL(string: text), ["http", "https"].contains(url.scheme?.lowercased() ?? ""), url.user == nil, url.password == nil {
+            model.play(Channel(id: "custom:\(text)", name: url.host ?? "Stream", streams: [StreamSource(url: url)]))
             return
         }
-        guard let ch = options.channel else { model.playLaunchChannel(); return }
-        if let c = model.channel(id: ch) {
-            model.play(c)
-        } else if let url = URL(string: ch), url.scheme?.hasPrefix("http") == true {
-            model.play(Channel(id: "custom:\(ch)", name: url.host ?? ch, streams: [StreamSource(url: url)]))
-        } else {
-            model.playLaunchChannel()
+        func find() -> Channel? {
+            if let name = options.channelName { return ChannelSearch.preferred(named: name, in: model.catalog.channels) }
+            return options.channel.flatMap { model.channel(id: $0) }
+        }
+        if let channel = find(), options.channelName == nil || channel.country?.isEmpty == false {
+            model.play(channel); return
+        }
+        requestedChannelPending = true
+        // A fixture is already a complete catalog. Other missing IDs must wait for refresh, never play the default.
+        if options.regionFixtureCatalog == nil { model.refreshCatalogIfNeeded(force: true) }
+        Task { [self] in
+            await model.catalogRefreshTask?.value
+            guard requestedChannelPending else { return }
+            requestedChannelPending = false
+            if let channel = find() { model.play(channel) }
+            else { launchErrors.append("Requested channel was not found in the catalog.") }
         }
     }
 
@@ -581,6 +584,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     private func finishSelfTest() {
+        if requestedChannelPending {
+            requestedChannelPending = false
+            launchErrors.append("Requested channel could not be resolved before the self-test ended.")
+        }
         let pc = model.playerController
         let player = pc.player
         let size = pc.presentationSize
@@ -603,7 +610,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             "relayBytes": model.regionRouter.relayStats?.bytesRelayed ?? 0,
             "relayRecoveries": model.regionRouter.relayStats?.playbackRecoveries ?? 0,
             "guideDockedAndPoppedOut": guideDockedForProof && guidePoppedForProof,
-            "unavailableReason": pc.unavailableReason == nil ? "" : "Not available in your region",
+            "unavailableReason": pc.unavailableReason ?? "",
             "routeFailureReason": pc.unavailableReason ?? "",
             "engine": pc.engineName,
             "engineLoadCount": pc.mpvEngine?.snapshot.loadCount ?? 0,
@@ -622,7 +629,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             "cornerRadius": rootView?.layer?.cornerRadius ?? 0,
             "channel": model.current?.id ?? "",
             "channelName": model.current?.name ?? "",
-            "errors": pc.errors,
+            "errors": pc.errors + launchErrors,
             "unavailable": pc.isUnavailable,
             "nowNextText": model.nowNextText ?? "",
             "lastFrameWidth": Int(pc.lastFrameSize.width),
@@ -687,7 +694,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         Task {
             await regionSettings?.shutdown()
             if let d = tempDataDir { try? FileManager.default.removeItem(at: d) }
-            exit(0)
+            exit(launchErrors.isEmpty ? 0 : 1)
         }
     }
 

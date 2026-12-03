@@ -1,6 +1,15 @@
 import Foundation
 
 public enum ChannelSearch {
+    /// Catalog metadata supplies the country needed for routing. Title-only stream rows are a fallback.
+    public static func preferred(named name: String, in channels: [Channel]) -> Channel? {
+        let matches = channels.filter { $0.name.localizedCaseInsensitiveCompare(name) == .orderedSame }
+        return matches.first { channel in
+            guard let country = channel.country else { return false }
+            return country.utf8.count == 2 && normalizedCountryCode(country).utf8.allSatisfy { (65...90).contains($0) }
+        } ?? matches.first
+    }
+
     public static func filter(_ channels: [Channel], query: String, countries: [CatalogCountry] = [], categories: [CatalogCategory] = []) -> [Channel] {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         let tokens = trimmed.split(whereSeparator: { $0.isWhitespace }).map(String.init)

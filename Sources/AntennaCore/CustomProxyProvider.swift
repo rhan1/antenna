@@ -7,14 +7,14 @@ import Foundation
 ///     [
 ///       { "country": "US", "host": "proxy.example.com", "port": 8080, "scheme": "http" },
 ///       { "country": "UK", "host": "uk.proxy.example.com", "port": 443, "scheme": "https",
-///         "keychainService": "my-proxy-login" }
+///         "credentialKey": "GB" }
 ///     ]
 ///
 /// - `country`: ISO alpha-2 (iptv-org "UK" is accepted and means GB).
 /// - `scheme`: `http` (plain connection to the proxy) or `https` (TLS to the proxy). `socks5` is REJECTED with a clear
 ///   error: the relay only speaks HTTP CONNECT to the proxy and SOCKS5 through URLSession is not verified.
-/// - `keychainService` (optional): a generic-password Keychain item whose account is the proxy username and whose
-///   password is the proxy password. Credentials are never read from this file.
+/// - `credentialKey` (optional): a country key in the separate private credentials file.
+///   Credentials are never read from this proxy table.
 /// The first valid row for a country wins. A country with no row yields nil (the app plays direct).
 public struct CustomProxyProvider: RegionProxyProvider {
     public let id = "custom"
@@ -25,7 +25,7 @@ public struct CustomProxyProvider: RegionProxyProvider {
         public var host: String
         public var port: Int
         public var scheme: ProxyConfig.Scheme
-        public var keychainService: String?
+        public var credentialKey: String?
     }
     public struct Parsed: Equatable, Sendable {
         public var rows: [Row]
@@ -33,7 +33,7 @@ public struct CustomProxyProvider: RegionProxyProvider {
         public var rejected: [String: String]
     }
 
-    public typealias CredentialReader = @Sendable (String) -> KeychainCredentials?
+    public typealias CredentialReader = @Sendable (String) -> ProxyCredentials?
     private let parsed: Parsed
     private let readCredentials: CredentialReader
 
@@ -42,18 +42,18 @@ public struct CustomProxyProvider: RegionProxyProvider {
             .appendingPathComponent("Antenna", isDirectory: true).appendingPathComponent("region-proxies.json")
     }
 
-    public init(parsed: Parsed, credentials: @escaping CredentialReader = { KeychainCredentials.read(service: $0) }) {
+    public init(parsed: Parsed, credentials: @escaping CredentialReader = { _ in nil }) {
         self.parsed = parsed; self.readCredentials = credentials
     }
 
     /// Loads the file; a missing or unreadable file is an empty table.
-    public init(file: URL? = CustomProxyProvider.defaultFile, credentials: @escaping CredentialReader = { KeychainCredentials.read(service: $0) }) {
+    public init(file: URL? = CustomProxyProvider.defaultFile, credentials: @escaping CredentialReader = { _ in nil }) {
         let p = file.flatMap { try? Data(contentsOf: $0) }.flatMap { try? Self.parse($0) } ?? Parsed(rows: [], rejected: [:])
         self.init(parsed: p, credentials: credentials)
     }
 
     public static func parse(_ data: Data) throws -> Parsed {
-        struct R: Decodable { var country: String?; var host: String?; var port: Int?; var scheme: String?; var keychainService: String? }
+        struct R: Decodable { var country: String?; var host: String?; var port: Int?; var scheme: String?; var credentialKey: String? }
         let raw = try JSONDecoder().decode([R].self, from: data)
         var out = Parsed(rows: [], rejected: [:])
         for r in raw {
@@ -66,7 +66,7 @@ public struct CustomProxyProvider: RegionProxyProvider {
             guard let scheme = ProxyConfig.Scheme(rawValue: sch) else { out.rejected[cc] = "unknown scheme '\(sch)' (use http or https)"; continue }
             let port = r.port ?? (scheme == .https ? 443 : 8080)
             guard (1...65535).contains(port) else { out.rejected[cc] = "invalid port"; continue }
-            out.rows.append(Row(country: cc, host: host, port: port, scheme: scheme, keychainService: r.keychainService))
+            out.rows.append(Row(country: cc, host: host, port: port, scheme: scheme, credentialKey: r.credentialKey))
         }
         return out
     }
@@ -78,7 +78,10 @@ public struct CustomProxyProvider: RegionProxyProvider {
             return nil
         }
         var cfg = ProxyConfig(host: row.host, port: row.port, scheme: row.scheme)
-        if let svc = row.keychainService, let c = readCredentials(svc) { cfg.username = c.username; cfg.password = c.password }
+        if let key = row.credentialKey {
+            guard let c = readCredentials(key) else { throw RegionProviderError.missingCredentials }
+            cfg.username = c.username; cfg.password = c.password
+        }
         return cfg
     }
 

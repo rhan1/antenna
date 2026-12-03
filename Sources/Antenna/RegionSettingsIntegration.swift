@@ -1,6 +1,5 @@
 import AntennaCore
 import AppKit
-import Security
 
 /// Keeps provider lifetime, persisted configuration, Settings, and command cleanup together.
 @MainActor
@@ -11,21 +10,11 @@ final class RegionSettingsIntegration {
     private(set) var store: RegionSettingsStore?
     private(set) var controller: SettingsWindowController?
     private var generation = 0
-    private let testService: String?
-    private var testKeychain: SecKeychain?
-
-    init(model: AppModel, dataDirectory: URL, testService: String? = nil, testKeychainPath: String? = nil) {
+    init(model: AppModel, dataDirectory: URL, credentialsFile: URL? = nil) {
         self.model = model
         self.dataDirectory = dataDirectory
-        self.testService = model.isSelfTest && testService.map {
-            $0.hasPrefix("antenna-settings-test-") && UUID(uuidString: String($0.dropFirst("antenna-settings-test-".count))) != nil
-        } == true ? testService : nil
-        if self.testService != nil, let testKeychainPath {
-            SecKeychainSetUserInteractionAllowed(false)
-            SecKeychainOpen(testKeychainPath, &testKeychain)
-        }
         command = CommandVPNRuntime(logDirectory: dataDirectory.appendingPathComponent("Logs", isDirectory: true))
-        store = try? RegionSettingsStore(dataDirectory: dataDirectory, onChange: { [weak self] store in
+        store = try? RegionSettingsStore(dataDirectory: dataDirectory, credentialsFile: credentialsFile, onChange: { [weak self] store in
             self?.changed(store)
         })
         if let store { install(store) }
@@ -37,13 +26,7 @@ final class RegionSettingsIntegration {
     private func install(_ store: RegionSettingsStore) {
         let router = model.regionRouter
         router.settings = store.routingSettings
-        if let testService {
-            let keychain = testKeychain
-            router.provider = (try? store.makeProvider(credentials: { RegionSettingsKeychain.read(service: $0, keychain: keychain) },
-                nordService: testService, customService: { _ in testService })) ?? nil
-        } else {
-            router.provider = (try? store.makeProvider()) ?? nil
-        }
+        router.provider = (try? store.makeProvider()) ?? nil
         let runtime = command
         router.leaveSystemRoute = { try? await runtime.restore() }
         if let provider = router.provider as? CommandVPNProvider {

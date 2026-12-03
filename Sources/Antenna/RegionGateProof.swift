@@ -49,8 +49,8 @@ import Foundation
             FileHandle.standardError.write(Data("HEARTBEAT region-gate elapsed=\(Int(now.timeIntervalSince(began))) switches=\(rows.count)\n".utf8))
         }
         if let count = switches, switchBegan == nil {
-            let name = rows.count % 2 == 0 ? "CNN Headlines" : "BBC News UK HD"
-            guard let channel = model.catalog.channels.first(where: { $0.name.caseInsensitiveCompare(name) == .orderedSame }) else {
+            let id = rows.count % 2 == 0 ? "CNNHeadlines.us@SD" : "BBCNews.uk@UKHD"
+            guard let channel = model.channel(id: id) else {
                 if now.timeIntervalSince(began) > 25 {
                     failure = "Requested channel missing from catalog"; complete()
                 }

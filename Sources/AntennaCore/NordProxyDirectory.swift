@@ -25,11 +25,10 @@ public struct NordServer: Equatable, Sendable {
 /// Looks up NordVPN HTTPS proxy hosts by country using Nord's public API.
 public final class NordProxyDirectory: @unchecked Sendable {
     public typealias Fetcher = @Sendable (URL) async throws -> Data
-    public typealias Credentials = @Sendable () -> KeychainCredentials?
+    public typealias Credentials = @Sendable () -> ProxyCredentials?
     /// Returns true when a TCP/TLS connection to the proxy can be opened.
     public typealias ConnectCheck = @Sendable (ProxyConfig) async -> Bool
 
-    public static let keychainService = "antenna-nord-proxy"
     public static let proxyPort = 89
     static let countriesTTL: TimeInterval = 7 * 24 * 3600
     static let serversTTL: TimeInterval = 30 * 60
@@ -45,7 +44,7 @@ public final class NordProxyDirectory: @unchecked Sendable {
 
     public init(cacheFile: URL? = NordProxyDirectory.defaultCacheFile,
                 fetcher: @escaping Fetcher = NordProxyDirectory.liveFetcher,
-                credentials: @escaping Credentials = { KeychainCredentials.read(service: NordProxyDirectory.keychainService) },
+                credentials: @escaping Credentials = { nil },
                 connectCheck: @escaping ConnectCheck = NordProxyDirectory.tlsConnectCheck,
                 now: @escaping @Sendable () -> Date = { Date() }) {
         self.cacheFile = cacheFile; self.fetch = fetcher; self.credentials = credentials

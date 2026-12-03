@@ -1,5 +1,4 @@
 import XCTest
-import Security
 @testable import AntennaCore
 
 final class RegionRoutingTests: XCTestCase {
@@ -69,7 +68,7 @@ final class RegionRoutingTests: XCTestCase {
             rec.add(url.absoluteString)
             if url.path.hasSuffix("/countries") { return Self.countriesJSON }
             return Self.serversJSON([("us3", 40, "online"), ("us1", 10, "online"), ("us2", 5, "offline"), ("us4", 20, "online")])
-        }, credentials: { KeychainCredentials(username: "u", password: "p") },
+        }, credentials: { ProxyCredentials(username: "u", password: "p") },
         connectCheck: { cfg in rec.check(cfg.host); return !failing.contains(cfg.host) }, now: now)
     }
 
@@ -149,7 +148,7 @@ final class RegionRoutingTests: XCTestCase {
         func advance(_ s: TimeInterval) { l.lock(); t = t.addingTimeInterval(s); l.unlock() } }
 
     func testCredentialsNeverPrint() {
-        let c = KeychainCredentials(username: "alice", password: "s3cret")
+        let c = ProxyCredentials(username: "alice", password: "s3cret")
         for s in ["\(c)", String(reflecting: c), String(describing: c)] { XCTAssertFalse(s.contains("alice") || s.contains("s3cret")) }
         var dump = ""; Swift.dump(c, to: &dump)
         XCTAssertFalse(dump.contains("s3cret"))
@@ -216,7 +215,7 @@ final class RegionRoutingTests: XCTestCase {
 
     static let customJSON = Data(#"""
     [{"country":"US","host":"us.proxy.example.com","port":8080,"scheme":"http"},
-     {"country":"UK","host":"uk.proxy.example.com","port":443,"scheme":"https","keychainService":"example-service"},
+     {"country":"UK","host":"uk.proxy.example.com","port":443,"scheme":"https","credentialKey":"example-service"},
      {"country":"DE","host":"de.proxy.example.com","port":1080,"scheme":"socks5"},
      {"country":"FR","host":"fr.proxy.example.com","port":1,"scheme":"gopher"}]
     """#.utf8)
@@ -226,7 +225,7 @@ final class RegionRoutingTests: XCTestCase {
         XCTAssertEqual(parsed.rows.map(\.country), ["US", "GB"])
         XCTAssertTrue(parsed.rejected["DE"]!.contains("socks5"))
         XCTAssertTrue(parsed.rejected["FR"]!.contains("unknown scheme"))
-        let p = CustomProxyProvider(parsed: parsed, credentials: { svc in svc == "example-service" ? KeychainCredentials(username: "fake-user", password: "fake-pass") : nil })
+        let p = CustomProxyProvider(parsed: parsed, credentials: { svc in svc == "example-service" ? ProxyCredentials(username: "fake-user", password: "fake-pass") : nil })
         let us = try await p.proxy(for: "US")
         XCTAssertEqual(us?.host, "us.proxy.example.com"); XCTAssertNil(us?.username)
         let gb = try await p.proxy(for: "UK")  // iptv-org code
@@ -263,31 +262,6 @@ final class RegionRoutingTests: XCTestCase {
         let st = StreamSource(url: URL(string: "https://example.com/a.m3u8")!)
         let r = await router.playableURL(for: st, channel: Channel(id: "u", name: "U", country: "US", streams: []), streams: [StreamAvailability(status: .blocked)], directFailureStatus: 403)
         XCTAssertEqual(r.url, st.url); XCTAssertEqual(r.route.route, .direct); XCTAssertFalse(router.relayIsRunning)
-    }
-
-    func testKeychainSaveOpenAccessRoundTrip() throws {
-        SecKeychainSetUserInteractionAllowed(false)
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("antenna-keychain-test-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: directory) }
-        var privateKeychain: SecKeychain?
-        let fakeUnlock = "fake-test-keychain-password"
-        let status = fakeUnlock.withCString { bytes in
-            SecKeychainCreate(directory.appendingPathComponent("test.keychain").path, UInt32(fakeUnlock.utf8.count), bytes, false, nil, &privateKeychain)
-        }
-        XCTAssertEqual(status, errSecSuccess)
-        let keychain = try XCTUnwrap(privateKeychain)
-        defer { SecKeychainDelete(keychain) }
-        let svc = "antenna-test-throwaway-\(UUID().uuidString)"
-        defer { KeychainCredentials.delete(service: svc, keychain: keychain) }
-        XCTAssertTrue(KeychainCredentials.save(service: svc, username: "fake-user", password: "fake-pass", openAccess: true, keychain: keychain))
-        XCTAssertTrue(KeychainCredentials.exists(service: svc, keychain: keychain))
-        let c = KeychainCredentials.read(service: svc, keychain: keychain)
-        XCTAssertTrue(c?.username == "fake-user" && c?.password == "fake-pass")
-        XCTAssertTrue(KeychainCredentials.save(service: svc, username: "fake-user2", password: "p2", keychain: keychain))
-        XCTAssertTrue(KeychainCredentials.read(service: svc, keychain: keychain)?.username == "fake-user2")
-        KeychainCredentials.delete(service: svc, keychain: keychain)
-        XCTAssertFalse(KeychainCredentials.exists(service: svc, keychain: keychain))
     }
 
     func testCurrentCountryCache() async {

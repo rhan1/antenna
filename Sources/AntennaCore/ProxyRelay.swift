@@ -26,6 +26,7 @@ public struct ProxyRelayStats: Sendable, Equatable {
     public var requests = 0
     public var bytesRelayed = 0
     public var playbackRecoveries = 0
+    public var authenticationFailed = false
     public var upstreamHosts: [String] = []
     public var errors: [String] = []
 }
@@ -103,6 +104,7 @@ public final class ProxyRelay: @unchecked Sendable {
         lock.lock()
         let old = _session
         _session = fresh; _config = config; _headers = headers; recoveryUsed = false
+        _stats.authenticationFailed = false
         lock.unlock()
         old.finishTasksAndInvalidate()
     }
@@ -114,7 +116,7 @@ public final class ProxyRelay: @unchecked Sendable {
     public func recoverPlayback(after error: NSError) -> Bool {
         guard Self.isRecoverablePlaybackError(error) else { return false }
         lock.lock()
-        guard !recoveryUsed else { lock.unlock(); return false }
+        guard !recoveryUsed, !_stats.authenticationFailed else { lock.unlock(); return false }
         recoveryUsed = true
         let old = _session
         _session = URLSession(configuration: Self.sessionConfiguration(_config), delegate: nil, delegateQueue: delegateQueue)
@@ -174,6 +176,8 @@ public final class ProxyRelay: @unchecked Sendable {
     func record(bytes: Int) { lock.lock(); _stats.bytesRelayed += bytes; lock.unlock() }
     static let debug = ProcessInfo.processInfo.environment["RELAY_DEBUG"] != nil
     func log(_ s: String) { if Self.debug { FileHandle.standardError.write(Data((s + "\n").utf8)) } }
+    func recordAuthenticationFailure() { lock.withLock { _stats.authenticationFailed = true } }
+
     func record(error: String) { lock.lock(); if _stats.errors.count < 50 { _stats.errors.append(error) }; lock.unlock() }
 
     // MARK: connections
@@ -278,6 +282,7 @@ final class RelayExchange: NSObject, URLSessionDataDelegate, @unchecked Sendable
             triedCreds = true
             completionHandler(.useCredential, URLCredential(user: u, password: p, persistence: .none))
         } else if challenge.protectionSpace.isProxy() {
+            relay.recordAuthenticationFailure()
             relay.record(error: "proxy authentication required (407): credentials missing or rejected")
             completionHandler(.cancelAuthenticationChallenge, nil)  // wrong/missing proxy credentials: fail with the 407
         } else {
@@ -342,6 +347,7 @@ final class RelayExchange: NSObject, URLSessionDataDelegate, @unchecked Sendable
             if ns.code == NSURLErrorCancelled && gone { return }
             let host = task.originalRequest?.url?.host ?? "?"
             var msg = "\(host): \(ns.domain) \(ns.code)"
+            if (ns.domain == NSPOSIXErrorDomain && ns.code == 80) || (ns.domain == NSURLErrorDomain && ns.code == NSURLErrorUserAuthenticationRequired) { relay.recordAuthenticationFailure() }
             if ns.domain == NSPOSIXErrorDomain && ns.code == 80 { msg = "\(host): proxy authentication failed (credentials rejected by proxy): \(msg)" }
             if ns.domain == NSURLErrorDomain && ns.code == NSURLErrorCancelled && relay.stats.errors.contains(where: { $0.hasPrefix("proxy authentication required") }) { return Self.fail(conn, 502, "proxy authentication required (407)") }
             relay.record(error: msg)

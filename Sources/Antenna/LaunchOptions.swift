@@ -40,14 +40,13 @@ struct LaunchOptions {
     var filterCategory: String?
     var hideUnavailable: Bool?
     var settingsPreview: String?
-    var settingsKeychainPhase: String?
-    var settingsKeychainService: String?
+    var settingsCredentialsPhase: String?
+    var credentialsFile: String?
+    var regionAlwaysChannel: String?
     var settingsRoundTrip = false
     var regionSwitches: Int?
     var regionMeasure = false
-    var regionTestService: String?
     var regionFixtureCatalog: String?
-    var regionTestKeychain: String?
 
     var isSelfTest: Bool { selfTestSeconds != nil }
 
@@ -63,12 +62,11 @@ struct LaunchOptions {
             switch args[i] {
             case "--region-switches": o.regionSwitches = value().flatMap(Int.init)
             case "--region-measure": o.regionMeasure = true
-            case "--region-test-service": o.regionTestService = value()
             case "--region-fixture-catalog": o.regionFixtureCatalog = value()
-            case "--region-test-keychain": o.regionTestKeychain = value()
             case "--settings-preview": o.settingsPreview = value()
-            case "--settings-keychain-phase": o.settingsKeychainPhase = value()
-            case "--settings-keychain-service": o.settingsKeychainService = value()
+            case "--settings-credentials-phase": o.settingsCredentialsPhase = value()
+            case "--credentials-file": o.credentialsFile = value()
+            case "--region-always-channel": o.regionAlwaysChannel = value()
             case "--settings-roundtrip": o.settingsRoundTrip = true
             case "--self-test": o.selfTestSeconds = value().flatMap(Double.init)
             case "--muted": o.muted = true
