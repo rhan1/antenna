@@ -63,6 +63,7 @@ public final class RegionRouter: @unchecked Sendable {
     ///   - directFailureStatus: HTTP status of a direct attempt that just failed, if any.
     public func playableURL(for stream: StreamSource, channel: Channel, streams: [StreamAvailability] = [],
                             directFailureStatus: Int? = nil) async -> (url: URL, route: RouteDecision) {
+        guard !Task.isCancelled else { return (stream.url, RouteDecision(route: .direct, reason: "Route canceled")) }
         let prov = provider
         let mode = settings.mode(forChannel: channel.id)
         // The Off path performs no country lookup, directory lookup, or relay work.
@@ -75,6 +76,7 @@ public final class RegionRouter: @unchecked Sendable {
         let input = RegionRoutingInput(channelCountry: rawCountry, streams: streams,
             currentCountry: await country.current(), mode: mode, hasProvider: true,
             systemVPN: prov is SystemVPNProvider, directFailureStatus: directFailureStatus)
+        guard !Task.isCancelled else { return (stream.url, RouteDecision(route: .direct, reason: "Route canceled")) }
         let decision = RegionRoutingPolicy.decide(input)
         guard decision.route != .direct else {
             stop()
@@ -104,6 +106,7 @@ public final class RegionRouter: @unchecked Sendable {
             scheduleIdleStop()
             return (r.localURL(for: stream.url), decision)
         } catch {
+            guard !Task.isCancelled else { return (stream.url, RouteDecision(route: decision.route, reason: "Route canceled")) }
             stop()
             let failure: String
             if let nord = error as? NordProxyError {
