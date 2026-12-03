@@ -32,7 +32,7 @@ public struct KeychainCredentials: Sendable, Equatable, CustomStringConvertible,
     }
 
     /// Creates (or replaces) the generic-password item. With `openAccess` the item's access list trusts any application
-    /// (SecAccessCreate with a nil trusted list), so a rebuilt, re-signed app can read it later without a prompt.
+    /// by explicitly opening its decrypt ACL, so a rebuilt, re-signed app can read it without a prompt.
     @discardableResult
     public static func save(service: String, username: String, password: String, openAccess: Bool = false) -> Bool {
         SecKeychainSetUserInteractionAllowed(false)
@@ -46,6 +46,13 @@ public struct KeychainCredentials: Sendable, Equatable, CustomStringConvertible,
         if openAccess {
             var access: SecAccess?
             guard SecAccessCreate(service as CFString, nil, &access) == errSecSuccess, let access else { return false }
+            // SecAccessCreate(nil) trusts only the creator. Opening the decrypt ACL
+            // explicitly is necessary for rebuilt ad-hoc signatures and other apps.
+            guard let acls = SecAccessCopyMatchingACLList(access, kSecACLAuthorizationDecrypt) as? [SecACL],
+                  !acls.isEmpty else { return false }
+            for acl in acls {
+                guard SecACLSetContents(acl, nil, service as CFString, SecKeychainPromptSelector()) == errSecSuccess else { return false }
+            }
             q[kSecAttrAccess as String] = access
         }
         return SecItemAdd(q as CFDictionary, nil) == errSecSuccess
