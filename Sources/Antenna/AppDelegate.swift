@@ -88,7 +88,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         regionSettings = RegionSettingsIntegration(model: model, dataDirectory: dataDir)
         if options.isSelfTest && options.settingsRoundTrip {
             Task {
-                let ok = options.muted && ((try? await SettingsSelfTest.saveTestRoundTrip(dataDirectory: dataDir.appendingPathComponent("SettingsRoundTrip"))) == true)
+                let ok: Bool
+                if options.muted {
+                    ok = (try? await SettingsSelfTest.saveTestRoundTrip(dataDirectory: dataDir.appendingPathComponent("SettingsRoundTrip"))) == true
+                } else { ok = false }
                 if let path = options.out, let bytes = try? JSONSerialization.data(withJSONObject: ["ok": ok]) {
                     try? bytes.write(to: URL(fileURLWithPath: path))
                 }

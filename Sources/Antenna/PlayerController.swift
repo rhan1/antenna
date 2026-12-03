@@ -216,9 +216,9 @@ final class PlayerController: ObservableObject {
     }
 
     private func handleAVFailure(_ error: Error?, message: String) {
-        let status = Self.blockedHTTPStatus(error) ?? player.currentItem?.errorLog()?.events.last.flatMap {
-            [401, 403, 451].contains($0.errorStatusCode) ? $0.errorStatusCode : nil
-        }
+        let status = Self.blockedHTTPStatus(error) ?? player.currentItem?.errorLog()?.events.reversed().compactMap {
+            [401, 403, 451].contains($0.errorStatusCode) ? $0.errorStatusCode : Self.httpStatus(in: $0.errorComment ?? "")
+        }.first
         if handleRegionFailure(status: status, message: message) { return }
         if let error, MPVEngine.isAVFormatError(error), tryMPVFallback(.unsupportedFormat) { return }
         send(.failed(message))
@@ -252,12 +252,19 @@ final class PlayerController: ObservableObject {
         return true
     }
 
+    private static func httpStatus(in message: String) -> Int? {
+        guard let expression = try? NSRegularExpression(pattern: #"(?i)HTTP(?:/\d(?:\.\d)?)?[^0-9]{0,16}(401|403|451)\b"#),
+              let match = expression.firstMatch(in: message, range: NSRange(message.startIndex..., in: message)),
+              let range = Range(match.range(at: 1), in: message) else { return nil }
+        return Int(message[range])
+    }
+
     private static func blockedHTTPStatus(_ error: Error?) -> Int? {
         guard let error = error as NSError? else { return nil }
         if [401, 403, 451].contains(error.code) { return error.code }
         if let status = error.userInfo["HTTPStatusCode"] as? Int, [401, 403, 451].contains(status) { return status }
-        if let nested = error.userInfo[NSUnderlyingErrorKey] as? Error { return blockedHTTPStatus(nested) }
-        return nil
+        if let nested = error.userInfo[NSUnderlyingErrorKey] as? Error, let status = blockedHTTPStatus(nested) { return status }
+        return httpStatus(in: error.localizedDescription)
     }
 
     private func startMPV(_ stream: StreamSource) {
@@ -291,7 +298,7 @@ final class PlayerController: ObservableObject {
                 default: break
                 }
             }
-            engine.load(stream, resolvedURL: playableURL ?? resolvedFormatVariant)
+            engine.load(stream, resolvedURL: resolvedFormatVariant ?? playableURL)
         } catch { send(.unplayable(error.localizedDescription)) }
     }
 
@@ -379,7 +386,9 @@ final class PlayerController: ObservableObject {
             loadStartedAt = Date()
             formatProbe = Task { [weak self] in
                 let began = Date()
-                let result = await Self.probeDeclaredVideoFormats(stream)
+                var requestStream = stream
+                if let routedURL = self?.playableURL { requestStream.url = routedURL; requestStream.userAgent = nil; requestStream.referrer = nil }
+                let result = await Self.probeDeclaredVideoFormats(requestStream)
                 self?.codecProbeSeconds = Date().timeIntervalSince(began)
                 guard !Task.isCancelled, let self, self.currentStream?.url == stream.url else { return }
                 self.resolvedFormatVariant = result.variant
