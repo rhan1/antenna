@@ -417,6 +417,7 @@ struct GuideFilterBar: View {
                 search
                 toggles
                 menus
+                hideUnavailable
                 Spacer(minLength: 6)
                 count
             }
@@ -431,6 +432,7 @@ struct GuideFilterBar: View {
                 }
                 HStack(spacing: 8) {
                     menus
+                    hideUnavailable
                     Spacer(minLength: 0)
                 }
             }
@@ -465,6 +467,9 @@ struct GuideFilterBar: View {
     @ViewBuilder private var toggles: some View {
         pill("Favorites", active: guide.filter.favoritesOnly) { guide.filter.favoritesOnly.toggle() }
         pill("Has guide", active: guide.filter.hasGuideOnly) { guide.filter.hasGuideOnly.toggle() }
+    }
+
+    private var hideUnavailable: some View {
         pill("Hide unavailable", active: guide.hideUnavailable) { guide.setHideUnavailable(!guide.hideUnavailable) }
     }
 
