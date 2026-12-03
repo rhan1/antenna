@@ -1,11 +1,11 @@
 <p align="center"><img src="Resources/icon-source.png" width="220" alt="Antenna app icon: a wood-cabinet TV showing color bars"></p>
 <h1 align="center">Antenna</h1>
 
-A small native Mac TV app. It shows live TV in a borderless 16:9 window (no title bar, rounded corners, normal window level) with a click-to-mute button in the bottom-right corner, a hover bar for switching channels, a program guide window that docks the live picture above a TV-style channel grid, and a quick-switch search panel over the free [iptv-org](https://github.com/iptv-org/iptv) catalog. Bloomberg TV+ is the first-launch channel; after that Antenna opens the last channel you watched.
+A small native Mac TV app. It shows live TV in a borderless 16:9 window (no title bar, rounded corners, normal window level) with a click-to-mute button in the bottom-right corner, a hover bar for switching channels, a program guide window that docks the live picture above a TV-style channel grid, and a quick-switch search panel over the free [iptv-org](https://github.com/iptv-org/iptv) catalog. Antenna opens on the last channel you watched.
 
-Swift, SwiftUI + AppKit + AVFoundation. macOS 26. When mpv is installed, a second engine (libmpv) plays what the Mac player cannot, including Bloomberg TV+ in 4K.
+Swift, SwiftUI + AppKit + AVFoundation. macOS 26. When mpv is installed, a second engine (libmpv) plays what the Mac player cannot, including 4K streams.
 
-![The guide with the live picture docked](docs/shots/guide-default.png)
+![The guide: live picture docked above a TV-style grid of US news channels](docs/shots/guide-default.png)
 
 ## Features
 
@@ -13,7 +13,7 @@ Swift, SwiftUI + AppKit + AVFoundation. macOS 26. When mpv is installed, a secon
 - **Program guide** that docks the live picture above a TV-style grid, with filters by region, country, category and language.
 - **Quick switch** (Cmd-K): type a few letters, press Return.
 - **Plays channels blocked in your country through your VPN.** Pick NordVPN or any proxy service in Settings, and Antenna sends only that channel's stream through a server in the channel's country, switching country automatically per channel. The rest of your Mac's connection is untouched. See [Blocked channels and VPNs](#blocked-channels-and-vpns).
-- **4K** Bloomberg TV+ when mpv is installed.
+- **4K** streams when mpv is installed.
 - **Hide unavailable** channels that are offline or blocked from your network.
 
 ## Install (build it yourself)
@@ -119,5 +119,5 @@ Launches normally but muted, plays for the given seconds, writes `{playing, pres
 
 ## Known limits
 
-- Without mpv installed, HEVC-in-TS streams cannot be decoded by AVFoundation, so Bloomberg TV+ plays its 1080p H.264 stream and non-HLS streams are not listed. 4K needs roughly 10 Mbps of steady bandwidth.
+- Without mpv installed, HEVC-in-TS streams cannot be decoded by AVFoundation, so such channels fall back to an H.264 stream where one exists (typically 1080p) and non-HLS streams are not listed. 4K needs roughly 10 Mbps of steady bandwidth.
 - iptv-org streams are community-maintained; some are geo-blocked or offline. A channel that cannot start shows "Channel unavailable" with a Retry button.
