@@ -85,7 +85,7 @@ with tempfile.TemporaryDirectory(prefix='antenna-region-gates-') as scratch:
         directory.mkdir()
         config = copy.deepcopy(configuration)
         config['routing'].setdefault('channelOverrides', {}).update({
-            gb_channel: 'always', direct_channel: 'off'})
+            gb_channel: 'always'})
         if off:
             config['provider'] = 'off'
             config['routing']['activeProviderID'] = None

@@ -37,7 +37,7 @@ scripts/dev/live-region-gates.sh build/Antenna.app switches
 scripts/dev/live-region-gates.sh build/Antenna.app soak
 ```
 
-For these authorized architect runs, the harness passes the path to `Application Support/Antenna/credentials.json` inside the user's Library folder through `--credentials-file`. Only the app opens that file. Credential values never enter the harness, command arguments, or gate output. Every launch is muted, uses `--frame 300,200,668,376`, and injects temporary preferences and data directories. The harness writes an `always` override for the exact GB channel ID into each isolated `region-settings.json`; the direct channel gets an `off` override. Provider Off disables the provider regardless of the per-channel overrides.
+For these authorized architect runs, the harness passes the path to `Application Support/Antenna/credentials.json` inside the user's Library folder through `--credentials-file`. Only the app opens that file. Credential values never enter the harness, command arguments, or gate output. Every launch is muted, uses `--frame 300,200,668,376`, and injects temporary preferences and data directories. The harness writes an `always` override for the exact GB channel ID into each isolated `region-settings.json`. US and Bloomberg retain the default When blocked policy. Provider Off disables the provider regardless of the per-channel overrides.
 
 All channel selections use `--channel ID`. The manager must also make the app's within-process switch hook alternate the exact US and GB IDs above. The old display-name selector does not satisfy this gate. No additional Always-routing launch flag is required because the isolated configuration supplies the GB override.
 
