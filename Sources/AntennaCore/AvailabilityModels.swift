@@ -52,7 +52,7 @@ public struct AvailabilityStream: Hashable, Sendable {
             var effective = source
             effective.userAgent = source.userAgent ?? detail?.userAgent
             effective.referrer = source.referrer ?? detail?.referrer
-            return Self(source: effective, isGeoBlocked: matches.contains { item in
+            return Self(source: effective, isGeoBlocked: (source.labels ?? []).contains { $0.caseInsensitiveCompare("Geo-blocked") == .orderedSame } || matches.contains { item in
                 item.labels.contains { $0.trimmingCharacters(in: .whitespacesAndNewlines)
                     .caseInsensitiveCompare("Geo-blocked") == .orderedSame }
             })

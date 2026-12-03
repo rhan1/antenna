@@ -10,9 +10,16 @@ public final class CurrentCountryProvider: @unchecked Sendable {
     private var cached: (at: Date, code: String)?
 
     public static let live: Fetcher = {
-        guard let (d, _) = try? await URLSession.shared.data(from: URL(string: "https://ipinfo.io/country")!),
-              let s = String(data: d, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines), s.count == 2 else { return nil }
-        return s.uppercased()
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.timeoutIntervalForRequest = 5
+        configuration.timeoutIntervalForResource = 5
+        let session = URLSession(configuration: configuration)
+        defer { session.invalidateAndCancel() }
+        guard let (data, response) = try? await session.data(from: URL(string: "https://ipinfo.io/country")!),
+              (response as? HTTPURLResponse)?.statusCode == 200,
+              let code = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines),
+              code.count == 2, code.utf8.allSatisfy({ (65...90).contains($0) || (97...122).contains($0) }) else { return nil }
+        return normalizedCountryCode(code)
     }
 
     public init(ttl: TimeInterval = 600, now: @escaping @Sendable () -> Date = { Date() }, fetcher: @escaping Fetcher = CurrentCountryProvider.live) {
@@ -57,26 +64,69 @@ public final class RegionRouter: @unchecked Sendable {
     public func playableURL(for stream: StreamSource, channel: Channel, streams: [StreamAvailability] = [],
                             directFailureStatus: Int? = nil) async -> (url: URL, route: RouteDecision) {
         let prov = provider
-        var sup: [String]?
-        if let prov { sup = try? await prov.supportedCountries() }
-        let input = RegionRoutingInput(channelCountry: channel.country, streams: streams, currentCountry: await country.current(),
-                                       mode: settings.mode(forChannel: channel.id), hasProvider: prov != nil, supportedCountries: sup,
-                                       systemVPN: prov is SystemVPNProvider, directFailureStatus: directFailureStatus)
+        let mode = settings.mode(forChannel: channel.id)
+        // The Off path performs no country lookup, directory lookup, or relay work.
+        guard mode != .off, let prov, let rawCountry = channel.country,
+              rawCountry.count == 2, normalizedCountryCode(rawCountry).utf8.allSatisfy({ (65...90).contains($0) }) else {
+            stop()
+            if let leaveSystemRoute { await leaveSystemRoute() }
+            return (stream.url, RouteDecision(route: .direct, reason: "Region routing is off"))
+        }
+        let input = RegionRoutingInput(channelCountry: rawCountry, streams: streams,
+            currentCountry: await country.current(), mode: mode, hasProvider: true,
+            systemVPN: prov is SystemVPNProvider, directFailureStatus: directFailureStatus)
         let decision = RegionRoutingPolicy.decide(input)
-        // TODO: .viaSystemVPN is decided but the provider's connect command is not executed yet; the URL stays direct.
-        guard case .viaProxy(let cc) = decision.route, let prov else { scheduleIdleStop(); return (stream.url, decision) }
+        guard decision.route != .direct else {
+            stop()
+            if let leaveSystemRoute { await leaveSystemRoute() }
+            return (stream.url, decision)
+        }
+        let cc = normalizedCountryCode(rawCountry)
+        onRouteSetup?(cc)
+        if case .viaSystemVPN = decision.route {
+            do {
+                guard let connectSystemRoute else { throw RoutingError.commandUnavailable }
+                try await connectSystemRoute(cc)
+                return (stream.url, decision)
+            } catch {
+                return (stream.url, RouteDecision(route: decision.route, reason: decision.reason,
+                    failure: "Not available in your region"))
+            }
+        }
         do {
             guard let cfg = try await prov.proxy(for: cc) else {
-                scheduleIdleStop()
-                return (stream.url, RouteDecision(route: .direct, reason: "No route for \(RegionRoutingPolicy.countryName(cc))"))
+                stop()
+                return (stream.url, RouteDecision(route: decision.route, reason: decision.reason,
+                    failure: "No server for \(RegionRoutingPolicy.countryName(cc)) from \(prov.displayName)"))
             }
+            try Task.checkCancellation()
             let r = try relayFor(cfg, headers: stream.httpHeaders, country: cc)
             scheduleIdleStop()
             return (r.localURL(for: stream.url), decision)
         } catch {
-            return (stream.url, RouteDecision(route: .direct, reason: "Proxy unavailable (\(error)); playing direct"))
+            stop()
+            let failure: String
+            if let nord = error as? NordProxyError {
+                switch nord {
+                case .unknownCountry, .noServers, .noReachableServer:
+                    failure = "No server for \(RegionRoutingPolicy.countryName(cc)) from \(prov.displayName)"
+                case .noCredentials: failure = "Not available in your region"
+                }
+            } else { failure = "Not available in your region" }
+            return (stream.url, RouteDecision(route: decision.route, reason: decision.reason, failure: failure))
         }
     }
+
+    public func shutdown() async {
+        stop()
+        if let leaveSystemRoute { await leaveSystemRoute() }
+    }
+
+    public var onRouteSetup: (@Sendable (String) -> Void)?
+    public var connectSystemRoute: (@Sendable (String) async throws -> Void)?
+    public var leaveSystemRoute: (@Sendable () async -> Void)?
+    private enum RoutingError: Error { case commandUnavailable }
+    public var relayStats: ProxyRelayStats? { lock.withLock { relay?.stats } }
 
     private func relayFor(_ cfg: ProxyConfig, headers: [String: String], country cc: String) throws -> ProxyRelay {
         lock.lock(); defer { lock.unlock() }

@@ -13,6 +13,8 @@ private final class QuickSwitchPanel: NSPanel {
 
 private final class QuickSwitchRow: NSView {
     var onWatch: (() -> Void)?
+    var regionMenu: NSMenu?
+    override func menu(for event: NSEvent) -> NSMenu? { regionMenu }
     weak var star: NSButton?
 
     override func hitTest(_ point: NSPoint) -> NSView? {
@@ -200,6 +202,9 @@ final class QuickSwitchController: NSObject, NSWindowDelegate, NSTextFieldDelega
         }
         let title = label(channel.name + (channel.country.map { "  " + flag($0) } ?? ""), size: 14, weight: .semibold)
         title.frame = NSRect(x: 52, y: 25, width: width - 110, height: 18)
+        let menu = NSMenu()
+        menu.addItem(RegionMenu.item(channel: channel, model: model))
+        row.regionMenu = menu
         row.addSubview(title)
         var details: [String] = []
         if let now = nowTitle(channel), !now.isEmpty { details.append("Now: \(now)") }

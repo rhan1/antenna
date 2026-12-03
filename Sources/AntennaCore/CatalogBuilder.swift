@@ -12,7 +12,7 @@ public enum CatalogBuilder {
     private struct Feed: Decodable { let channel: String; let id: String; let name: String?; let is_main: Bool? }
     private struct Stream: Decodable {
         let channel: String?; let feed: String?; let title: String?; let url: String
-        let quality: String?; let user_agent: String?; let referrer: String?
+        let quality: String?; let user_agent: String?; let referrer: String?; let labels: [String]?
     }
     private struct Logo: Decodable { let channel: String; let feed: String?; let in_use: Bool?; let width: Int?; let url: String }
     private struct Category: Decodable { let id: String; let name: String? }
@@ -45,7 +45,7 @@ public enum CatalogBuilder {
         var loose: [Channel] = []
         for row in streamRows {
             guard let url = URL(string: row.url), isListableStreamURL(url, includeNonHLS: includeNonHLS) else { continue }
-            let source = StreamSource(url: url, userAgent: row.user_agent, referrer: row.referrer, quality: row.quality, title: row.title)
+            let source = StreamSource(url: url, userAgent: row.user_agent, referrer: row.referrer, quality: row.quality, title: row.title, labels: row.labels)
             guard let channelID = row.channel else {
                 var hash: UInt64 = 14695981039346656037
                 for byte in row.url.utf8 { hash = (hash ^ UInt64(byte)) &* 1099511628211 }

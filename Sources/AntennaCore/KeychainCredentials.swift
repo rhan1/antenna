@@ -13,6 +13,8 @@ public struct KeychainCredentials: Sendable, Equatable, CustomStringConvertible,
 
     /// Reads the first generic password for `service`: account = username, data = password.
     public static func read(service: String) -> KeychainCredentials? {
+        // An inaccessible legacy entry must fail silently, including after a rebuild.
+        SecKeychainSetUserInteractionAllowed(false)
         let q: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
@@ -33,6 +35,7 @@ public struct KeychainCredentials: Sendable, Equatable, CustomStringConvertible,
     /// (SecAccessCreate with a nil trusted list), so a rebuilt, re-signed app can read it later without a prompt.
     @discardableResult
     public static func save(service: String, username: String, password: String, openAccess: Bool = false) -> Bool {
+        SecKeychainSetUserInteractionAllowed(false)
         delete(service: service)
         var q: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
@@ -50,6 +53,7 @@ public struct KeychainCredentials: Sendable, Equatable, CustomStringConvertible,
 
     @discardableResult
     public static func delete(service: String) -> Bool {
+        SecKeychainSetUserInteractionAllowed(false)
         let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service]
         let r = SecItemDelete(q as CFDictionary)
         return r == errSecSuccess
@@ -57,6 +61,7 @@ public struct KeychainCredentials: Sendable, Equatable, CustomStringConvertible,
 
     /// True when an item exists, without reading the secret.
     public static func exists(service: String) -> Bool {
+        SecKeychainSetUserInteractionAllowed(false)
         let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecMatchLimit as String: kSecMatchLimitOne]
         return SecItemCopyMatching(q as CFDictionary, nil) == errSecSuccess
     }

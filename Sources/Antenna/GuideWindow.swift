@@ -263,7 +263,7 @@ struct GuideHeaderView: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
-                let facts = guide.factsLine(c)
+                let facts = guide.factsLine(c) + ((app.current?.id == c.id ? app.playerController.routeTag : nil).map { " · " + $0 } ?? "")
                 if !facts.isEmpty {
                     Text(facts)
                         .font(.system(size: 13))

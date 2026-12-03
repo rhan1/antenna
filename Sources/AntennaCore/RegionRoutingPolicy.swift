@@ -20,7 +20,8 @@ public enum Route: Equatable, Sendable {
 public struct RouteDecision: Equatable, Sendable {
     public var route: Route
     public var reason: String
-    public init(route: Route, reason: String) { self.route = route; self.reason = reason }
+    public var failure: String?
+    public init(route: Route, reason: String, failure: String? = nil) { self.route = route; self.reason = reason; self.failure = failure }
 }
 
 public struct RegionRoutingInput: Sendable {
@@ -56,9 +57,6 @@ public enum RegionRoutingPolicy {
         guard let raw = i.channelCountry?.trimmingCharacters(in: .whitespaces), !raw.isEmpty else { return direct("Channel has no country") }
         let target = normalizedCountryCode(raw)
         if let cur = i.currentCountry, normalizedCountryCode(cur) == target { return direct("Already in \(countryName(target))") }
-        if let sup = i.supportedCountries, !sup.isEmpty, !sup.map(normalizedCountryCode).contains(target) {
-            return direct("No route for \(countryName(target))")
-        }
         let via = { (why: String) -> RouteDecision in
             i.systemVPN ? RouteDecision(route: .viaSystemVPN(target), reason: "\(why); switching VPN to \(countryName(target))")
                         : RouteDecision(route: .viaProxy(target), reason: "\(why); playing via \(countryName(target))")

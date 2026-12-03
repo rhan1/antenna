@@ -11,6 +11,26 @@ final class AppModel: ObservableObject {
     let schedule: ScheduleService
     let logos: LogoCache
     let playerController = PlayerController()
+    let regionRouter = RegionRouter(provider: nil)
+    var onRoutingOverride: ((String, RoutingMode?) -> Void)?
+
+    func isChannelUnavailable(_ channel: Channel) -> Bool {
+        let status = availability.status(for: channel)
+        if status == .blocked, channel.country != nil, regionRouter.provider != nil,
+           regionRouter.settings.mode(forChannel: channel.id) != .off { return false }
+        return status.isUnavailable
+    }
+    func visibleChannels(_ channels: [Channel]) -> [Channel] {
+        availability.hideUnavailable ? channels.filter { !isChannelUnavailable($0) } : channels
+    }
+    func routingDidChange() { let value = availability; availability = value }
+    func setRoutingOverride(_ mode: RoutingMode?, channelID: String) {
+        regionRouter.settings.channelOverrides[channelID] = mode
+        onRoutingOverride?(channelID, mode)
+        routingDidChange()
+        if current?.id == channelID, let current { play(current) }
+    }
+
     var availabilityCheckStartedAt: Date?
     private(set) var availabilityPeakConcurrency = 0
     let availabilityStore: AvailabilityStore
@@ -54,6 +74,8 @@ final class AppModel: ObservableObject {
         self.favorites = prefs.favorites
         self.recents = prefs.recents
         playerController.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &cancellables)
+        playerController.regionRouter = regionRouter
+        playerController.routingAvailability = { [weak self] channel, stream in self?.streamAvailability(channel, stream: stream) ?? [] }
         applyAudio()
         availabilityTask = Task { [weak self, availabilityStore] in
             for await snapshot in await availabilityStore.updates() {
@@ -62,7 +84,7 @@ final class AppModel: ObservableObject {
                 self.availabilityPeakConcurrency = await availabilityStore.peakConcurrentRequests
             }
         }
-        playerController.onPlaybackObservation = { [weak self] stream, succeeded in
+        playerController.onPlaybackObservation = { [weak self] stream, succeeded, routed, httpStatus in
             guard let self else { return }
             if succeeded && !self.watchRecorded, let id = self.current?.id {
                 self.watchRecorded = true
@@ -72,7 +94,7 @@ final class AppModel: ObservableObject {
             let detail = self.availabilityDetails?.details[self.current?.id ?? ""]
             let request = AvailabilityStream.streams(for: self.current ?? Channel(id: "", name: "", streams: []), details: detail)
                 .first { $0.source.url == stream.url } ?? AvailabilityStream(source: stream)
-            Task { await availabilityStore.recordPlayback(request, succeeded: succeeded) }
+            Task { await availabilityStore.recordPlayback(request, succeeded: succeeded && !routed, httpStatus: routed ? 403 : httpStatus) }
         }
         updateAvailabilityPriorities()
         Task {
@@ -175,6 +197,14 @@ final class AppModel: ObservableObject {
     }
     private var availabilityCatalogRevision = 0
     private var lastAvailabilityPriorities: AvailabilityPriorityKey?
+    func streamAvailability(_ channel: Channel, stream: StreamSource) -> [StreamAvailability] {
+        let entries = AvailabilityStream.streams(for: channel, details: availabilityDetails?.details[channel.id])
+        return entries.filter { $0.source.url == stream.url }.map {
+            StreamAvailability(status: StreamStatus(rawValue: availability.records[$0.id]?.status.rawValue ?? "unknown") ?? .unknown,
+                               labels: $0.isGeoBlocked ? ["Geo-blocked"] : [])
+        }
+    }
+
     var availabilityDetails: DirectoryData?
     private var visibleAvailabilityRows: [String] = []
     private var activeAvailabilityRows: [String] = []
@@ -195,7 +225,7 @@ final class AppModel: ObservableObject {
     func popularityContext(includeUnavailable: Bool = true) -> PopularityContext {
         PopularityContext(favorites: favorites, watched: popularityHistory.snapshot(), popular: popularityCatalog,
                           guideChannelIDs: Set(catalog.channels.filter { schedule.isCovered($0) }.map(\.id)),
-                          unavailableChannelIDs: includeUnavailable ? Set(catalog.channels.filter { availability.status(for: $0).isUnavailable }.map(\.id)) : [], now: Date())
+                          unavailableChannelIDs: includeUnavailable ? Set(catalog.channels.filter { isChannelUnavailable($0) }.map(\.id)) : [], now: Date())
     }
 
     // MARK: Favorites

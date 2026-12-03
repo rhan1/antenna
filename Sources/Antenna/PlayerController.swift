@@ -14,7 +14,25 @@ final class PlayerController: ObservableObject {
     @Published private(set) var engineName = "av"
     private(set) var mpvEngine: MPVEngine?
     var selfTest = false
-    var onPlaybackObservation: ((StreamSource, Bool) -> Void)?
+    var onPlaybackObservation: ((StreamSource, Bool, Bool, Int?) -> Void)?
+    var regionRouter: RegionRouter?
+    var routingAvailability: ((Channel, StreamSource) -> [StreamAvailability])?
+    @Published private(set) var route = "direct"
+    @Published private(set) var routeCountry = ""
+    @Published private(set) var connectingCountry: String?
+    @Published private(set) var unavailableReason: String?
+    private(set) var routeSetupSeconds: Double = 0
+    private var routeTask: Task<Void, Never>?
+    private var routeGeneration = 0
+    private var routedAttempts = Set<URL>()
+    private var routedRecovery = Set<URL>()
+    private var playableURL: URL?
+    private var lastHTTPStatus: Int?
+    var prefers4K = false
+    var routeTag: String? {
+        route != "direct" && isPlaying ? "via \(RegionRoutingPolicy.countryName(routeCountry))" : nil
+    }
+
     private var audioMuted = true
     private var audioVolume: Float = 1
     private var currentStreamIndex = 0
@@ -46,7 +64,7 @@ final class PlayerController: ObservableObject {
     func recordDecodedFrame() {
         guard !observedSuccess, let stream = currentStream else { return }
         observedSuccess = true
-        onPlaybackObservation?(stream, true)
+        onPlaybackObservation?(stream, true, route != "direct", lastHTTPStatus)
     }
     private var currentStream: StreamSource? {
         guard let channel, channel.streams.indices.contains(currentStreamIndex) else { return nil }
@@ -100,7 +118,13 @@ final class PlayerController: ObservableObject {
         playSessionCount += 1
         var channel = channel
         channel.streams = MPVEnginePolicy.streams(for: channel, mpvAvailable: MPVEngine.isAvailable)
+        if !prefers4K, channel.id == "bloomberg-plus" || channel.id == "BloombergTV.us@Plus" {
+            channel.streams.sort { ($0.qualityLines >= 2160 ? 1 : 0) < ($1.qualityLines >= 2160 ? 1 : 0) }
+        }
         self.channel = channel
+        routedAttempts.removeAll(); routedRecovery.removeAll()
+        route = "direct"; routeCountry = ""; routeSetupSeconds = 0
+        unavailableReason = nil; lastHTTPStatus = nil
         mpvOnlyStreams.removeAll()
         everUnavailable = false
         firstPlayingMediaTime = nil
@@ -110,12 +134,14 @@ final class PlayerController: ObservableObject {
 
     func retry() {
         guard channel != nil else { return }
+        routedAttempts.removeAll(); routedRecovery.removeAll(); unavailableReason = nil
         apply(machine.handle(.retryTapped))
     }
 
     /// Stops playback completely (no audio from a closed window).
     func stop() {
         apply(machine.handle(.stop))
+        regionRouter?.stop()
     }
 
     // MARK: - State machine plumbing
@@ -157,10 +183,11 @@ final class PlayerController: ObservableObject {
     }
 
     private func send(_ event: PlaybackStateMachine.Event) {
+        if case .timerFired = event, handleRegionFailure(status: nil, message: "Stream did not advance") { return }
         if case .unplayable = event, tryMPVFallback(.noDecodableVideo) { return }
         switch event {
         case .failed, .unplayable, .timerFired:
-            if let stream = currentStream { onPlaybackObservation?(stream, false) }
+            if let stream = currentStream { onPlaybackObservation?(stream, false, route != "direct", lastHTTPStatus) }
         default: break
         }
         apply(machine.handle(event))
@@ -178,8 +205,48 @@ final class PlayerController: ObservableObject {
     }
 
     private func handleAVFailure(_ error: Error?, message: String) {
+        let status = Self.blockedHTTPStatus(error) ?? player.currentItem?.errorLog()?.events.last.flatMap {
+            [401, 403, 451].contains($0.errorStatusCode) ? $0.errorStatusCode : nil
+        }
+        if handleRegionFailure(status: status, message: message) { return }
         if let error, MPVEngine.isAVFormatError(error), tryMPVFallback(.unsupportedFormat) { return }
         send(.failed(message))
+    }
+
+    private func handleRegionFailure(status: Int?, message: String) -> Bool {
+        guard let channel, let stream = currentStream else { return false }
+        let blocked = status.map { [401, 403, 451].contains($0) } == true ||
+            routingAvailability?(channel, stream).contains(where: { $0.status == .blocked || !$0.labels.isEmpty }) == true
+        if route != "direct" {
+            unavailableReason = "Not available in your region"
+            // One fresh relay/session handles transient CoreMedia -12865 failures after switches.
+            if routedRecovery.insert(stream.url).inserted {
+                regionRouter?.stop()
+                load(streamIndex: currentStreamIndex, directFailureStatus: 403)
+            } else {
+                onPlaybackObservation?(stream, false, true, 403)
+                apply(machine.handle(.unplayable(message)))
+            }
+            return true
+        }
+        guard blocked else { return false }
+        lastHTTPStatus = status ?? 403
+        unavailableReason = "Not available in your region"
+        onPlaybackObservation?(stream, false, false, lastHTTPStatus)
+        if let router = regionRouter, router.provider != nil,
+           router.settings.mode(forChannel: channel.id) != .off,
+           routedAttempts.insert(stream.url).inserted {
+            load(streamIndex: currentStreamIndex, directFailureStatus: lastHTTPStatus)
+        } else { apply(machine.handle(.unplayable(message))) }
+        return true
+    }
+
+    private static func blockedHTTPStatus(_ error: Error?) -> Int? {
+        guard let error = error as NSError? else { return nil }
+        if [401, 403, 451].contains(error.code) { return error.code }
+        if let status = error.userInfo["HTTPStatusCode"] as? Int, [401, 403, 451].contains(status) { return status }
+        if let nested = error.userInfo[NSUnderlyingErrorKey] as? Error { return blockedHTTPStatus(nested) }
+        return nil
     }
 
     private func startMPV(_ stream: StreamSource) {
@@ -208,15 +275,19 @@ final class PlayerController: ObservableObject {
                 case .failed:
                     guard !self.observedMPVFailure else { return }
                     self.observedMPVFailure = true
-                    self.send(.failed(value.errors.last ?? "libmpv playback failed"))
+                    let message = value.errors.last ?? "libmpv playback failed"
+                    if !self.handleRegionFailure(status: nil, message: message) { self.send(.failed(message)) }
                 default: break
                 }
             }
-            engine.load(stream, resolvedURL: resolvedFormatVariant)
+            engine.load(stream, resolvedURL: playableURL ?? resolvedFormatVariant)
         } catch { send(.unplayable(error.localizedDescription)) }
     }
 
     private func detachItem() {
+        routeGeneration += 1
+        routeTask?.cancel(); routeTask = nil
+        connectingCountry = nil
         formatProbe?.cancel()
         formatProbe = nil
         engineName = "av"
@@ -232,13 +303,56 @@ final class PlayerController: ObservableObject {
         player.replaceCurrentItem(with: nil)
     }
 
-    private func load(streamIndex: Int) {
+    private func load(streamIndex: Int, directFailureStatus: Int? = nil) {
         guard let channel, channel.streams.indices.contains(streamIndex) else { return }
         detachItem()
         currentStreamIndex = streamIndex
         resolvedFormatVariant = nil
         observedSuccess = false
         let stream = channel.streams[streamIndex]
+        playableURL = nil
+        let generation = routeGeneration
+        routeTask = Task { [weak self] in
+            guard let self else { return }
+            let began = Date()
+            if let router = self.regionRouter {
+                router.onRouteSetup = { [weak self] code in
+                    Task { @MainActor in
+                        guard let self, self.routeGeneration == generation else { return }
+                        self.connectingCountry = RegionRoutingPolicy.countryName(code)
+                    }
+                }
+                let result = await router.playableURL(for: stream, channel: channel,
+                    streams: self.routingAvailability?(channel, stream) ?? [], directFailureStatus: directFailureStatus)
+                guard !Task.isCancelled, self.routeGeneration == generation else { return }
+                self.routeSetupSeconds = Date().timeIntervalSince(began)
+                self.connectingCountry = nil
+                switch result.route.route {
+                case .direct: self.route = "direct"; self.routeCountry = ""
+                case .viaProxy(let cc): self.route = "proxy"; self.routeCountry = cc
+                case .viaSystemVPN(let cc): self.route = "command"; self.routeCountry = cc
+                }
+                if let failure = result.route.failure {
+                    self.unavailableReason = failure
+                    self.onPlaybackObservation?(stream, false, true, 403)
+                    self.apply(self.machine.handle(.unplayable(failure)))
+                    return
+                }
+                if self.route != "direct" { self.routedAttempts.insert(stream.url) }
+                self.playableURL = result.url == stream.url ? nil : result.url
+            }
+            guard !Task.isCancelled, self.routeGeneration == generation else { return }
+            // Route setup has its own timeout; media startup gets the full existing allowance.
+            self.timer?.invalidate()
+            self.timer = Timer.scheduledTimer(withTimeInterval: PlaybackStateMachine.startTimeout, repeats: false) { [weak self] _ in
+                Task { @MainActor in self?.send(.timerFired) }
+            }
+            self.loadResolved(stream)
+        }
+    }
+
+    private func loadResolved(_ stream: StreamSource) {
+        let streamIndex = currentStreamIndex
         if mpvOnlyStreams.contains(streamIndex) || MPVEnginePolicy.initialEngine(for: stream.url, mpvAvailable: MPVEngine.isAvailable) == .mpv {
             startMPV(stream)
             return
@@ -267,7 +381,7 @@ final class PlayerController: ObservableObject {
         if let ua = stream.userAgent, !ua.isEmpty { options[AVURLAssetHTTPUserAgentKey] = ua }
         let headers = stream.httpHeaders
         if !headers.isEmpty { options["AVURLAssetHTTPHeaderFieldsKey"] = headers }
-        let asset = AVURLAsset(url: stream.url, options: options)
+        let asset = AVURLAsset(url: playableURL ?? stream.url, options: playableURL == nil ? options : [:])
         let item = AVPlayerItem(asset: asset)
         let output = AVPlayerItemVideoOutput(pixelBufferAttributes: [
             kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
@@ -283,13 +397,19 @@ final class PlayerController: ObservableObject {
         itemObservers.append(item.observe(\.status, options: [.new]) { [weak self] it, _ in
             guard it.status == .failed else { return }
             let message = it.error.map { Self.describe($0) } ?? "player item failed"
-            Task { @MainActor in self?.handleAVFailure(it.error, message: message) }
+            Task { @MainActor in
+                guard let self, self.player.currentItem === it else { return }
+                self.handleAVFailure(it.error, message: message)
+            }
         })
         let nc = NotificationCenter.default
         notificationTokens.append(nc.addObserver(forName: AVPlayerItem.failedToPlayToEndTimeNotification, object: item, queue: .main) { [weak self] n in
             let err = n.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? Error
             let message = err.map { Self.describe($0) } ?? "failed to play"
-            Task { @MainActor in self?.handleAVFailure(err, message: message) }
+            Task { @MainActor in
+                guard let self, self.player.currentItem === item else { return }
+                self.handleAVFailure(err, message: message)
+            }
         })
         notificationTokens.append(nc.addObserver(forName: AVPlayerItem.didPlayToEndTimeNotification, object: item, queue: .main) { [weak self] _ in
             Task { @MainActor in self?.send(.failed("stream ended")) }

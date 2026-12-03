@@ -361,7 +361,7 @@ final class GuideGridView: NSView {
             }
             let textX: CGFloat = 80, textW = Self.channelColumnWidth - textX - 18
             let unavailable = app.availability.status(for: c)
-            let nameAttrs = unavailable.isUnavailable ? Self.subAttrs : Self.titleAttrs
+            let nameAttrs = app.isChannelUnavailable(c) ? Self.subAttrs : Self.titleAttrs
             (c.name as NSString).draw(in: NSRect(x: textX, y: top + 9, width: textW, height: 17), withAttributes: nameAttrs)
             let flag = guide.flag(c.country)
             let sub = [flag, unavailable.label ?? guide.rowSubtitle(c)].filter { !$0.isEmpty }.joined(separator: " ")
@@ -478,6 +478,7 @@ final class GuideGridView: NSView {
         fav.representedObject = c.id
         fav.target = self
         menu.addItem(fav)
+        menu.addItem(RegionMenu.item(channel: c, model: app))
         let copy = NSMenuItem(title: "Copy Stream URL", action: #selector(menuCopyURL(_:)), keyEquivalent: "")
         copy.representedObject = c.streams.first?.url.absoluteString
         copy.target = self

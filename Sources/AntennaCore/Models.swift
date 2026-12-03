@@ -8,13 +8,15 @@ public struct StreamSource: Codable, Hashable, Sendable {
     /// e.g. "2160p", "720p"; nil when the catalog does not say.
     public var quality: String?
     public var title: String?
+    public var labels: [String]?
 
-    public init(url: URL, userAgent: String? = nil, referrer: String? = nil, quality: String? = nil, title: String? = nil) {
+    public init(url: URL, userAgent: String? = nil, referrer: String? = nil, quality: String? = nil, title: String? = nil, labels: [String]? = nil) {
         self.url = url
         self.userAgent = userAgent
         self.referrer = referrer
         self.quality = quality
         self.title = title
+        self.labels = labels
     }
 
     /// Vertical resolution parsed from `quality` ("1080p" -> 1080), 0 when unknown.

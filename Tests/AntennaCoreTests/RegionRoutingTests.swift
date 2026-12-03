@@ -194,8 +194,7 @@ final class RegionRoutingTests: XCTestCase {
             RegionRoutingPolicy.decide(RegionRoutingInput(channelCountry: cc, streams: blocked, currentCountry: "VN", mode: .whenBlocked, hasProvider: true, supportedCountries: sup))
         }
         XCTAssertEqual(d("US").route, .viaProxy("US"))
-        XCTAssertEqual(d("FR").route, .direct)  // provider has no exit there
-        XCTAssertEqual(d("FR").reason, "No route for France")
+        XCTAssertEqual(d("FR").route, .viaProxy("FR")) // Router reports an unavailable route, never silently bypasses it.
     }
 
     func testSystemVPNRoute() {
@@ -244,13 +243,14 @@ final class RegionRoutingTests: XCTestCase {
         XCTAssertNil(r)
     }
 
-    func testRouterMissingCountryFallsBackDirect() async throws {
+    func testRouterMissingServerFailsWithoutDirectBypass() async throws {
         let parsed = try CustomProxyProvider.parse(Self.customJSON)
         let router = RegionRouter(provider: CustomProxyProvider(parsed: parsed), country: CurrentCountryProvider(fetcher: { "VN" }),
                                   settings: RegionRoutingSettings(activeProviderID: "custom", defaultMode: .always), idleTimeout: 5)
         let st = StreamSource(url: URL(string: "https://example.com/a.m3u8")!)
         let r = await router.playableURL(for: st, channel: Channel(id: "j", name: "J", country: "JP", streams: []))
-        XCTAssertEqual(r.url, st.url); XCTAssertEqual(r.route.route, .direct); XCTAssertFalse(router.relayIsRunning)
+        XCTAssertEqual(r.url, st.url); XCTAssertEqual(r.route.route, .viaProxy("JP")); XCTAssertFalse(router.relayIsRunning)
+        XCTAssertEqual(r.route.failure, "No server for Japan from Custom proxies")
         let us = await router.playableURL(for: st, channel: Channel(id: "u", name: "U", country: "US", streams: []))
         XCTAssertEqual(us.route.route, .viaProxy("US")); XCTAssertTrue(router.relayIsRunning)
         router.stop()
