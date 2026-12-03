@@ -129,3 +129,42 @@ recorded rather than treating the first run as a pass.
 The scoped public-path/email-pattern scan found zero matches; its positive and
 negative controls passed. The credential-value history scan remains blocked by
 the denied Keychain read, so no credential-history cleanliness claim is made.
+
+## Local gate-script control
+
+The script passed against an authenticated local HTTP CONNECT stand-in using a throwaway Keychain service in a disposable private Keychain. Successful routes tunneled the selected Bloomberg HTTPS stream under fake CNN/BBC catalog rows; this tests the script and app wiring, not those channels or real country exits. The Off fixture used a local HTTP 403 source. The app read fake credentials through its normal Custom proxies factory; no credential values were passed in arguments, printed, or copied to JSON. The private Keychain and item were deleted afterward.
+
+| Local quick control | Route / country | Advancement | Result |
+|---|---|---:|---|
+| cnn-us | proxy / US | 25.4 s | PASS |
+| bbc-gb | proxy / GB | 28 s | PASS |
+| bloomberg-direct | direct / — | 29.2 s | PASS |
+| provider-off | direct / — | 0 s | PASS |
+| guide-continuity | proxy / US | 32.6 s | PASS |
+
+Guide dock/pop-out reported `playerRestarted=false`. Public-country comparisons were `VN` before, throughout, and after both control modes.
+
+| Local switch | Requested country | First advancing frame | Result | Errors |
+|---:|---|---:|---|---|
+| 1 | US | 2.32 s | PASS | None |
+| 2 | GB | 1.25 s | PASS | None |
+| 3 | US | 1.5 s | PASS | None |
+| 4 | GB | 1.5 s | PASS | None |
+| 5 | US | 1.25 s | PASS | None |
+| 6 | GB | 1.75 s | PASS | None |
+| 7 | US | 1.75 s | PASS | None |
+| 8 | GB | 1.76 s | PASS | None |
+| 9 | US | 1.5 s | PASS | None |
+| 10 | GB | 1.75 s | PASS | None |
+| 11 | US | 1.25 s | PASS | None |
+| 12 | GB | 1.5 s | PASS | None |
+| 13 | US | 1.5 s | PASS | None |
+| 14 | GB | 1.49 s | PASS | None |
+| 15 | US | 1.75 s | PASS | None |
+| 16 | GB | 1.5 s | PASS | None |
+| 17 | US | 1.5 s | PASS | None |
+| 18 | GB | 1.75 s | PASS | None |
+| 19 | US | 1.75 s | PASS | None |
+| 20 | GB | 1.77 s | PASS | None |
+
+Local control: 20/20 successful; median 1.5 s, worst 2.32 s; zero recoveries and no CoreMedia errors. This does not bound real-provider failures. The initial all-loopback HTTP fixture failed the routed checks with zero proxy CONNECTs; the script correctly emitted FAIL. Its direct and Off controls passed. Positive routing controls therefore use the prototype's HTTPS tunnel path.
