@@ -36,7 +36,6 @@ public struct KeychainCredentials: Sendable, Equatable, CustomStringConvertible,
     @discardableResult
     public static func save(service: String, username: String, password: String, openAccess: Bool = false) -> Bool {
         SecKeychainSetUserInteractionAllowed(false)
-        delete(service: service)
         var q: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
@@ -55,6 +54,9 @@ public struct KeychainCredentials: Sendable, Equatable, CustomStringConvertible,
             }
             q[kSecAttrAccess as String] = access
         }
+        let deleted = SecItemDelete([kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service] as CFDictionary)
+        guard deleted == errSecSuccess || deleted == errSecItemNotFound else { return false }
         return SecItemAdd(q as CFDictionary, nil) == errSecSuccess
     }
 
