@@ -1,7 +1,6 @@
 import AppKit
 import SwiftUI
 import ScreenCaptureKit
-import Security
 import AntennaCore
 
 /// Retain one controller in AppDelegate. The callback fires only after a successful persisted change.
@@ -13,9 +12,9 @@ import AntennaCore
         let store = try RegionSettingsStore(dataDirectory: dataDirectory, onChange: onChange)
         self.init(store: store)
     }
-    init(store: RegionSettingsStore, testServicePrefix: String? = nil, fakeProviderTests: Bool = false, testKeychain: SecKeychain? = nil) {
+    init(store: RegionSettingsStore, fakeProviderTests: Bool = false) {
         self.store = store
-        model = SettingsRegionsModel(store: store, testServicePrefix: testServicePrefix, fakeProviderTests: fakeProviderTests, testKeychain: testKeychain)
+        model = SettingsRegionsModel(store: store, fakeProviderTests: fakeProviderTests)
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 980, height: 650),
                               styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         window.title = "Settings"
@@ -33,12 +32,13 @@ import AntennaCore
         window?.makeKeyAndOrderFront(sender)
     }
     var routingSettings: RegionRoutingSettings { store.routingSettings }
-    func makeProvider() throws -> (any RegionProxyProvider)? { try store.makeProvider() }
+    func makeProvider() throws -> (any RegionProxyProvider)? { try model.makeProvider() }
     func updateOverride(channelID: String, mode: RoutingMode?) throws {
         try store.updateOverride(channelID: channelID, mode: mode)
     }
     /// Manager's self-test can select this window as --shot target and fill only fixture values.
     func prepareFakeState(_ provider: RegionSettingsStore.Provider) {
+        guard model.isTestIsolated else { return }
         model.configuration = .init(provider: provider,
             routing: .init(activeProviderID: provider == .off ? nil : provider.rawValue, defaultMode: .whenBlocked),
             customRows: [.init(country: "US", host: "proxy.example.com", port: 443, scheme: "https", usesCredentials: true)],
@@ -71,33 +71,44 @@ import AntennaCore
     func saveAndTestFakeNord() async -> Bool {
         guard model.isTestIsolated else { return false }
         prepareFakeState(.nord)
+        model.nordUsername = ""; model.nordPassword = ""
+        guard !model.save(), model.status == "Enter service credentials before saving NordVPN." else { return false }
+        model.nordUsername = "fake-user"
+        guard !model.save(), model.status == "Enter both the service username and password." else { return false }
+        model.nordPassword = "fake-password"
         await model.testNord()
         guard model.status == "Save service credentials before testing." else { return false }
         guard model.save() else { return false }
         await model.testNord()
+        guard model.status == "Works — United States", model.save() else { return false }
+        await model.testNord()
         return model.status == "Works — United States"
+    }
+    static func isIsolatedTestStore(_ store: RegionSettingsStore) -> Bool {
+        let prefix = "antenna-settings-test-"
+        let name = store.dataDirectory.lastPathComponent
+        return SettingsSelfTest.isTemporaryLocation(store.dataDirectory) && name.hasPrefix(prefix)
+            && UUID(uuidString: String(name.dropFirst(prefix.count))) != nil
+            && SettingsSelfTest.isTemporaryLocation(store.credentialStore.file)
+            && store.credentialStore.file.standardizedFileURL
+                == store.dataDirectory.appendingPathComponent("credentials.json").standardizedFileURL
     }
 }
 
 @MainActor private final class SettingsRegionsModel: ObservableObject {
     struct Draft { var username = ""; var password = "" }
     let store: RegionSettingsStore
-    private let testServicePrefix: String?
     private let fakeProviderTests: Bool
-    private let testKeychain: SecKeychain?
     @Published var configuration: RegionSettingsStore.Configuration
     @Published var nordUsername = ""
     @Published var nordPassword = ""
     @Published var rowCredentials: [UUID: Draft] = [:]
     @Published var status = ""
     @Published var busy = false
-    var isTestIsolated: Bool { fakeProviderTests && testServicePrefix?.hasPrefix("antenna-settings-test-") == true }
-    init(store: RegionSettingsStore, testServicePrefix: String?, fakeProviderTests: Bool, testKeychain: SecKeychain?) {
-        precondition(testServicePrefix == nil || testServicePrefix!.hasPrefix("antenna-settings-test-"))
-        precondition(!fakeProviderTests || testServicePrefix != nil)
-        precondition(testKeychain == nil || testServicePrefix != nil)
-        self.testKeychain = testKeychain
-        self.store = store; self.testServicePrefix = testServicePrefix; self.fakeProviderTests = fakeProviderTests
+    var isTestIsolated: Bool { fakeProviderTests && SettingsWindowController.isIsolatedTestStore(store) }
+    init(store: RegionSettingsStore, fakeProviderTests: Bool) {
+        precondition(!fakeProviderTests || SettingsWindowController.isIsolatedTestStore(store), "Fake tests require an isolated store.")
+        self.store = store; self.fakeProviderTests = fakeProviderTests
         configuration = store.configuration
         if configuration.routing.defaultMode == .off { configuration.routing.defaultMode = .whenBlocked }
     }
@@ -105,11 +116,6 @@ import AntennaCore
         configuration = store.configuration; nordUsername = ""; nordPassword = ""
         if configuration.routing.defaultMode == .off { configuration.routing.defaultMode = .whenBlocked }
         rowCredentials = [:]; status = ""
-    }
-    private var nordService: String { testServicePrefix.map { $0 + "-nord" } ?? NordProxyDirectory.keychainService }
-    private func rowService(_ country: String) -> String {
-        let suffix = normalizedCountryCode(country).lowercased()
-        return testServicePrefix.map { $0 + "-" + suffix } ?? "antenna-proxy-\(suffix)"
     }
     @discardableResult func save() -> Bool {
         do {
@@ -135,19 +141,15 @@ import AntennaCore
                 }
             }
             checked = try RegionSettingsStore.validated(checked)
-            if checked.provider == .nord && nordUsername.isEmpty && RegionSettingsKeychain.read(service: nordService, keychain: testKeychain) == nil {
+            if checked.provider == .nord && nordUsername.isEmpty && store.credentialStore.read(key: "nord") == nil {
                 status = "Enter service credentials before saving NordVPN."; return false
             }
             if checked.provider == .nord && !nordUsername.isEmpty {
-                guard RegionSettingsKeychain.save(service: nordService, username: nordUsername, password: nordPassword, openAccess: true, keychain: testKeychain) else {
-                    status = "Could not save to Keychain. Settings were not applied."; return false
-                }
+                try store.credentialStore.save(key: "nord", username: nordUsername, password: nordPassword)
             }
             for row in checked.customRows {
                 if let draft = rowCredentials[row.id], !draft.username.isEmpty {
-                    guard RegionSettingsKeychain.save(service: rowService(row.country), username: draft.username, password: draft.password, openAccess: true, keychain: testKeychain) else {
-                        status = "Could not save a proxy login. Retry Save to apply the settings."; return false
-                    }
+                    try store.credentialStore.save(key: normalizedCountryCode(row.country), username: draft.username, password: draft.password)
                 }
             }
             try store.save(checked)
@@ -155,53 +157,66 @@ import AntennaCore
             status = "Saved."
             return true
         } catch {
-            // Validation errors contain only fixed copy; filesystem errors may expose local paths.
-            status = (error as? RegionSettingsError)?.errorDescription ?? "Could not save settings. Check the data directory."
+            status = "Could not save settings. Check the values and try again."
             return false
         }
     }
     func removeNord() {
-        let removed = RegionSettingsKeychain.remove(service: nordService, keychain: testKeychain)
-        nordUsername = ""; nordPassword = ""
-        status = removed ? "Service credentials removed." : "No credentials removed. The entry may already be absent."
+        do {
+            try store.credentialStore.remove(key: "nord")
+            nordUsername = ""; nordPassword = ""
+            status = "Service credentials removed."
+        } catch { status = "Could not remove service credentials. Try again." }
     }
-    func removeLogin(_ row: RegionSettingsStore.CustomRow) {
-        guard RegionSettingsStore.validCountry(normalizedCountryCode(row.country)) else { status = "Enter a valid country first."; return }
+    @discardableResult func removeLogin(_ row: RegionSettingsStore.CustomRow) -> Bool {
         let savedCountry = store.configuration.customRows.first(where: { $0.id == row.id })?.country ?? row.country
-        _ = RegionSettingsKeychain.remove(service: rowService(savedCountry), keychain: testKeychain)
-        if let index = configuration.customRows.firstIndex(where: { $0.id == row.id }) { configuration.customRows[index].usesCredentials = false }
-        rowCredentials[row.id] = nil
-        status = "Proxy login removed. Save to apply the settings."
+        guard RegionSettingsStore.validCountry(normalizedCountryCode(savedCountry)) else {
+            status = "Enter a valid country first."; return false
+        }
+        do {
+            try store.credentialStore.remove(key: normalizedCountryCode(savedCountry))
+            if let index = configuration.customRows.firstIndex(where: { $0.id == row.id }) { configuration.customRows[index].usesCredentials = false }
+            rowCredentials[row.id] = nil
+            status = "Proxy login removed. Save to apply the settings."
+            return true
+        } catch {
+            status = "Could not remove the proxy login. Try again."
+            return false
+        }
     }
     func testNord() async {
         guard !busy else { return }
         busy = true; status = "Testing United States…"; defer { busy = false }
-        let service = nordService
-        let testKeychain = self.testKeychain
-        guard RegionSettingsKeychain.read(service: service, keychain: testKeychain) != nil else { status = "Save service credentials before testing."; return }
-        let fetcher: NordProxyDirectory.Fetcher = fakeProviderTests ? { @Sendable url in
-            if url.path.hasSuffix("/countries") { return Data(#"[{"id":228,"code":"US"}]"#.utf8) }
-            return Data(#"[{"name":"Fixture","load":1,"technologies":[{"identifier":"proxy_ssl","metadata":[{"name":"proxy_hostname","value":"proxy.example.com"}]}]}]"#.utf8)
-        } : NordProxyDirectory.liveFetcher
-        let check: NordProxyDirectory.ConnectCheck = fakeProviderTests ? { @Sendable config in
-            // Booleans only; no credential values leave this closure.
-            config.username != nil && config.password != nil && config.host == "proxy.example.com"
-        } : NordProxyDirectory.tlsConnectCheck
+        guard let credentials = store.credentialStore.read(key: "nord") else { status = "Save service credentials before testing."; return }
         let directory = NordProxyDirectory(cacheFile: store.dataDirectory.appendingPathComponent("nord-countries.json"),
-            fetcher: fetcher, credentials: { RegionSettingsKeychain.read(service: service, keychain: testKeychain) }, connectCheck: check)
+            fetcher: nordFetcher, credentials: { credentials }, connectCheck: nordConnectCheck)
         do { _ = try await directory.proxy(for: "US"); status = "Works — United States" }
         catch NordProxyError.noCredentials { status = "Save service credentials before testing." }
         catch { status = "United States test failed. Check service credentials and server availability." }
+    }
+    private var nordFetcher: NordProxyDirectory.Fetcher {
+        fakeProviderTests ? { @Sendable url in
+            if url.path.hasSuffix("/countries") { return Data(#"[{"id":228,"code":"US"}]"#.utf8) }
+            return Data(#"[{"name":"Fixture","load":1,"technologies":[{"identifier":"proxy_ssl","metadata":[{"name":"proxy_hostname","value":"proxy.example.com"}]}]}]"#.utf8)
+        } : NordProxyDirectory.liveFetcher
+    }
+    private var nordConnectCheck: NordProxyDirectory.ConnectCheck {
+        fakeProviderTests ? { @Sendable config in
+            // Booleans only; no credential values leave this closure.
+            config.username != nil && config.password != nil && config.host == "proxy.example.com"
+        } : NordProxyDirectory.tlsConnectCheck
+    }
+    func makeProvider() throws -> (any RegionProxyProvider)? {
+        try store.makeProvider(nordFetcher: nordFetcher, nordConnectCheck: nordConnectCheck)
     }
     func testRow(_ row: RegionSettingsStore.CustomRow) async {
         guard !busy else { return }
         do { _ = try RegionSettingsStore.validated(.init(customRows: [row])) }
         catch { status = "Check the proxy country, hostname, port, and scheme."; return }
         busy = true; status = "Testing proxy…"; defer { busy = false }
-        let service = rowService(row.country)
         var config = ProxyConfig(host: row.host, port: row.port, scheme: row.scheme == "https" ? .https : .http)
         if row.usesCredentials {
-            guard let credentials = RegionSettingsKeychain.read(service: service, keychain: testKeychain) else { status = "Save this proxy's credentials before testing."; return }
+            guard let credentials = store.credentialStore.read(key: normalizedCountryCode(row.country)) else { status = "Save this proxy's credentials before testing."; return }
             config.username = credentials.username; config.password = credentials.password
         }
         let works = fakeProviderTests ? config.host == "proxy.example.com" : await NordProxyDirectory.tlsConnectCheck(config)
@@ -211,7 +226,7 @@ import AntennaCore
 
 private struct SettingsRegionsView: View {
     @ObservedObject var model: SettingsRegionsModel
-    private let credentialNotice = "Stored in your Keychain. Any app running as you can read this entry."
+    private let credentialNotice = "Stored in a private file on this Mac that only your user account can read."
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack { Image(systemName: "globe"); Text("Regions").font(.title2).bold(); Spacer() }.padding(20)
@@ -299,7 +314,7 @@ private struct SettingsRegionsView: View {
                     Menu {
                         Button("Remove login") { model.removeLogin(row) }
                         Button("Remove row") {
-                            if row.usesCredentials { model.removeLogin(row) }
+                            if row.usesCredentials && !model.removeLogin(row) { return }
                             model.configuration.customRows.removeAll { $0.id == row.id }
                             model.rowCredentials[row.id] = nil
                         }

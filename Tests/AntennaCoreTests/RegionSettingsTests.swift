@@ -1,5 +1,5 @@
 import XCTest
-import Security
+import Foundation
 @testable import AntennaCore
 
 final class RegionSettingsTests: XCTestCase {
@@ -7,6 +7,11 @@ final class RegionSettingsTests: XCTestCase {
                                   onChange: @escaping (RegionSettingsStore) -> Void = { _ in }) throws -> RegionSettingsStore {
         let root = ProcessInfo.processInfo.environment["ANTENNA_SETTINGS_TEST_ROOT"]
             .map { URL(fileURLWithPath: $0, isDirectory: true) } ?? FileManager.default.temporaryDirectory
+        let components = root.standardizedFileURL.resolvingSymlinksInPath().pathComponents
+        let temporaryRoots = [FileManager.default.temporaryDirectory, URL(fileURLWithPath: "/tmp", isDirectory: true)]
+        guard temporaryRoots.contains(where: {
+            components.starts(with: $0.standardizedFileURL.resolvingSymlinksInPath().pathComponents)
+        }) else { throw RegionSettingsError.invalid("Tests require a temporary data directory.") }
         return try RegionSettingsStore(dataDirectory: root.appendingPathComponent("settings-\(suffix)"), onChange: onChange)
     }
     @MainActor func testFreshDefaultAndIsolatedReload() throws {
@@ -52,7 +57,7 @@ final class RegionSettingsTests: XCTestCase {
         let before = try Data(contentsOf: s.file)
         for (country, host, port, scheme) in [
             ("US; rm", "proxy.example.com", 443, "https"),
-            ("US", "fake-user:fake-pass@proxy.example.com", 443, "https"),
+            ("US", "fake-user:@proxy.example.com", 443, "https"),
             ("US", "https://proxy.example.com", 443, "https"),
             ("US", "proxy.example.com", 0, "https"),
             ("US", "proxy.example.com", 65536, "https"),
@@ -93,18 +98,18 @@ final class RegionSettingsTests: XCTestCase {
         let data = try Data(contentsOf: s.file)
         let json = try XCTUnwrap(String(data: data, encoding: .utf8))
         XCTAssertFalse(json.contains("fake-user") || json.contains("fake-password"))
-        XCTAssertFalse(json.contains("username") || json.contains("password") || json.contains("keychainService"))
+        XCTAssertFalse(json.contains("username") || json.contains("password") || json.contains("credentialKey"))
         // Positive control proves the scanner can detect a credential fixture when one is supplied.
         XCTAssertTrue((json + "fake-password").contains("fake-password"))
-        let provider = try XCTUnwrap(s.makeProvider(credentials: { service in
-            guard service == "antenna-proxy-us" else { return nil }
-            return .init(username: "fake-user", password: "fake-password")
+        let provider = try XCTUnwrap(s.makeProvider(credentials: { key in
+            guard key == "US" else { return nil }
+            return ProxyCredentials(username: "fake-user", password: "fake-password")
         }))
         let resolved = try await provider.proxy(for: "US")
         let proxy = try XCTUnwrap(resolved)
         XCTAssertEqual(proxy.host, "proxy.example.com")
         // Only compare a boolean, so a failed check cannot print data returned by a reader.
-        XCTAssertTrue(proxy.username != nil && proxy.password != nil)
+        XCTAssertTrue(proxy.username == "fake-user" && proxy.password == "fake-password")
         let absent = try await provider.proxy(for: "JP")
         XCTAssertNil(absent)
         print("RED credential scanner: synthetic secret appended -> detected")
@@ -113,19 +118,23 @@ final class RegionSettingsTests: XCTestCase {
     @MainActor func testNordFactoryUsesInjectedPathsAndReaders() async throws {
         let s = try store(); defer { try? FileManager.default.removeItem(at: s.dataDirectory) }
         try s.save(.init(provider: .nord))
-        let provider = try XCTUnwrap(s.makeProvider(credentials: { _ in .init(username: "fake-user", password: "fake-password") },
+        let provider = try XCTUnwrap(s.makeProvider(credentials: { key in
+            guard key == "nord" else { return nil }
+            return ProxyCredentials(username: "fake-user", password: "fake-password")
+        },
             nordFetcher: { url in
                 if url.path.hasSuffix("/countries") { return Data(#"[{"id":228,"code":"US"}]"#.utf8) }
                 return Data(#"[{"name":"Fixture","load":1,"technologies":[{"identifier":"proxy_ssl","metadata":[{"name":"proxy_hostname","value":"proxy.example.com"}]}]}]"#.utf8)
             }, nordConnectCheck: { $0.host == "proxy.example.com" }))
         let proxy = try await provider.proxy(for: "US")
         XCTAssertEqual(proxy?.host, "proxy.example.com")
+        XCTAssertTrue(proxy?.username == "fake-user" && proxy?.password == "fake-password")
         XCTAssertTrue(FileManager.default.fileExists(atPath: s.dataDirectory.appendingPathComponent("nord-countries.json").path))
         print("GREEN nord: fake US discovery uses injected cache, reader and connect check")
     }
     @MainActor func testOffFactoryNeverReadsCredentials() throws {
-        let s = try store()
-        let result = try s.makeProvider(credentials: { _ in XCTFail("Off must not read Keychain"); return nil })
+        let s = try store(); defer { try? FileManager.default.removeItem(at: s.dataDirectory) }
+        let result = try s.makeProvider(credentials: { _ in XCTFail("Off must not read credentials"); return nil })
         XCTAssertNil(result)
         print("RED provider control: off returns nil; credential reader never invoked")
     }
@@ -137,31 +146,75 @@ final class RegionSettingsTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: s.file), bad)
         print("RED corrupt JSON rejected without overwriting")
     }
-    func testThrowawayOpenAccessKeychainRoundTrip() throws {
-        SecKeychainSetUserInteractionAllowed(false)
-        let service = "antenna-settings-test-\(UUID().uuidString)"
-        let root = ProcessInfo.processInfo.environment["ANTENNA_SETTINGS_TEST_ROOT"]
-            .map { URL(fileURLWithPath: $0, isDirectory: true) } ?? FileManager.default.temporaryDirectory
-        let directory = root.appendingPathComponent(service)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: directory) }
-        var privateKeychain: SecKeychain?
-        let password = "fixture-only"
-        let status = password.withCString {
-            SecKeychainCreate(directory.appendingPathComponent("fixture.keychain").path, UInt32(password.utf8.count), $0, false, nil, &privateKeychain)
+    @MainActor func testCredentialFileRoundTripAndPrivatePermissions() throws {
+        let s = try store(); defer { try? FileManager.default.removeItem(at: s.dataDirectory) }
+        let credentials = s.credentialStore
+        XCTAssertTrue(credentials.file == s.dataDirectory.appendingPathComponent("credentials.json"))
+        XCTAssertNil(credentials.read(key: "nord"))
+        XCTAssertNil(credentials.read(key: "US"))
+        try credentials.save(key: "nord", username: "fake-user", password: "fake-password")
+        try credentials.save(key: "US", username: "fake-user", password: "fake-password")
+        try credentials.save(key: "GB", username: "fake-user", password: "fake-password")
+        let reloaded = ProxyCredentialStore(file: credentials.file)
+        for key in ["nord", "US", "GB"] {
+            let item = reloaded.read(key: key)
+            XCTAssertTrue(item.map { $0.username == "fake-user" && $0.password == "fake-password" } == true)
         }
-        guard status == errSecSuccess, let keychain = privateKeychain else {
-            XCTFail("Disposable Keychain creation failed (\(status))"); return
+        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: credentials.file)) as? [String: Any])
+        let nord = object["nord"] as? [String: String]
+        let custom = object["custom"] as? [String: [String: String]]
+        XCTAssertTrue(nord?["username"] == "fake-user" && nord?["password"] == "fake-password")
+        XCTAssertTrue(custom?["US"]?["username"] == "fake-user" && custom?["GB"]?["password"] == "fake-password")
+        let permissions = try FileManager.default.attributesOfItem(atPath: credentials.file.path)[.posixPermissions] as? NSNumber
+        XCTAssertEqual(permissions?.intValue, 0o600)
+        let fixture = ProxyCredentials(username: "fake-user", password: "fake-password")
+        let descriptions = String(describing: fixture) + String(reflecting: fixture)
+        XCTAssertFalse(descriptions.contains("fake-user") || descriptions.contains("fake-password"))
+        try reloaded.remove(key: "nord")
+        XCTAssertNil(credentials.read(key: "nord"))
+        XCTAssertTrue(credentials.read(key: "US") != nil && credentials.read(key: "GB") != nil)
+        let updatedPermissions = try FileManager.default.attributesOfItem(atPath: credentials.file.path)[.posixPermissions] as? NSNumber
+        XCTAssertEqual(updatedPermissions?.intValue, 0o600)
+        try credentials.remove(key: "US")
+        XCTAssertNil(reloaded.read(key: "US"))
+        XCTAssertTrue(reloaded.read(key: "GB") != nil)
+        try credentials.remove(key: "GB")
+        XCTAssertNil(reloaded.read(key: "GB"))
+        print("RED credentials: missing and removed fixture keys read nil")
+        print("GREEN credentials: nord/US/GB persist separately, reopen, remove, and retain mode 0600; descriptions redact")
+    }
+    @MainActor func testMissingAndCorruptCredentialsFailClosed() throws {
+        let s = try store(); defer { try? FileManager.default.removeItem(at: s.dataDirectory) }
+        let credentials = s.credentialStore
+        XCTAssertNil(credentials.read(key: "nord"))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: credentials.file.path))
+        try FileManager.default.createDirectory(at: s.dataDirectory, withIntermediateDirectories: true)
+        for bad in [Data("{invalid".utf8), Data("[]".utf8)] {
+            try bad.write(to: credentials.file, options: .atomic)
+            XCTAssertNil(credentials.read(key: "nord"))
+            XCTAssertNil(credentials.read(key: "US"))
+            XCTAssertThrowsError(try credentials.save(key: "nord", username: "fake-user", password: "fake-password"))
+            XCTAssertEqual(try Data(contentsOf: credentials.file), bad)
+            XCTAssertThrowsError(try credentials.remove(key: "nord"))
+            XCTAssertEqual(try Data(contentsOf: credentials.file), bad)
         }
-        defer { RegionSettingsKeychain.remove(service: service, keychain: keychain); SecKeychainDelete(keychain) }
-        XCTAssertNil(RegionSettingsKeychain.read(service: service, keychain: keychain))
-        XCTAssertFalse(RegionSettingsKeychain.save(service: service, username: "fake-user", password: "fake-password", openAccess: false, keychain: keychain))
-        XCTAssertTrue(RegionSettingsKeychain.save(service: service, username: "fake-user", password: "fake-password", openAccess: true, keychain: keychain))
-        let read = RegionSettingsKeychain.read(service: service, keychain: keychain)
-        XCTAssertTrue(read.map { $0.username == "fake-user" && $0.password == "fake-password" } == true)
-        XCTAssertTrue(RegionSettingsKeychain.remove(service: service, keychain: keychain))
-        XCTAssertNil(RegionSettingsKeychain.read(service: service, keychain: keychain))
-        print("RED Keychain: missing/deleted throwaway reads nil; closed-access save rejected")
-        print("GREEN Keychain: save(openAccess:true) -> noninteractive read -> match -> delete")
+        print("RED credentials: malformed JSON and wrong root shape fail closed; failed writes preserve the fixture")
+    }
+    @MainActor func testCustomFactoryUsesExplicitOwnedCredentialFile() async throws {
+        let s = try store(); defer { try? FileManager.default.removeItem(at: s.dataDirectory) }
+        let file = s.dataDirectory.appendingPathComponent("fixture-credentials.json")
+        let configured = try RegionSettingsStore(dataDirectory: s.dataDirectory, credentialsFile: file)
+        XCTAssertTrue(configured.credentialStore.file == file)
+        try configured.credentialStore.save(key: "GB", username: "fake-user", password: "fake-password")
+        try configured.save(.init(provider: .custom,
+            customRows: [.init(country: "uk", host: "proxy.example.com", usesCredentials: true)]))
+        let provider = try XCTUnwrap(configured.makeProvider())
+        let proxy = try await provider.proxy(for: "UK")
+        XCTAssertTrue(proxy?.username == "fake-user" && proxy?.password == "fake-password")
+        XCTAssertNil(s.credentialStore.read(key: "GB"))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: s.credentialStore.file.path))
+        let json = try XCTUnwrap(String(data: Data(contentsOf: configured.file), encoding: .utf8))
+        XCTAssertFalse(json.contains("fake-user") || json.contains("fake-password") || json.contains("fixture-credentials.json"))
+        print("GREEN factory: UK uses the owned GB credential file; the default credential file stays absent")
     }
 }
