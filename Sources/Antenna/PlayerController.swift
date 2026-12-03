@@ -28,7 +28,17 @@ final class PlayerController: ObservableObject {
     private var routedRecovery = Set<URL>()
     private var playableURL: URL?
     private var lastHTTPStatus: Int?
-    var prefers4K = false
+    private(set) var prefers4K = false
+    func setPresentationRequirement(width: CGFloat, fullScreen: Bool) {
+        let high = fullScreen || width >= 1280
+        guard high != prefers4K else { return }
+        prefers4K = high
+        player.currentItem?.preferredMaximumResolution = .zero
+        player.currentItem?.preferredPeakBitRate = 0
+        guard MPVEngine.isAvailable, let channel,
+              channel.id == "bloomberg-plus" || channel.id == "BloombergTV.us@Plus" else { return }
+        play(channel)
+    }
     var routeTag: String? {
         route != "direct" && isPlaying ? "via \(RegionRoutingPolicy.countryName(routeCountry))" : nil
     }
