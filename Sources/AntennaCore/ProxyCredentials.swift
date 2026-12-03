@@ -118,6 +118,7 @@ public final class ProxyCredentialStore: @unchecked Sendable {
         let fd = openat(directory, name, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, mode_t(0o600))
         guard fd >= 0 else { throw ProxyCredentialError.unavailable }
         defer { close(fd); unlinkat(directory, name, 0) }
+        guard fchmod(fd, 0o600) == 0 else { throw ProxyCredentialError.unavailable }
         let data: Data
         do { data = try JSONEncoder().encode(contents) } catch { throw ProxyCredentialError.unavailable }
         try data.withUnsafeBytes { bytes in
