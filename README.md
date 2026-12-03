@@ -1,4 +1,5 @@
-# Antenna
+<p align="center"><img src="Resources/icon-source.png" width="220" alt="Antenna app icon: a wood-cabinet TV showing color bars"></p>
+<h1 align="center">Antenna</h1>
 
 A small native Mac TV app. It shows live TV in a borderless 16:9 window (no title bar, rounded corners, normal window level) with a click-to-mute button in the bottom-right corner, a hover bar for switching channels, a program guide window that docks the live picture above a TV-style channel grid, and a quick-switch search panel over the free [iptv-org](https://github.com/iptv-org/iptv) catalog. Bloomberg TV+ is the first-launch channel; after that Antenna opens the last channel you watched.
 
@@ -11,6 +12,7 @@ Swift, SwiftUI + AppKit + AVFoundation. macOS 26. An experimental opt-in libmpv 
 There is no download; you build your own copy, which takes about a minute and avoids the "unidentified developer" warning.
 
 1. A Mac on macOS 26 with Apple's command-line tools: `xcode-select --install`
+   (developed with Swift 6.4; if your Swift is older and the build stops with a compile error, update the command-line tools or open an issue with the error)
 2. `git clone https://github.com/rhan1/antenna.git && cd antenna`
 3. `scripts/build.sh && cp -R build/Antenna.app /Applications/`
 
