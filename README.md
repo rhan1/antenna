@@ -48,6 +48,18 @@ The default `scripts/build.sh` builds AVPlayer-only and does not link libmpv (`A
 - **Availability:** Hide unavailable is on by default. Unknown channels stay visible. Turn it off to see dimmed rows labeled Offline or Not available in your region. Results reflect this Mac’s network; background checks prioritize favorites and visible rows, pause ten minutes after the guide closes, and confirm failures before hiding a channel.
 - Closing the floating player stops playback; click the Dock icon to bring it back.
 
+## Blocked channels and VPNs
+
+Region routing is **off by default**. Open **Antenna > Settings…** (Cmd-,), choose a provider in **Regions**, and save its configuration. Once configured, **When a channel is blocked** tries the stream directly first, except for streams already known to be blocked or labeled Geo-blocked. A regional authorization failure retries through the channel’s country. Channels in this Mac’s current public country, and channels without a country, stay direct. Right-click a guide or Quick Switch row for **Regions > Automatic / Always play via the channel’s country / Never**.
+
+- **NordVPN:** enter the service username and password from the provider’s account page under manual setup. Antenna discovers a proxy in the channel’s country and routes only that TV stream, including its playlists and segments. The rest of the Mac’s connection stays unchanged.
+- **Custom proxies:** enter a country, hostname, port, and HTTP or HTTPS scheme for each proxy, with optional credentials. This works with any provider that supplies compatible HTTP CONNECT proxies. SOCKS proxies are not supported.
+- **Run a command:** save a connect command containing `{country}`, an optional restore command, and a timeout. Antenna replaces the placeholder with a validated two-letter country code and checks the public country before retrying playback. **This changes the whole Mac’s connection, not just the TV stream.** The restore command runs when leaving a channel that needs it, turning routing off, or quitting. Command output goes to a rotating log in Antenna’s Application Support folder.
+
+Proxy credentials live only in the macOS Keychain: `antenna-nord-proxy` for NordVPN and `antenna-proxy-<country>` for custom rows. The configuration JSON contains no proxy username or password. Saved entries use open access so a rebuilt, re-signed copy can read them without a Keychain password dialog. **Any app running as you can read these entries.** An inaccessible older entry fails silently; save it again in Settings to replace its access policy.
+
+During setup the picture shows “Connecting via <Country>…”. Routed playback adds a small “via <Country>” label to the hover bar and guide header. A stream that works only through a provider remains classified as blocked, but stays visible with Hide unavailable when routing is configured for it. If a country has no usable server or playback fails, Antenna tries the channel’s next stream and then shows the regional unavailability reason. DRM and some low-latency playlist features may still prevent a routed stream from playing.
+
 ## Where data lives
 
 | What | Where |
@@ -57,12 +69,13 @@ The default `scripts/build.sh` builds AVPlayer-only and does not link libmpv (`A
 | Channel logos (loaded lazily) | `~/Library/Application Support/Antenna/Logos/` |
 | Channel directory details (regions, languages, networks…; refreshed at most once every 24 h) | `~/Library/Application Support/Antenna/directory.json` |
 | Program guide files (on demand, at most once every 6 h per file; 200 MB LRU cap) | `~/Library/Application Support/Antenna/Guide/` |
+| Region provider, mode, per-channel overrides, proxy hosts, and command settings | `~/Library/Application Support/Antenna/region-settings.json` (proxy credentials are in Keychain only) |
 | Availability observations and Hide unavailable setting | `~/Library/Application Support/Antenna/availability.json` |
 | Guide window frame | the `guideFrame` key in the settings above |
 
 With no network the app works from the cached catalog, or from the six built-in Bloomberg channels.
 
-Network use is limited to: the iptv-org API (`https://iptv-org.github.io/api/*.json`), channel logo URLs, the stream URLs you play, background availability GETs to catalog stream URLs, and the schedule files listed in [docs/schedule-sources.md](docs/schedule-sources.md) (i.mjh.nz and open-epg.com XMLTV files, each at most once per 6 hours). The channel-to-guide mappings ship in `Resources/guide-map.json`; developers regenerate them with `python3 scripts/build-guide-map.py` (see `--help`). [Guide coverage](docs/guide-coverage.md) describes verified matches; the [guide roadmap](docs/guide-roadmap.md) describes a possible future nightly grabber. The app downloads a guide file only for a visible or playing channel; [docs/channel-report.md](docs/channel-report.md) lists which news channels actually play (`scripts/probe-channels.sh`).
+Network use is limited to: the iptv-org API (`https://iptv-org.github.io/api/*.json`), channel logo URLs, the stream URLs you play, background availability GETs to catalog stream URLs, public-country checks at ipinfo.io when routing is configured, NordVPN’s public server directory when that provider is selected, the configured proxy for the selected TV stream, and the schedule files listed in [docs/schedule-sources.md](docs/schedule-sources.md) (i.mjh.nz and open-epg.com XMLTV files, each at most once per 6 hours). The channel-to-guide mappings ship in `Resources/guide-map.json`; developers regenerate them with `python3 scripts/build-guide-map.py` (see `--help`). [Guide coverage](docs/guide-coverage.md) describes verified matches; the [guide roadmap](docs/guide-roadmap.md) describes a possible future nightly grabber. The app downloads a guide file only for a visible or playing channel; [docs/channel-report.md](docs/channel-report.md) lists which news channels actually play (`scripts/probe-channels.sh`).
 
 ## Swap the icon
 
