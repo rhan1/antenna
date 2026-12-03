@@ -6,6 +6,8 @@ struct LaunchOptions {
     var selfTestSeconds: Double?
     var muted = false
     var channel: String?
+    var channelName: String?
+    var fullScreenCycles: Int?
     var frame: CGRect?
     var out: String?
     var dataDir: String?
@@ -53,6 +55,8 @@ struct LaunchOptions {
             case "--self-test": o.selfTestSeconds = value().flatMap(Double.init)
             case "--muted": o.muted = true
             case "--channel": o.channel = value()
+            case "--channel-name": o.channelName = value()
+            case "--fullscreen-cycle": o.fullScreenCycles = value().flatMap(Int.init) ?? 0
             case "--frame":
                 if let v = value() {
                     let p = v.split(separator: ",").compactMap { Double($0.trimmingCharacters(in: .whitespaces)) }

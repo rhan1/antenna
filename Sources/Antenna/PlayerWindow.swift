@@ -7,6 +7,7 @@ import SwiftUI
 /// Borderless, normal-level window that shows only the video.
 final class PlayerWindow: NSWindow {
     static let cornerRadius: CGFloat = 10
+    var isPlayerFullScreen = false
 
     init(frame: NSRect) {
         super.init(contentRect: frame, styleMask: [.borderless, .resizable, .miniaturizable], backing: .buffered, defer: false)
@@ -71,6 +72,17 @@ final class PlayerRootView: NSView {
     var simulatedPointer: CGPoint? { didSet { pointerInside = simulatedPointer != nil; pointer = simulatedPointer; updateOverlays(animated: false) } }
     var onOpenGuide: () -> Void = {}
     var onQuickSwitch: () -> Void = {}
+    var onToggleFullScreen: () -> Void = {}
+    var isPlayerFullScreen = false {
+        didSet {
+            overlayState.isFullScreen = isPlayerFullScreen
+            layer?.cornerRadius = isPlayerFullScreen || isDocked ? 0 : PlayerWindow.cornerRadius
+            window?.invalidateCursorRects(for: self)
+            needsLayout = true
+        }
+    }
+    var fullScreenSafeInsets = NSEdgeInsets() { didSet { needsLayout = true } }
+    var videoRectForShot: NSRect { videoView.frame }
     /// True while the view lives in the guide window: no window drag/resize, no hover bar; the mute button stays.
     var isDocked = false {
         didSet {
@@ -87,7 +99,7 @@ final class PlayerRootView: NSView {
         self.model = model
         videoView = VideoView(controller: model.playerController)
         muteButton = MuteButtonView()
-        barHost = PassThroughHostingView(rootView: HoverBarView(model: model, overlay: overlayState, openGuide: {}, quickSwitch: {}))
+        barHost = PassThroughHostingView(rootView: HoverBarView(model: model, overlay: overlayState, openGuide: {}, quickSwitch: {}, toggleFullScreen: {}))
         unavailableHost = PassThroughHostingView(rootView: UnavailableView(retry: {}))
         super.init(frame: .zero)
         wantsLayer = true
@@ -96,7 +108,8 @@ final class PlayerRootView: NSView {
         layer?.backgroundColor = NSColor.black.cgColor
 
         barHost.rootView = HoverBarView(model: model, overlay: overlayState, openGuide: { [weak self] in self?.onOpenGuide() },
-                                        quickSwitch: { [weak self] in self?.onQuickSwitch() })
+                                        quickSwitch: { [weak self] in self?.onQuickSwitch() },
+                                        toggleFullScreen: { [weak self] in self?.onToggleFullScreen() })
         unavailableHost.rootView = UnavailableView(retry: { [weak model] in model?.playerController.retry() })
         muteButton.onToggle = { [weak model] in model?.toggleMute() }
 
@@ -123,10 +136,11 @@ final class PlayerRootView: NSView {
 
     override func layout() {
         super.layout()
-        videoView.frame = bounds
-        muteButton.frame = MuteButtonGeometry.rect(in: bounds.size) // flipped view: top-left origin
-        let barHeight = min(bounds.height, max(26, (bounds.height * 0.075).rounded()))
-        barHost.frame = NSRect(x: 0, y: 0, width: bounds.width, height: barHeight)
+        let safe = isPlayerFullScreen ? FullScreenLayout.safeRect(in: bounds, insets: fullScreenSafeInsets) : bounds
+        videoView.frame = isPlayerFullScreen ? FullScreenLayout.picture(in: safe) : bounds
+        muteButton.frame = MuteButtonGeometry.rect(in: safe.size).offsetBy(dx: safe.minX, dy: safe.minY)
+        let barHeight = min(safe.height, max(26, (safe.height * 0.075).rounded()))
+        barHost.frame = NSRect(x: safe.minX, y: safe.minY, width: safe.width, height: barHeight)
         let u = NSSize(width: min(bounds.width, 240), height: 64)
         unavailableHost.frame = NSRect(x: (bounds.width - u.width) / 2, y: (bounds.height - u.height) / 2, width: u.width, height: u.height)
         updateOverlays(animated: false)
@@ -138,7 +152,9 @@ final class PlayerRootView: NSView {
         muteButton.muted = model.muted
         muteButton.isHidden = !HoverZone.showsMuteButton(pointerInside: pointerInside, muted: model.muted)
         unavailableHost.isHidden = !model.playerController.isUnavailable
-        let wantBar = !isDocked && pointerInside && HoverZone.showsBar(at: pointer, in: bounds.size)
+        let safe = isPlayerFullScreen ? FullScreenLayout.safeRect(in: bounds, insets: fullScreenSafeInsets) : bounds
+        let safePointer = pointer.map { CGPoint(x: $0.x - safe.minX, y: $0.y - safe.minY) }
+        let wantBar = !isDocked && pointerInside && HoverZone.showsBar(at: safePointer, in: safe.size)
         overlayState.barShown = wantBar
         if wantBar {
             fadeWork?.cancel()
@@ -193,7 +209,7 @@ final class PlayerRootView: NSView {
     // MARK: Resize cursors
 
     override func resetCursorRects() {
-        guard !isDocked else { return }
+        guard !isDocked, !isPlayerFullScreen else { return }
         let b = Self.resizeBand
         let w = bounds.width, h = bounds.height
         func add(_ r: NSRect, _ p: NSCursor.FrameResizePosition) {
@@ -213,6 +229,8 @@ final class PlayerRootView: NSView {
 
     override func mouseDown(with event: NSEvent) {
         guard let window, !isDocked else { return }
+        if handlePictureClick(count: event.clickCount) { return }
+        guard !isPlayerFullScreen else { return }
         let p = convert(event.locationInWindow, from: nil)
         let b = Self.resizeBand
         let left = p.x < b, right = p.x > bounds.width - b
@@ -251,12 +269,24 @@ final class PlayerRootView: NSView {
         }
     }
 
-    // MARK: Keys (only M and Up/Down; everything else does nothing and draws nothing)
+    // MARK: Player keys
+
+    /// Shared by real double clicks and the self-test; no synthesized input events.
+    @discardableResult func handlePictureClick(count: Int) -> Bool {
+        guard !isDocked, count == 2 else { return false }
+        onToggleFullScreen()
+        return true
+    }
+
+    override func cancelOperation(_ sender: Any?) {
+        if isPlayerFullScreen { onToggleFullScreen() }
+    }
 
     override func keyDown(with event: NSEvent) {
         let mods = event.modifierFlags.intersection([.command, .control, .option])
         guard mods.isEmpty else { return }
         switch event.keyCode {
+        case 53: cancelOperation(nil)
         case 126: model.nudgeVolume(0.05) // Up
         case 125: model.nudgeVolume(-0.05) // Down
         default:
@@ -268,6 +298,7 @@ final class PlayerRootView: NSView {
 /// Shared overlay flags for SwiftUI views.
 final class OverlayState: ObservableObject {
     @Published var barShown = false
+    @Published var isFullScreen = false
 }
 
 /// Hosting view that takes the first click even when the window is inactive and never drags the window.
@@ -428,6 +459,7 @@ struct HoverBarView: View {
     @ObservedObject var overlay: OverlayState
     var openGuide: () -> Void
     var quickSwitch: () -> Void
+    var toggleFullScreen: () -> Void
 
     var body: some View {
         let favs = Array(model.favoriteChannels.prefix(Preferences.maxBarFavorites))
@@ -485,6 +517,8 @@ struct HoverBarView: View {
                 .help(fav ? "Remove from Favorites (⌘D)" : "Add to Favorites (⌘D)")
                 .layoutPriority(3)
             }
+            FullScreenButton(isFullScreen: overlay.isFullScreen, action: toggleFullScreen)
+                .layoutPriority(4)
         }
         .foregroundStyle(.white)
         .padding(.horizontal, 10)

@@ -15,6 +15,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private(set) var model: AppModel!
     private var playerWindow: PlayerWindow?
     private var rootView: PlayerRootView?
+    private(set) var fullScreenController: FullScreenController?
+    /// Player routing integration: true requests the highest full-screen variant.
+    var onFullScreenPlaybackRequirementChanged: (Bool) -> Void = { _ in }
+    var fullScreenProof: FullScreenProof?
+    private var fullScreenMenuItem: NSMenuItem?
     private var guideModel: GuideModel?
     private(set) var guideController: GuideWindowController?
     private(set) var quickSwitchController: QuickSwitchController?
@@ -42,7 +47,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             // Self-test never touches the real preferences or the real Application Support folder. Its defaults
             // suite is a plist at an absolute path inside a scratch folder (removed at exit), so nothing is left
             // in ~/Library/Preferences. `--defaults-suite <name or absolute path>` keeps a suite across runs.
-            let scratch = FileManager.default.temporaryDirectory.appendingPathComponent("antenna-selftest-\(ProcessInfo.processInfo.processIdentifier)", isDirectory: true)
+            let scratchBase = options.dataDir.map { URL(fileURLWithPath: $0, isDirectory: true) } ?? FileManager.default.temporaryDirectory
+            let scratch = scratchBase.appendingPathComponent("antenna-selftest-\(ProcessInfo.processInfo.processIdentifier)", isDirectory: true)
             try? FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
             tempDataDir = scratch
             if let named = options.defaultsSuite {
@@ -89,6 +95,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     private func startPlayback() {
+        if let name = options.channelName {
+            func find() -> Channel? {
+                model.catalog.channels.first { $0.name.localizedCaseInsensitiveCompare(name) == .orderedSame }
+            }
+            if let channel = find() { model.play(channel); return }
+            model.refreshCatalogIfNeeded()
+            Task { [self] in
+                let deadline = Date().addingTimeInterval(20)
+                while Date() < deadline {
+                    if let channel = find() { model.play(channel); return }
+                    try? await Task.sleep(for: .milliseconds(100))
+                }
+                model.playLaunchChannel()
+            }
+            return
+        }
         guard let ch = options.channel else { model.playLaunchChannel(); return }
         if let c = model.channel(id: ch) {
             model.play(c)
@@ -112,11 +134,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             let root = PlayerRootView(model: model)
             root.onOpenGuide = { [weak self] in self?.openGuide(nil) }
             root.onQuickSwitch = { [weak self] in self?.openQuickSwitch(nil) }
+            root.onToggleFullScreen = { [weak self] in self?.togglePlayerFullScreen(nil) }
             w.contentView = root
             w.delegate = self
             w.setFrame(ScreenGeometry.appKitRect(fromTopLeft: initialFrame()), display: false)
             playerWindow = w
             rootView = root
+            let fullScreen = FullScreenController(window: w, root: root, prefs: model.prefs, selfTest: options.isSelfTest)
+            fullScreen.onChange = { [weak self] active in
+                self?.fullScreenMenuItem?.title = active ? "Exit Full Screen" : "Enter Full Screen"
+                self?.onFullScreenPlaybackRequirementChanged(active)
+            }
+            fullScreenController = fullScreen
             if let p = options.pointer { root.simulatedPointer = p }
         }
         guard let w = playerWindow else { return }
@@ -131,6 +160,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     func windowWillClose(_ notification: Notification) {
         if (notification.object as? NSWindow) === playerWindow {
+            fullScreenController?.exit()
             model.stopPlayback() // no audio from a closed window
         }
     }
@@ -139,7 +169,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     func windowDidResize(_ notification: Notification) { saveFrame(notification) }
 
     private func saveFrame(_ notification: Notification) {
-        guard let w = notification.object as? NSWindow, w === playerWindow, w.isVisible else { return }
+        guard let w = notification.object as? PlayerWindow, w === playerWindow, w.isVisible,
+              !w.isPlayerFullScreen else { return }
         model.prefs.savedFrame = ScreenGeometry.topLeftRect(fromAppKit: w.frame)
     }
 
@@ -176,6 +207,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         if g.isOpen, g.dockedView != nil { g.show(activate: !options.isSelfTest); return }
         if playerWindow == nil { showPlayerWindow(activate: false) }
         guard let w = playerWindow, let root = rootView else { return }
+        fullScreenController?.exit()
         if !model.playerController.hasActivePlayback { model.resumeIfStopped() }
         frameBeforeDock = w.frame
         displayBeforeDock = w.screen?.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber
@@ -239,11 +271,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     @objc func toggleMuteItem(_ sender: Any?) { model.toggleMute() }
 
+    @objc func togglePlayerFullScreen(_ sender: Any?) {
+        if guideController?.isOpen == true { popOutPlayer() }
+        fullScreenController?.toggle()
+    }
+
     @objc func actualSize(_ sender: Any?) { resizePlayer(to: FrameRules.defaultSize) }
     @objc func doubleSize(_ sender: Any?) { resizePlayer(to: CGSize(width: FrameRules.defaultSize.width * 2, height: FrameRules.defaultSize.height * 2)) }
 
     private func resizePlayer(to size: CGSize) {
         guard let w = playerWindow else { return }
+        fullScreenController?.exit()
         let f = w.frame
         w.setFrame(NSRect(x: f.minX, y: f.maxY - size.height, width: size.width, height: size.height), display: true, animate: false)
     }
@@ -285,6 +323,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let view = NSMenu(title: "View")
         view.addItem(withTitle: "Actual Size (668 x 376)", action: #selector(actualSize(_:)), keyEquivalent: "0")
         view.addItem(withTitle: "Double Size", action: #selector(doubleSize(_:)), keyEquivalent: "")
+        view.addItem(.separator())
+        let fullScreen = view.addItem(withTitle: "Enter Full Screen", action: #selector(togglePlayerFullScreen(_:)), keyEquivalent: "f")
+        fullScreen.keyEquivalentModifierMask = [.control, .command]
+        fullScreen.target = self
+        fullScreenMenuItem = fullScreen
         viewItem.submenu = view
         main.addItem(viewItem)
 
@@ -412,6 +455,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         SelfTestGuide.schedule(options: options, guide: self, quickSwitch: options.quickSwitch == nil ? nil : qs, continuity: probe,
                                shotWindow: { [weak self] in self?.shotTargetWindow() },
                                shotWriter: { [weak self] w, path in self?.writeShot(w, to: path) ?? false })
+        scheduleFullScreenProof(continuity: probe)
         if options.openGuide {
             // Grid render timing: jump to row 5,000 once the full list, the directory and the guide data are loaded
             // (1.5 s after the last of them, so the number is the grid's, not a concurrent JSON parse's).
@@ -463,7 +507,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private func writeShot(_ w: NSWindow, to path: String) -> Bool {
         let frame = model.playerController.latestFrameImage()
         if let root = rootView, root.window === w, let content = w.contentView {
-            let video = content.convert(root.bounds, from: root)
+            let video = content.convert(root.videoRectForShot, from: root)
             let fitted = GuideGridView.aspectFit(model.playerController.lastFrameSize, in: video)
             return WindowShot.writeComposited(w, videoFrame: frame, videoRect: fitted,
                 overlays: root.subviews.filter { !($0 is VideoView) }, cornerRadius: root.layer?.cornerRadius ?? 0, to: path)
@@ -532,6 +576,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         ]
         if let c = continuity {
             result.merge(SelfTestGuide.fields(guide: self, quickSwitch: quickSwitchProbe, continuity: c)) { _, new in new }
+        }
+        if let proof = fullScreenProof {
+            result.merge(proof.fields()) { _, new in new }
+        }
+        if let name = options.channelName {
+            result["channelNameRequested"] = name
+            result["channelNameMatched"] = model.current?.name.localizedCaseInsensitiveCompare(name) == .orderedSame
         }
         if let g = guideController {
             result["guideWindowLevel"] = g.window.level.rawValue
