@@ -77,7 +77,8 @@ with tempfile.TemporaryDirectory(prefix='antenna-region-gates-') as scratch:
         if name:
             args += ['--channel-name', name]
         if fixture:
-            args += ['--offline-catalog', '--region-fixture-catalog', str(fixture / 'catalog.json')]
+            fixture_catalog = fixture / ('off-catalog.json' if off and (fixture / 'off-catalog.json').exists() else 'catalog.json')
+            args += ['--offline-catalog', '--region-fixture-catalog', str(fixture_catalog)]
         if service:
             args += ['--region-test-service', service]
             if keychain:
