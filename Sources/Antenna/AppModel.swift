@@ -114,6 +114,7 @@ final class AppModel: ObservableObject {
     var recentChannels: [Channel] { recents.compactMap { channel(id: $0) } }
 
     private(set) var catalogRefreshTask: Task<Void, Never>?
+    private var launchTask: Task<Void, Never>?
 
     /// Background refresh, at most once per 24 h (the store decides).
     func refreshCatalogIfNeeded(force: Bool = false) {
@@ -147,6 +148,8 @@ final class AppModel: ObservableObject {
     // MARK: Playback
 
     func play(_ original: Channel) {
+        launchTask?.cancel()
+        launchTask = nil
         var channel = original
         channel.streams = MPVEnginePolicy.streams(for: channel, mpvAvailable: MPVEngine.isAvailable)
         current = channel
@@ -171,22 +174,29 @@ final class AppModel: ObservableObject {
 
     /// Resolve the launch reference from the cached or refreshed catalog before falling back offline.
     func playLaunchChannel() {
+        launchTask?.cancel()
+        launchTask = nil
         if let saved = prefs.lastChannelID.flatMap({ catalog.channel(id: $0) }) {
             play(saved)
         } else if let first = catalog.channel(id: Seed.firstLaunchChannelID) {
             play(first)
         } else {
             refreshCatalogIfNeeded()
-            Task { [weak self] in
+            launchTask = Task { [weak self] in
                 guard let self else { return }
                 await self.catalogRefreshTask?.value
-                guard self.current == nil else { return }
+                guard !Task.isCancelled, self.current == nil else { return }
+                self.launchTask = nil
                 if let channel = self.prefs.launchChannel(in: self.catalog) { self.play(channel) }
             }
         }
     }
 
-    func stopPlayback() { playerController.stop() }
+    func stopPlayback() {
+        launchTask?.cancel()
+        launchTask = nil
+        playerController.stop()
+    }
 
     func resumeIfStopped() {
         guard let c = current else { playLaunchChannel(); return }
