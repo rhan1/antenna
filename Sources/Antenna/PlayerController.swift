@@ -227,7 +227,11 @@ final class PlayerController: ObservableObject {
     private func handleRegionFailure(status: Int?, message: String, error: Error? = nil) -> Bool {
         guard let channel, let stream = currentStream else { return false }
         let blocked = status.map { [401, 403, 451].contains($0) } == true ||
-            routingAvailability?(channel, stream).contains(where: { $0.status == .blocked || !$0.labels.isEmpty }) == true
+            routingAvailability?(channel, stream).contains(where: {
+                $0.status == .blocked || $0.labels.contains {
+                    ["geo-blocked", "geo blocked"].contains($0.lowercased())
+                }
+            }) == true
         if route != "direct" {
             unavailableReason = "Not available in your region"
             // Keep the same local URL and route; the relay owns the one-session recovery budget.

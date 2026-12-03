@@ -63,6 +63,7 @@ public final class ProxyRelay: @unchecked Sendable {
 
         let params = NWParameters.tcp
         params.requiredInterfaceType = .loopback
+        params.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
         listener = try NWListener(using: params, on: .any)
         let sem = DispatchSemaphore(value: 0)
         let box = StartBox()
