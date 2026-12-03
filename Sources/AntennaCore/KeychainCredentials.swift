@@ -12,16 +12,17 @@ public struct KeychainCredentials: Sendable, Equatable, CustomStringConvertible,
     public var customMirror: Mirror { Mirror(self, children: []) }
 
     /// Reads the first generic password for `service`: account = username, data = password.
-    public static func read(service: String) -> KeychainCredentials? {
+    public static func read(service: String, keychain: SecKeychain? = nil) -> KeychainCredentials? {
         // An inaccessible legacy entry must fail silently, including after a rebuild.
         SecKeychainSetUserInteractionAllowed(false)
-        let q: [String: Any] = [
+        var q: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
             kSecReturnAttributes as String: true,
             kSecReturnData as String: true,
             kSecMatchLimit as String: kSecMatchLimitOne,
         ]
+        if let keychain { q[kSecMatchSearchList as String] = [keychain] }
         var out: CFTypeRef?
         guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess,
               let d = out as? [String: Any],
@@ -34,7 +35,7 @@ public struct KeychainCredentials: Sendable, Equatable, CustomStringConvertible,
     /// Creates (or replaces) the generic-password item. With `openAccess` the item's access list trusts any application
     /// by explicitly opening its decrypt ACL, so a rebuilt, re-signed app can read it without a prompt.
     @discardableResult
-    public static func save(service: String, username: String, password: String, openAccess: Bool = false) -> Bool {
+    public static func save(service: String, username: String, password: String, openAccess: Bool = false, keychain: SecKeychain? = nil) -> Bool {
         SecKeychainSetUserInteractionAllowed(false)
         var q: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
@@ -54,24 +55,28 @@ public struct KeychainCredentials: Sendable, Equatable, CustomStringConvertible,
             }
             q[kSecAttrAccess as String] = access
         }
-        let deleted = SecItemDelete([kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service] as CFDictionary)
+        if let keychain { q[kSecUseKeychain as String] = keychain }
+        var deletion: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service]
+        if let keychain { deletion[kSecMatchSearchList as String] = [keychain] }
+        let deleted = SecItemDelete(deletion as CFDictionary)
         guard deleted == errSecSuccess || deleted == errSecItemNotFound else { return false }
         return SecItemAdd(q as CFDictionary, nil) == errSecSuccess
     }
 
     @discardableResult
-    public static func delete(service: String) -> Bool {
+    public static func delete(service: String, keychain: SecKeychain? = nil) -> Bool {
         SecKeychainSetUserInteractionAllowed(false)
-        let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service]
+        var q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service]
+        if let keychain { q[kSecMatchSearchList as String] = [keychain] }
         let r = SecItemDelete(q as CFDictionary)
         return r == errSecSuccess
     }
 
     /// True when an item exists, without reading the secret.
-    public static func exists(service: String) -> Bool {
+    public static func exists(service: String, keychain: SecKeychain? = nil) -> Bool {
         SecKeychainSetUserInteractionAllowed(false)
-        let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecMatchLimit as String: kSecMatchLimitOne]
+        var q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecMatchLimit as String: kSecMatchLimitOne]
+        if let keychain { q[kSecMatchSearchList as String] = [keychain] }
         return SecItemCopyMatching(q as CFDictionary, nil) == errSecSuccess
     }
 }

@@ -1,4 +1,5 @@
 import XCTest
+import Security
 @testable import AntennaCore
 
 final class RegionRoutingTests: XCTestCase {
@@ -264,17 +265,29 @@ final class RegionRoutingTests: XCTestCase {
         XCTAssertEqual(r.url, st.url); XCTAssertEqual(r.route.route, .direct); XCTAssertFalse(router.relayIsRunning)
     }
 
-    func testKeychainSaveOpenAccessRoundTrip() {
+    func testKeychainSaveOpenAccessRoundTrip() throws {
+        SecKeychainSetUserInteractionAllowed(false)
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("antenna-keychain-test-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        var privateKeychain: SecKeychain?
+        let fakeUnlock = "fake-test-keychain-password"
+        let status = fakeUnlock.withCString { bytes in
+            SecKeychainCreate(directory.appendingPathComponent("test.keychain").path, UInt32(fakeUnlock.utf8.count), bytes, false, nil, &privateKeychain)
+        }
+        XCTAssertEqual(status, errSecSuccess)
+        let keychain = try XCTUnwrap(privateKeychain)
+        defer { SecKeychainDelete(keychain) }
         let svc = "antenna-test-throwaway-\(UUID().uuidString)"
-        defer { KeychainCredentials.delete(service: svc) }
-        XCTAssertTrue(KeychainCredentials.save(service: svc, username: "fake-user", password: "fake-pass", openAccess: true))
-        XCTAssertTrue(KeychainCredentials.exists(service: svc))
-        let c = KeychainCredentials.read(service: svc)
-        XCTAssertEqual(c?.username, "fake-user"); XCTAssertEqual(c?.password, "fake-pass")
-        XCTAssertTrue(KeychainCredentials.save(service: svc, username: "fake-user2", password: "p2"))  // replace, default access
-        XCTAssertEqual(KeychainCredentials.read(service: svc)?.username, "fake-user2")
-        KeychainCredentials.delete(service: svc)
-        XCTAssertFalse(KeychainCredentials.exists(service: svc))
+        defer { KeychainCredentials.delete(service: svc, keychain: keychain) }
+        XCTAssertTrue(KeychainCredentials.save(service: svc, username: "fake-user", password: "fake-pass", openAccess: true, keychain: keychain))
+        XCTAssertTrue(KeychainCredentials.exists(service: svc, keychain: keychain))
+        let c = KeychainCredentials.read(service: svc, keychain: keychain)
+        XCTAssertTrue(c?.username == "fake-user" && c?.password == "fake-pass")
+        XCTAssertTrue(KeychainCredentials.save(service: svc, username: "fake-user2", password: "p2", keychain: keychain))
+        XCTAssertTrue(KeychainCredentials.read(service: svc, keychain: keychain)?.username == "fake-user2")
+        KeychainCredentials.delete(service: svc, keychain: keychain)
+        XCTAssertFalse(KeychainCredentials.exists(service: svc, keychain: keychain))
     }
 
     func testCurrentCountryCache() async {
