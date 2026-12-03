@@ -219,21 +219,28 @@ final class PlayerController: ObservableObject {
         let status = Self.blockedHTTPStatus(error) ?? player.currentItem?.errorLog()?.events.reversed().compactMap {
             [401, 403, 451].contains($0.errorStatusCode) ? $0.errorStatusCode : Self.httpStatus(in: $0.errorComment ?? "")
         }.first
-        if handleRegionFailure(status: status, message: message) { return }
+        if handleRegionFailure(status: status, message: message, error: error) { return }
         if let error, MPVEngine.isAVFormatError(error), tryMPVFallback(.unsupportedFormat) { return }
         send(.failed(message))
     }
 
-    private func handleRegionFailure(status: Int?, message: String) -> Bool {
+    private func handleRegionFailure(status: Int?, message: String, error: Error? = nil) -> Bool {
         guard let channel, let stream = currentStream else { return false }
         let blocked = status.map { [401, 403, 451].contains($0) } == true ||
             routingAvailability?(channel, stream).contains(where: { $0.status == .blocked || !$0.labels.isEmpty }) == true
         if route != "direct" {
             unavailableReason = "Not available in your region"
-            // One fresh relay/session handles transient CoreMedia -12865 failures after switches.
-            if routedRecovery.insert(stream.url).inserted {
-                regionRouter?.stop()
-                load(streamIndex: currentStreamIndex, directFailureStatus: 403)
+            // Keep the same local URL and route; the relay owns the one-session recovery budget.
+            let failure = (error as NSError?) ?? URLError(.timedOut) as NSError
+            if route == "proxy", !routedRecovery.contains(stream.url), regionRouter?.recoverPlayback(after: failure) == true {
+                routedRecovery.insert(stream.url)
+                let url = playableURL
+                detachItem()
+                playableURL = url
+                loadResolved(stream)
+                timer = Timer.scheduledTimer(withTimeInterval: PlaybackStateMachine.startTimeout, repeats: false) { [weak self] _ in
+                    Task { @MainActor in self?.send(.timerFired) }
+                }
             } else {
                 onPlaybackObservation?(stream, false, true, 403)
                 apply(machine.handle(.unplayable(message)))

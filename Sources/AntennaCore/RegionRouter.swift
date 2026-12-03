@@ -130,6 +130,10 @@ public final class RegionRouter: @unchecked Sendable {
     public var leaveSystemRoute: (@Sendable () async -> Void)?
     private enum RoutingError: Error { case commandUnavailable }
     public var relayStats: ProxyRelayStats? { lock.withLock { relay?.stats } }
+    @discardableResult
+    public func recoverPlayback(after error: NSError) -> Bool {
+        lock.withLock { relay?.recoverPlayback(after: error) ?? false }
+    }
 
     private func relayFor(_ cfg: ProxyConfig, headers: [String: String], country cc: String) throws -> ProxyRelay {
         lock.lock(); defer { lock.unlock() }

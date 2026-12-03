@@ -532,6 +532,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             "routeSetupSeconds": pc.routeSetupSeconds,
             "relayRunning": model.regionRouter.relayIsRunning,
             "relayBytes": model.regionRouter.relayStats?.bytesRelayed ?? 0,
+            "relayRecoveries": model.regionRouter.relayStats?.playbackRecoveries ?? 0,
             "unavailableReason": pc.unavailableReason == nil ? "" : "Not available in your region",
             "routeFailureReason": pc.unavailableReason ?? "",
             "engine": pc.engineName,
