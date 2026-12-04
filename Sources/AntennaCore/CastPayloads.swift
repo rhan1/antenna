@@ -66,9 +66,24 @@ struct CastCommand: Encodable {
 }
 
 struct CastReply: Decodable {
+    /// Some receivers (for example AirScreen on Android) omit `type` on the RECEIVER_STATUS reply to LAUNCH;
+    /// a reply without `type` that carries `status` is treated as RECEIVER_STATUS.
     let type: String
     let requestId: Int?
     let mediaSessionId: Int?
+
+    private enum CodingKeys: String, CodingKey { case type, requestId, mediaSessionId, status }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        requestId = try c.decodeIfPresent(Int.self, forKey: .requestId)
+        mediaSessionId = try c.decodeIfPresent(Int.self, forKey: .mediaSessionId)
+        if let type = try c.decodeIfPresent(String.self, forKey: .type) {
+            self.type = type
+        } else {
+            self.type = c.contains(.status) ? "RECEIVER_STATUS" : ""
+        }
+    }
 
     var isUnsolicited: Bool { requestId == nil || requestId == 0 }
 }

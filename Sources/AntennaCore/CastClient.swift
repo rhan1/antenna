@@ -310,6 +310,9 @@ public final class CastClient {
         guard message.destinationID == session.senderID || message.destinationID == "*",
               let namespace = CastNamespace(rawValue: message.namespace),
               case .string(let payload) = message.payload else { return }
+        if ProcessInfo.processInfo.environment["ANTENNA_CAST_DEBUG"] != nil {
+            FileHandle.standardError.write(Data("CAST< \(message.sourceID) \(message.namespace) \(payload.prefix(400))\n".utf8))
+        }
         let fromReceiver = message.sourceID == Self.receiverID
         let fromTransport = message.sourceID == session.receiver?.transportID
         let json = Data(payload.utf8)
@@ -423,6 +426,9 @@ public final class CastClient {
             publish(.playing)
             if self.session === session { onLoaded?(pending.media.url) }
         case "IDLE":
+            // Some receivers (AirScreen on Android) report IDLE with no idleReason right after LOAD,
+            // before BUFFERING. Only an IDLE with a reason ends a pending LOAD; the command timeout covers the rest.
+            guard item.idleReason != nil else { return }
             end(session, failure: Self.idleFailure(item.idleReason), stopReceiver: true)
         default: break
         }
