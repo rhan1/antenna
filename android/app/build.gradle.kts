@@ -19,7 +19,21 @@ if (!hasReleaseSigning) {
     logger.warn("WARNING: release keystore not found, signing with the debug key")
 }
 
+val copyAntennaAssets by tasks.registering(Copy::class) {
+    from(rootProject.layout.projectDirectory.dir("../Resources")) {
+        include("guide-map.json", "popular.json")
+    }
+    into(layout.buildDirectory.dir("generated/antennaAssets"))
+}
+
+tasks.configureEach {
+    if (name.startsWith("assemble") || name.startsWith("test") || name.startsWith("merge") && name.endsWith("Assets")) {
+        dependsOn(copyAntennaAssets)
+    }
+}
+
 android {
+    sourceSets.getByName("main").assets.srcDir(file("$buildDir/generated/antennaAssets"))
     namespace = "io.github.rhan1.antenna"
     compileSdk = 36
     buildToolsVersion = "36.0.0"
