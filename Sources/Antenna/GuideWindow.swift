@@ -492,13 +492,7 @@ struct GuideFilterBar: View {
                 Button("\(r.name) (\(r.count))") { guide.filter.region = r.code; guide.filter.country = nil; guide.filter.subdivision = nil }
             }
         }
-        menuPill(title: guide.filter.country.map { "Country: \(guide.countryName($0))" } ?? "Country", active: guide.filter.country != nil) {
-            Button("All Countries") { guide.filter.country = nil; guide.filter.subdivision = nil }
-            Divider()
-            ForEach(guide.countryOptions, id: \.code) { c in
-                Button("\(c.flag) \(c.name) (\(c.count))") { guide.filter.country = c.code; guide.filter.subdivision = nil }
-            }
-        }
+        CountryPickerPill(guide: guide, teal: teal)
         menuPill(title: guide.filter.category.map { "Category: \(guide.categoryName($0))" } ?? "Category", active: guide.filter.category != nil) {
             Button("All Categories") { guide.filter.category = nil }
             Divider()
