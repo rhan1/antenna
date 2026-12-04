@@ -9,7 +9,7 @@ Swift, SwiftUI + AppKit + AVFoundation. macOS 26. When mpv is installed, a secon
 
 ## Features
 
-- **Borderless mini player** with click-to-mute, a hover bar for favorites, and a full-screen button.
+- **Borderless mini player** with click-to-mute, a hover bar of last-watched channels (up to 30 remembered, favorites filling short histories), and larger controls with more recent channels in full screen.
 - **Program guide** that docks the live picture above a TV-style grid, with filters by region, country, category and language. The country filter is type-to-search: type a few letters (or a code like UK or USA) and press Return.
 - **Quick switch** (Cmd-K): type a few letters, press Return.
 - **Plays channels blocked in your country through your VPN.** Pick NordVPN or any proxy service in Settings, and Antenna sends only that channel's stream through a server in the channel's country, switching country automatically per channel. The rest of your Mac's connection is untouched. See [Blocked channels and VPNs](#blocked-channels-and-vpns).

@@ -94,7 +94,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         // The guide store goes first: it downloads each source file at most once per 6 h and shares it with the grid.
         // Round 1's XMLTV provider stays as the fallback for any channel only it covers.
         let schedule = ScheduleService(providers: guideStore.map { [GuideSourcesScheduleProvider(store: $0)] } ?? [])
-        model = AppModel(prefs: Preferences(defaults: defaults), store: store, schedule: schedule,
+        let prefs = Preferences(defaults: defaults)
+        if options.isSelfTest, let recents = options.seedRecents { prefs.recents = recents }
+        model = AppModel(prefs: prefs, store: store, schedule: schedule,
                          logos: LogoCache(directory: dataDir.appendingPathComponent("Logos", isDirectory: true)),
                          forceMuted: options.muted, availabilityStore: AvailabilityStore(cacheDirectory: dataDir, isSelfTest: options.isSelfTest, checkAvailability: options.checkAvailability))
         model.isSelfTest = options.isSelfTest
@@ -513,6 +515,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     private func runSelfTest() {
         let seconds = options.selfTestSeconds ?? 30
+        if let at = options.fullScreenAt, at.isFinite, at >= 0 {
+            DispatchQueue.main.asyncAfter(deadline: .now() + at) { [self] in
+                guard options.muted, let window = playerWindow,
+                      let screen = ScreenGeometry.display(containing: window.frame),
+                      screen.frame.origin != .zero else {
+                    launchErrors.append("Full-screen hover proof requires muted playback on the secondary display.")
+                    return
+                }
+                fullScreenController?.enter()
+            }
+        }
         if options.castTo != nil {
             let proof = CastProof(model: model, options: options, window: { [weak self] in self?.playerWindow })
             castProof = proof
@@ -703,7 +716,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             "engineSetupSeconds": pc.engineSetupSeconds,
             "codecProbeSeconds": pc.codecProbeSeconds,
             "styleMask": playerWindow?.styleMask.rawValue ?? 0,
-            "muteButtonRect": { let r = MuteButtonGeometry.rect(in: frame.size); return [r.minX, r.minY, r.width, r.height] }(),
+            "muteButtonRect": { let r = rootView?.muteButtonRectForProof ?? .zero; return [r.minX, r.minY, r.width, r.height] }(),
+            "barRect": { let r = rootView?.barRectForProof ?? .zero; return [r.minX, r.minY, r.width, r.height] }(),
+            "isFullScreen": fullScreenController?.isFullScreen ?? false,
+            "secondaryDisplay": playerWindow.flatMap { ScreenGeometry.display(containing: $0.frame) }.map { $0.frame.origin != .zero } ?? false,
+            "hoverBarChannels": model.hoverBarChannels.map(\.id),
+            "recents": model.recents,
             "playing": playing,
             "presentationWidth": Int(size.width),
             "presentationHeight": Int(size.height),

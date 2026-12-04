@@ -79,6 +79,7 @@ final class PlayerRootView: NSView {
     private var fadeWork: DispatchWorkItem?
     private var pointerInside = false
     private var pointer: CGPoint? // top-left origin, view coordinates
+    private var floatingControlSize = CGSize(width: 668, height: 376)
     /// Test hook: a simulated pointer location (top-left origin). When set, real pointer events are ignored.
     var simulatedPointer: CGPoint? { didSet { pointerInside = simulatedPointer != nil; pointer = simulatedPointer; updateOverlays(animated: false) } }
     var onOpenGuide: () -> Void = {}
@@ -145,14 +146,20 @@ final class PlayerRootView: NSView {
     var barVisible: Bool { barHost.alphaValue > 0.5 && !barHost.isHidden }
     var muteVisible: Bool { !muteButton.isHidden }
     var muteButtonRectForProof: NSRect { muteButton.frame }
+    var barRectForProof: NSRect { barHost.frame }
     var unavailableVisible: Bool { !unavailableHost.isHidden }
 
     override func layout() {
         super.layout()
         let safe = isPlayerFullScreen ? FullScreenLayout.safeRect(in: bounds, insets: fullScreenSafeInsets) : bounds
         videoView.frame = isPlayerFullScreen ? FullScreenLayout.picture(in: safe) : bounds
-        muteButton.frame = MuteButtonGeometry.rect(in: safe.size).offsetBy(dx: safe.minX, dy: safe.minY)
-        let barHeight = min(safe.height, max(26, (safe.height * 0.075).rounded()))
+        if !isPlayerFullScreen { floatingControlSize = safe.size }
+        let scale: CGFloat = isPlayerFullScreen ? 1.5 : 1
+        let mute = MuteButtonGeometry.rect(in: floatingControlSize)
+        let side = mute.width * scale
+        let margin = (floatingControlSize.height * MuteButtonGeometry.marginFraction).rounded(.down) * scale
+        muteButton.frame = NSRect(x: safe.maxX - margin - side, y: safe.maxY - margin - side, width: side, height: side)
+        let barHeight = min(safe.height, max(26, (floatingControlSize.height * 0.075).rounded()) * scale)
         barHost.frame = NSRect(x: safe.minX, y: safe.minY, width: safe.width, height: barHeight)
         let u = NSSize(width: min(bounds.width, 360), height: 100)
         unavailableHost.frame = NSRect(x: (bounds.width - u.width) / 2, y: (bounds.height - u.height) / 2, width: u.width, height: u.height)
@@ -476,14 +483,15 @@ struct HoverBarView: View {
     var openGuide: () -> Void
     var quickSwitch: () -> Void
     var toggleFullScreen: () -> Void
+    private var scale: CGFloat { overlay.isFullScreen ? 1.5 : 1 }
 
     var body: some View {
-        let favs = Array(model.favoriteChannels.prefix(Preferences.maxBarFavorites))
-        let labels = AppModel.pillLabels(for: favs.map(\.name))
-        HStack(spacing: 8) {
+        let channels = model.hoverBarChannels
+        let labels = AppModel.pillLabels(for: channels.map(\.name))
+        HStack(spacing: 8 * scale) {
             Button(action: quickSwitch) {
                 Text(model.current?.name ?? "")
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(.system(size: 12 * scale, weight: .semibold))
                     .lineLimit(1)
                     .fixedSize()
             }
@@ -491,33 +499,31 @@ struct HoverBarView: View {
             .help("Quick switch (⌘K)")
             .layoutPriority(3)
             if let tag = model.playerController.routeTag {
-                Text(tag).font(.system(size: 10)).foregroundStyle(.white.opacity(0.75)).lineLimit(1).fixedSize()
+                Text(tag).font(.system(size: 10 * scale)).foregroundStyle(.white.opacity(0.75)).lineLimit(1).fixedSize()
             }
             if let nn = model.nowNextText {
                 Text(nn)
-                    .font(.system(size: 11))
+                    .font(.system(size: 11 * scale))
                     .foregroundStyle(.white.opacity(0.75))
                     .lineLimit(1)
                     .truncationMode(.tail)
-                    .frame(minWidth: 150, alignment: .leading)
+                    .frame(minWidth: 150 * scale, alignment: .leading)
                     .layoutPriority(2)
             }
-            Spacer(minLength: 4)
-            // As many favorite pills as fit (6, 4, 3, 2, 1 or none), so the schedule text keeps its room.
+            Spacer(minLength: 4 * scale)
+            // Try every prefix, longest first. Overflow removes whole trailing pills.
             ViewThatFits(in: .horizontal) {
-                pills(favs, labels, 6)
-                pills(favs, labels, 4)
-                pills(favs, labels, 3)
-                pills(favs, labels, 2)
-                pills(favs, labels, 1)
+                ForEach((1...max(1, channels.count)).reversed(), id: \.self) { count in
+                    pills(channels, labels, count)
+                }
                 Color.clear.frame(width: 0, height: 0)
             }
             .layoutPriority(1)
             Button(action: openGuide) {
                 Text("Guide")
-                    .font(.system(size: 10.5, weight: .semibold))
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 2)
+                    .font(.system(size: 10.5 * scale, weight: .semibold))
+                    .padding(.horizontal, 8 * scale)
+                    .padding(.vertical, 2 * scale)
                     .background(Capsule().strokeBorder(.white.opacity(0.5), lineWidth: 1))
             }
             .buttonStyle(.plain)
@@ -528,7 +534,7 @@ struct HoverBarView: View {
                 let fav = model.isFavorite(cur.id)
                 Button { model.toggleFavorite(cur.id) } label: {
                     Image(systemName: fav ? "star.fill" : "star")
-                        .font(.system(size: 11, weight: .semibold))
+                        .font(.system(size: 11 * scale, weight: .semibold))
                         .foregroundStyle(fav ? Color(red: 0x2E / 255.0, green: 0xB8 / 255.0, blue: 0xB0 / 255.0) : .white)
                 }
                 .buttonStyle(.plain)
@@ -536,30 +542,30 @@ struct HoverBarView: View {
                 .help(fav ? "Remove from Favorites (⌘D)" : "Add to Favorites (⌘D)")
                 .layoutPriority(3)
             }
-            CastButton(session: model.casting, isSelfTest: model.isSelfTest)
-                .frame(width: 24, height: 22)
+            CastButton(session: model.casting, isSelfTest: model.isSelfTest, scale: scale)
+                .frame(width: 24 * scale, height: 22 * scale)
                 .fixedSize()
                 .layoutPriority(4)
-            FullScreenButton(isFullScreen: overlay.isFullScreen, action: toggleFullScreen)
+            FullScreenButton(isFullScreen: overlay.isFullScreen, action: toggleFullScreen, scale: scale)
                 .layoutPriority(4)
         }
         .foregroundStyle(.white)
-        .padding(.horizontal, 10)
+        .padding(.horizontal, 10 * scale)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color.black.opacity(0.55))
     }
 
-    private func pills(_ favs: [Channel], _ labels: [String], _ n: Int) -> some View {
-        HStack(spacing: 4) {
-            ForEach(Array(favs.prefix(n).enumerated()), id: \.element.id) { i, ch in
+    private func pills(_ channels: [Channel], _ labels: [String], _ n: Int) -> some View {
+        HStack(spacing: 4 * scale) {
+            ForEach(Array(channels.prefix(n).enumerated()), id: \.element.id) { i, ch in
                 Button { model.play(ch) } label: {
                     Text(labels[i])
-                        .font(.system(size: 10.5, weight: .medium))
+                        .font(.system(size: 10.5 * scale, weight: .medium))
                         .lineLimit(1)
                         .fixedSize()
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 2)
-                        .background(Capsule().fill(.white.opacity(ch.id == model.current?.id ? 0.35 : 0.14)))
+                        .padding(.horizontal, 7 * scale)
+                        .padding(.vertical, 2 * scale)
+                        .background(Capsule().fill(.white.opacity(0.14)))
                 }
                 .buttonStyle(.plain)
                 .help(ch.name)
