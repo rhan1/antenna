@@ -308,6 +308,9 @@ struct GuideHeaderView: View {
                     .background(Capsule().fill(.white.opacity(0.1)))
             }
             .buttonStyle(.plain)
+            CastButton(session: app.casting, showsTitle: true, isSelfTest: app.isSelfTest)
+                .frame(width: 64, height: 28)
+                .background(Capsule().fill(.white.opacity(0.1)))
         }
     }
 

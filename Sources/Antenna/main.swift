@@ -2,6 +2,7 @@ import AppKit
 
 MainActor.assumeIsolated {
     let options = LaunchOptions.parse(CommandLine.arguments)
+    if let result = CastCredentialAudit.runIfRequested(options: options, arguments: CommandLine.arguments) { exit(result) }
     let app = NSApplication.shared
     let delegate = AppDelegate(options: options)
     app.delegate = delegate

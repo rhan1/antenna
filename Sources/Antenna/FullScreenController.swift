@@ -9,6 +9,7 @@ final class FullScreenController {
     private unowned let root: PlayerRootView
     private let prefs: Preferences
     private let selfTest: Bool
+    private let allowPrimaryDisplay: Bool
     private var savedFrame: NSRect?
     private var savedDisplay: NSNumber?
     private var savedAspect = NSSize.zero
@@ -21,11 +22,12 @@ final class FullScreenController {
     var isFullScreen: Bool { savedFrame != nil }
     var floatingFrame: NSRect { savedFrame ?? window.frame }
 
-    init(window: PlayerWindow, root: PlayerRootView, prefs: Preferences, selfTest: Bool) {
+    init(window: PlayerWindow, root: PlayerRootView, prefs: Preferences, selfTest: Bool, allowPrimaryDisplay: Bool = false) {
         self.window = window
         self.root = root
         self.prefs = prefs
         self.selfTest = selfTest
+        self.allowPrimaryDisplay = selfTest && allowPrimaryDisplay
         screenObserver = NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
         ) { [weak self] _ in
@@ -43,7 +45,8 @@ final class FullScreenController {
 
     func enter() {
         guard !isFullScreen, !root.isDocked, window.isVisible,
-              let screen = window.screen ?? NSScreen.main else { return }
+              let screen = ScreenGeometry.display(containing: window.frame),
+              !selfTest || allowPrimaryDisplay || screen.frame.origin != .zero else { return }
         savedFrame = window.frame
         savedDisplay = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber
         savedAspect = window.contentAspectRatio
@@ -65,7 +68,7 @@ final class FullScreenController {
         let displayAttached = NSScreen.screens.contains {
             ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber) == savedDisplay
         }
-        let frame = displayAttached ? savedFrame : ScreenGeometry.appKitRect(fromTopLeft:
+        let frame = displayAttached || selfTest ? savedFrame : ScreenGeometry.appKitRect(fromTopLeft:
             FrameRules.launchFrame(saved: nil, displays: ScreenGeometry.displays))
         // Keep isPlayerFullScreen true until the exact floating geometry is restored.
         if !selfTest { NSApp.presentationOptions = savedPresentation }
@@ -87,7 +90,11 @@ final class FullScreenController {
     }
 
     private func fitDisplay() {
-        guard isFullScreen, let screen = window.screen ?? NSScreen.main else { return }
+        guard isFullScreen,
+              let screen = NSScreen.screens.first(where: {
+                  ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber) == savedDisplay
+              }) ?? ScreenGeometry.display(containing: window.frame),
+              !selfTest || allowPrimaryDisplay || screen.frame.origin != .zero else { return }
         fit(screen)
     }
 

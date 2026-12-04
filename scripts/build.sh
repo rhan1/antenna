@@ -54,6 +54,11 @@ cat > "$app/Contents/Info.plist" <<PLIST
   <key>LSMinimumSystemVersion</key><string>26.0</string>
   <key>LSApplicationCategoryType</key><string>public.app-category.entertainment</string>
   <key>NSHighResolutionCapable</key><true/>
+  <key>NSLocalNetworkUsageDescription</key><string>Antenna finds TVs on your network and sends them the channel you choose.</string>
+  <key>NSBonjourServices</key><array>
+    <string>_googlecast._tcp</string>
+    <string>_airplay._tcp</string>
+  </array>
   <key>NSAppTransportSecurity</key><dict>
     <key>NSAllowsLocalNetworking</key><true/>
   </dict>

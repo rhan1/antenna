@@ -13,6 +13,7 @@ Swift, SwiftUI + AppKit + AVFoundation. macOS 26. When mpv is installed, a secon
 - **Program guide** that docks the live picture above a TV-style grid, with filters by region, country, category and language.
 - **Quick switch** (Cmd-K): type a few letters, press Return.
 - **Plays channels blocked in your country through your VPN.** Pick NordVPN or any proxy service in Settings, and Antenna sends only that channel's stream through a server in the channel's country, switching country automatically per channel. The rest of your Mac's connection is untouched. See [Blocked channels and VPNs](#blocked-channels-and-vpns).
+- **Cast to a TV** with AirPlay or Chromecast / Google TV: the TV plays the channel and your Mac becomes the remote. See [Cast to a TV](#cast-to-a-tv).
 - **4K** streams when mpv is installed.
 - **Hide unavailable** channels that are offline or blocked from your network.
 
@@ -58,6 +59,18 @@ For 4K and non-HLS streams: `brew install mpv`, then `scripts/build.sh`.
 - **Availability:** Hide unavailable is on by default. Unknown channels stay visible. Turn it off to see dimmed rows labeled Offline or Not available in your region. Results reflect this Mac’s network; background checks prioritize favorites and visible rows, pause ten minutes after the guide closes, and confirm failures before hiding a channel.
 - Closing the floating player stops playback; click the Dock icon to bring it back.
 
+## Cast to a TV
+
+Click the AirPlay-shaped **Cast** button immediately to the left of Full Screen, **Cast** beside **Pop out player** in the guide, or **Channel > Cast To**. The same menu groups AirPlay and Chromecast / Google TV. Choose **AirPlay…** to open Apple's native receiver picker, or choose a discovered Chromecast by name. Allow the macOS **Local Network** permission prompt so Antenna can find TVs and send them your selected channel. The Mac and TV must be on the same network.
+
+The TV plays the channel itself. Antenna pauses its local picture and audio and shows **Playing on <TV name>**. Channel switching, Quick Switch, mute, and the Up/Down volume keys become the TV's remote. **Stop**, **Stop Casting** in the menu or Dock menu, closing the player, and quitting end the remote session. Stop Casting resumes the current channel on the Mac; closing the player stops playback. If the receiver ends or rejects playback, Antenna briefly shows the reason and resumes locally.
+
+Casting uses the channel catalog's highest compatible HLS stream up to 1080p H.264 for AirPlay and Chromecast; the optional local 4K libmpv engine does not run on the TV. AirPlay route selection is handled by macOS, and Chromecast uses Google's Default Media Receiver.
+
+For a blocked channel using a configured regional proxy, the TV fetches the stream through a temporary relay on the Mac's LAN address. Its URLs include a random access token. This listener closes when casting stops or switches to a direct channel. The Mac must remain awake and connected for these channels; Antenna prevents idle sleep only while this routed cast is active. Direct channels are fetched by the TV without this relay. Channel providers can impose additional device, codec, or access restrictions.
+
+Blocked channels using **Run a command** need a proxy provider for casting, because changing the Mac's VPN does not route the TV's connection.
+
 ## Blocked channels and VPNs
 
 Region routing is **off by default**. Open **Antenna > Settings…** (Cmd-,), choose a provider in **Regions**, and save its configuration. Once configured, **When a channel is blocked** tries the stream directly first, except for streams already known to be blocked or labeled Geo-blocked. A regional authorization failure retries through the channel’s country. Channels in this Mac’s current public country, and channels without a country, stay direct. Right-click a guide or Quick Switch row for **Regions > Automatic / Always play via the channel’s country / Never**.
@@ -88,9 +101,9 @@ File paths below are relative to your user Library folder.
 | Availability observations and Hide unavailable setting | `Application Support/Antenna/availability.json` |
 | Guide window frame | the `guideFrame` key in the settings above |
 
-With no network the app works from the cached catalog, or from the six built-in Bloomberg channels.
+With no network the app works from the cached catalog, or from the five built-in Bloomberg channels.
 
-Network use is limited to: the iptv-org API (`https://iptv-org.github.io/api/*.json`), channel logo URLs, the stream URLs you play, background availability GETs to catalog stream URLs, public-country checks at ipinfo.io when routing is configured, NordVPN’s public server directory when that provider is selected, the configured proxy for the selected TV stream, and public XMLTV schedule files on i.mjh.nz and open-epg.com (each at most once per 6 hours). The channel-to-guide mappings ship in `Resources/guide-map.json`; developers regenerate them with `python3 scripts/build-guide-map.py` (see `--help`). The [guide roadmap](docs/guide-roadmap.md) describes a possible future nightly grabber. The app downloads a guide file only for a visible or playing channel. `scripts/probe-channels.sh` writes a local playability report under the ignored `build` directory.
+Network use is limited to: the iptv-org API (`https://iptv-org.github.io/api/*.json`), channel logo URLs, the stream URLs you play, background availability GETs to catalog stream URLs, public-country checks at ipinfo.io when routing is configured, NordVPN’s public server directory when that provider is selected, the configured proxy for the selected TV stream, public XMLTV schedule files on i.mjh.nz and open-epg.com (each at most once per 6 hours), and local TV discovery and connections to the TV you choose when casting. The channel-to-guide mappings ship in `Resources/guide-map.json`; developers regenerate them with `python3 scripts/build-guide-map.py` (see `--help`). The [guide roadmap](docs/guide-roadmap.md) describes a possible future nightly grabber. The app downloads a guide file only for a visible or playing channel. `scripts/probe-channels.sh` writes a local playability report under the ignored `build` directory.
 
 ## Swap the icon
 
@@ -116,6 +129,10 @@ build/Antenna.app/Contents/MacOS/Antenna --self-test 30 --muted [--channel <id o
 ```
 
 Launches normally but muted, plays for the given seconds, writes `{playing, presentationWidth, presentationHeight, secondsAdvanced, muted, windowLevel, frame, cornerRadius, channel, errors, …}` and exits 0. An exact `--channel <id>` waits for the catalog; an unknown ID records an error and exits nonzero. `--channel-name` prefers a catalog row with a country over a title-only stream row with the same name. It uses a temporary defaults suite (or `--defaults-suite <name>`) and a temporary data folder (or `--data-dir <dir>`). Credentials default to that isolated data folder; only an explicit `--credentials-file <path>` selects a file elsewhere. Test hooks: `--pointer x,y` (a simulated pointer position in the window, top-left origin), `--capture <png> [--capture-at <s>]`, `--open-guide`, `--filter-country <code>`, `--favorites-only`, `--select-row <n>`, `--click-row <n>`, `--filter-category <id>`, `--hide-unavailable on|off`, `--check-availability` (explicitly enables background checks in self-test), `--guide-size w,h`, `--pop-out-at <s>`, `--quick-switch <text>`, `--shot <png> [--shot-at <s>]` (the app's own window image), `--show-browser [--browser-search <text>] [--capture-browser <png>]` (round-1 names, now open the guide), `--dump-menus <txt>`, `--refresh-catalog`, `--offline-catalog`.
+
+Guide, Quick Switch, and full-screen proofs require a secondary display. Pass `--frame` with coordinates on that display; a missing secondary display produces a proof error instead of moving the proof onto the primary screen. For an explicitly approved run on the built-in display, add `--allow-primary-display` together with `--self-test`, `--muted`, and a frame inside that display.
+
+Cast proof hooks are `--cast-to "Antenna Test TV"`, `--cast-switch <channel>`, and `--cast-stop-after <seconds>`. They require `--self-test` and `--muted`, and refuse other receiver names. The JSON includes `castDevice`, `castState`, `castLoadedURLs`, `castErrors`, `localPlaybackPaused`, and window snapshots before, during, and after casting. `scripts/dev/fake-cast-receiver.py --help` describes the local TLS receiver, HLS fetch logs, Bonjour advertisement, and rejection/end controls. For Bonjour discovery, bind the fake to the Mac's LAN address with `--host <LAN-IP> --advertise`; for a loopback-only protocol test, use its default address and pass `--cast-endpoint 127.0.0.1:<port>` to Antenna.
 
 ## Known limits
 

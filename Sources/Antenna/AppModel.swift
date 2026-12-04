@@ -6,6 +6,7 @@ import Foundation
 /// Shared app state: catalog, current channel, mute/volume, favorites, schedule.
 @MainActor
 final class AppModel: ObservableObject {
+    lazy var casting = CastSession(model: self)
     let prefs: Preferences
     let store: CatalogStore
     let schedule: ScheduleService
@@ -74,6 +75,7 @@ final class AppModel: ObservableObject {
         self.favorites = prefs.favorites
         self.recents = prefs.recents
         playerController.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &cancellables)
+        casting.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &cancellables)
         playerController.regionRouter = regionRouter
         playerController.routingAvailability = { [weak self] channel, stream in self?.streamAvailability(channel, stream: stream) ?? [] }
         applyAudio()
@@ -108,7 +110,9 @@ final class AppModel: ObservableObject {
 
     // MARK: Catalog
 
-    func channel(id: String) -> Channel? { catalog.channel(id: id) }
+    func channel(id: String) -> Channel? {
+        catalog.channel(id: id == "bloomberg-plus" ? Seed.firstLaunchChannelID : id)
+    }
 
     var favoriteChannels: [Channel] { favorites.compactMap { channel(id: $0) } }
     var recentChannels: [Channel] { recents.compactMap { channel(id: $0) } }
@@ -157,7 +161,8 @@ final class AppModel: ObservableObject {
         prefs.noteWatched(channel.id)
         recents = prefs.recents
         nowNext = (nil, nil)
-        playerController.play(channel)
+        if casting.isActive { casting.load(channel) }
+        else { playerController.play(channel) }
         applyAudio()
         refreshNowNext()
     }
@@ -195,10 +200,12 @@ final class AppModel: ObservableObject {
     func stopPlayback() {
         launchTask?.cancel()
         launchTask = nil
+        casting.shutdown()
         playerController.stop()
     }
 
     func resumeIfStopped() {
+        guard !casting.isActive else { return }
         guard let c = current else { playLaunchChannel(); return }
         if !playerController.hasActivePlayback { play(c) }
     }
@@ -210,7 +217,8 @@ final class AppModel: ObservableObject {
     }
 
     private func applyAudio() {
-        playerController.setAudio(muted: muted, volume: volume)
+        playerController.setAudio(muted: casting.isActive || muted, volume: volume)
+        casting.setAudio(muted: muted, volume: volume)
     }
 
     private struct AvailabilityPriorityKey: Equatable {

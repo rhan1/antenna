@@ -40,20 +40,24 @@ public final class RegionRouter: @unchecked Sendable {
     public var provider: RegionProxyProvider?
     private let country: CurrentCountryProvider
     private let idleTimeout: TimeInterval
+    private let lanIPv4: String?
     private let makeRelay: @Sendable (ProxyConfig?, [String: String]) throws -> ProxyRelay
     private let lock = NSLock()
     private var relay: ProxyRelay?
-    private var activeCountry: String?
     private var idleTask: Task<Void, Never>?
+    private var routeGeneration: UInt64 = 0
+    private var routeIsForCasting = false
     public var settings: RegionRoutingSettings
 
+    /// - Parameter lanIPv4: Optional exact IPv4 bind address for a cast fixture. Defaults to LAN discovery.
     public init(provider: RegionProxyProvider?,
                 country: CurrentCountryProvider = CurrentCountryProvider(),
                 settings: RegionRoutingSettings = RegionRoutingSettings(),
                 idleTimeout: TimeInterval = 300,
+                lanIPv4: String? = nil,
                 makeRelay: @escaping @Sendable (ProxyConfig?, [String: String]) throws -> ProxyRelay = { try ProxyRelay(config: $0, headers: $1) }) {
         self.provider = provider; self.country = country; self.settings = settings
-        self.idleTimeout = idleTimeout; self.makeRelay = makeRelay
+        self.idleTimeout = idleTimeout; self.lanIPv4 = lanIPv4; self.makeRelay = makeRelay
     }
 
     public var relayIsRunning: Bool { lock.lock(); defer { lock.unlock() }; return relay != nil }
@@ -61,53 +65,68 @@ public final class RegionRouter: @unchecked Sendable {
     /// - Parameters:
     ///   - streams: availability of all the channel's streams (for the policy); defaults to unknown.
     ///   - directFailureStatus: HTTP status of a direct attempt that just failed, if any.
+    ///   - forCasting: uses a LAN relay URL when the decision routes through a proxy.
     public func playableURL(for stream: StreamSource, channel: Channel, streams: [StreamAvailability] = [],
-                            directFailureStatus: Int? = nil) async -> (url: URL, route: RouteDecision) {
-        guard !Task.isCancelled else { return (stream.url, RouteDecision(route: .direct, reason: "Route canceled")) }
+                            directFailureStatus: Int? = nil, forCasting: Bool = false) async -> (url: URL, route: RouteDecision) {
+        func canceled(_ route: Route = .direct) -> (url: URL, route: RouteDecision) {
+            (stream.url, RouteDecision(route: route, reason: "Route canceled",
+                failure: Task.isCancelled ? nil : "Route canceled"))
+        }
+
+        guard let generation = beginRoute(forCasting: forCasting) else { return canceled() }
         let prov = provider
         let mode = settings.mode(forChannel: channel.id)
         // The Off path performs no country lookup, directory lookup, or relay work.
         guard mode != .off, let prov, let rawCountry = channel.country,
               rawCountry.count == 2, normalizedCountryCode(rawCountry).utf8.allSatisfy({ (65...90).contains($0) }) else {
-            stop()
+            guard stopRelay(for: generation) else { return canceled() }
             if let leaveSystemRoute { await leaveSystemRoute() }
             return (stream.url, RouteDecision(route: .direct, reason: "Region routing is off"))
         }
         let input = RegionRoutingInput(channelCountry: rawCountry, streams: streams,
             currentCountry: await country.current(), mode: mode, hasProvider: true,
             systemVPN: prov is SystemVPNProvider, directFailureStatus: directFailureStatus)
-        guard !Task.isCancelled else { return (stream.url, RouteDecision(route: .direct, reason: "Route canceled")) }
+        guard isCurrentRoute(generation) else { return canceled() }
         let decision = RegionRoutingPolicy.decide(input)
         guard decision.route != .direct else {
-            stop()
+            guard stopRelay(for: generation) else { return canceled() }
             if let leaveSystemRoute { await leaveSystemRoute() }
             return (stream.url, decision)
         }
         let cc = normalizedCountryCode(rawCountry)
         onRouteSetup?(cc)
         if case .viaSystemVPN = decision.route {
+            if forCasting {
+                _ = stopRelay(for: generation)
+                return (stream.url, RouteDecision(route: decision.route, reason: decision.reason,
+                    failure: "Casting a blocked channel requires a proxy provider"))
+            }
             do {
                 guard let connectSystemRoute else { throw RoutingError.commandUnavailable }
                 try await connectSystemRoute(cc)
+                guard isCurrentRoute(generation) else { return canceled(decision.route) }
                 return (stream.url, decision)
             } catch {
+                guard isCurrentRoute(generation) else { return canceled(decision.route) }
                 return (stream.url, RouteDecision(route: decision.route, reason: decision.reason,
                     failure: "Not available in your region"))
             }
         }
         do {
             guard let cfg = try await prov.proxy(for: cc) else {
-                stop()
+                guard stopRelay(for: generation) else { return canceled(decision.route) }
                 return (stream.url, RouteDecision(route: decision.route, reason: decision.reason,
                     failure: "No server for \(RegionRoutingPolicy.countryName(cc)) from \(prov.displayName)"))
             }
-            try Task.checkCancellation()
-            let r = try relayFor(cfg, headers: stream.httpHeaders, country: cc)
-            scheduleIdleStop()
-            return (r.localURL(for: stream.url), decision)
+            let url = try relayURL(for: stream, config: cfg, forCasting: forCasting, generation: generation)
+            return (url, decision)
         } catch {
-            guard !Task.isCancelled else { return (stream.url, RouteDecision(route: decision.route, reason: "Route canceled")) }
-            stop()
+            if error as? RoutingError == .castRelayUnavailable {
+                guard isCurrentRoute(generation) else { return canceled(decision.route) }
+                return (stream.url, RouteDecision(route: decision.route, reason: decision.reason,
+                    failure: "Could not start the casting relay"))
+            }
+            guard stopRelay(for: generation) else { return canceled(decision.route) }
             let failure: String
             if let nord = error as? NordProxyError {
                 switch nord {
@@ -128,29 +147,66 @@ public final class RegionRouter: @unchecked Sendable {
     public var onRouteSetup: (@Sendable (String) -> Void)?
     public var connectSystemRoute: (@Sendable (String) async throws -> Void)?
     public var leaveSystemRoute: (@Sendable () async -> Void)?
-    private enum RoutingError: Error { case commandUnavailable }
+    private enum RoutingError: Error { case commandUnavailable, castRelayUnavailable }
     public var relayStats: ProxyRelayStats? { lock.withLock { relay?.stats } }
     @discardableResult
     public func recoverPlayback(after error: NSError) -> Bool {
         lock.withLock { relay?.recoverPlayback(after: error) ?? false }
     }
 
-    private func relayFor(_ cfg: ProxyConfig, headers: [String: String], country cc: String) throws -> ProxyRelay {
-        lock.lock(); defer { lock.unlock() }
-        if let r = relay {
-            r.reconfigure(config: cfg, headers: headers)
-            activeCountry = cc
-            return r
+    private func beginRoute(forCasting: Bool) -> UInt64? {
+        lock.withLock {
+            guard !Task.isCancelled else { return nil }
+            routeGeneration &+= 1
+            routeIsForCasting = forCasting
+            // A route change retires the old cast URL before another stream can use the proxy.
+            if relay?.endCasting() == true { scheduleIdleStopLocked() }
+            return routeGeneration
         }
-        let r = try makeRelay(cfg, headers)
-        relay = r; activeCountry = cc
-        return r
     }
 
-    /// Idle = no relay requests for `idleTimeout`; a playing stream keeps requesting segments, so it is never cut off.
-    private func scheduleIdleStop() {
-        lock.lock(); defer { lock.unlock() }
+    private func isCurrentRoute(_ generation: UInt64) -> Bool {
+        lock.withLock { !Task.isCancelled && routeGeneration == generation }
+    }
+
+    private func relayURL(for stream: StreamSource, config: ProxyConfig, forCasting: Bool, generation: UInt64) throws -> URL {
+        try lock.withLock {
+            guard !Task.isCancelled, routeGeneration == generation else { throw CancellationError() }
+            let existing = relay
+            let r = try existing ?? makeRelay(config, stream.httpHeaders)
+            relay = r
+            existing?.reconfigure(config: config, headers: stream.httpHeaders)
+            defer { scheduleIdleStopLocked() }
+            let url: URL
+            if forCasting {
+                do { url = try r.startCasting(for: stream.url, ipv4: lanIPv4) }
+                catch { throw RoutingError.castRelayUnavailable }
+            } else {
+                url = r.localURL(for: stream.url)
+            }
+            if Task.isCancelled {
+                if forCasting { r.endCasting() }
+                throw CancellationError()
+            }
+            return url
+        }
+    }
+
+    /// Closes LAN access and cancels pending cast setup while leaving loopback playback available.
+    public func endCasting() {
+        lock.withLock {
+            if routeIsForCasting {
+                routeGeneration &+= 1
+                routeIsForCasting = false
+            }
+            if relay?.endCasting() == true { scheduleIdleStopLocked() }
+        }
+    }
+
+    /// Idle = no requests for `idleTimeout`. A routed cast can stay open without requests.
+    private func scheduleIdleStopLocked() {
         idleTask?.cancel()
+        idleTask = nil
         guard let r = relay else { return }
         let t = idleTimeout
         idleTask = Task { [weak self, weak r] in
@@ -159,14 +215,44 @@ public final class RegionRouter: @unchecked Sendable {
                 try? await Task.sleep(nanoseconds: UInt64(t * 1_000_000_000))
                 guard !Task.isCancelled, let r else { return }
                 let n = r.stats.requests
-                if n == last { self?.stop(); return }
+                if n == last, self?.stopIfIdle(r) != false { return }
                 last = n
             }
         }
     }
 
-    public func stop() {
-        lock.lock(); let r = relay; relay = nil; activeCountry = nil; idleTask?.cancel(); idleTask = nil; lock.unlock()
-        r?.stop()
+    /// Returns true when the task should exit. A replaced timer must never stop a new route.
+    private func stopIfIdle(_ r: ProxyRelay) -> Bool {
+        lock.withLock {
+            guard !Task.isCancelled, relay === r else { return true }
+            guard !r.isCasting else { return false }
+            stopRelayLocked()
+            return true
+        }
     }
+
+    private func stopRelay(for generation: UInt64) -> Bool {
+        lock.withLock {
+            guard !Task.isCancelled, routeGeneration == generation else { return false }
+            stopRelayLocked()
+            return true
+        }
+    }
+
+    private func stopRelayLocked() {
+        idleTask?.cancel()
+        idleTask = nil
+        relay?.stop()
+        relay = nil
+    }
+
+    public func stop() {
+        lock.withLock {
+            routeGeneration &+= 1
+            routeIsForCasting = false
+            stopRelayLocked()
+        }
+    }
+
+    deinit { stop() }
 }

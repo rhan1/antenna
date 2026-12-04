@@ -1,6 +1,7 @@
 import AVFoundation
 import AntennaCore
 import AppKit
+import CoreGraphics
 import SwiftUI
 
 /// Catalog fetcher that always fails, for offline proofs.
@@ -32,10 +33,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private var frameBeforeDock: NSRect?
     private var displayBeforeDock: NSNumber?
     private var channelMenu = NSMenu(title: "Channel")
+    private var castMenuController: CastMenuController?
     private var tempDataDir: URL?
     private var launchErrors: [String] = []
     private var requestedChannelPending = false
     private var regionGateProof: RegionGateProof?
+    private var castProof: CastProof?
     private var guideDockedForProof = false
     private var guidePoppedForProof = false
 
@@ -121,7 +124,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             return
         }
         buildMainMenu()
-        showPlayerWindow(activate: !options.isSelfTest)
+        showPlayerWindow(activate: !options.isSelfTest || options.allowsPrimaryDisplayForProof)
+        if options.allowsPrimaryDisplayForProof {
+            // Native menus and key panels need an active app on the explicitly
+            // approved primary display. Other self-tests keep their background behavior.
+            NSApp.activate()
+        }
         startPlayback()
         if options.isSelfTest, let raw = options.settingsPreview,
            let provider = RegionSettingsStore.Provider(rawValue: raw) { regionSettings?.preview(provider) }
@@ -129,6 +137,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         if options.isSelfTest {
             runSelfTest()
         } else {
+            model.casting.discover()
             model.refreshCatalogIfNeeded()
             NSApp.activate()
         }
@@ -184,7 +193,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             w.setFrame(frame, display: false)
             playerWindow = w
             rootView = root
-            let fullScreen = FullScreenController(window: w, root: root, prefs: model.prefs, selfTest: options.isSelfTest)
+            let fullScreen = FullScreenController(window: w, root: root, prefs: model.prefs, selfTest: options.isSelfTest,
+                allowPrimaryDisplay: options.allowsPrimaryDisplayForProof)
             fullScreen.onChange = { [weak self] active in
                 self?.fullScreenMenuItem?.title = active ? "Exit Full Screen" : "Enter Full Screen"
                 self?.onFullScreenPlaybackRequirementChanged(active)
@@ -251,12 +261,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         if g.isOpen, g.dockedView != nil { g.show(activate: !options.isSelfTest); return }
         if playerWindow == nil { showPlayerWindow(activate: false) }
         guard let w = playerWindow, let root = rootView else { return }
+        let screen = ScreenGeometry.display(containing: w.frame)
+        if options.isSelfTest {
+            guard let screen, screen.frame.origin != .zero || options.allowsPrimaryDisplayForProof else {
+                launchErrors.append("Secondary display required for guide proof")
+                return
+            }
+        }
         fullScreenController?.exit()
         if options.isSelfTest { guideDockedForProof = true }
         if !model.playerController.hasActivePlayback { model.resumeIfStopped() }
         frameBeforeDock = w.frame
-        displayBeforeDock = w.screen?.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber
-        if !g.hasSavedFrame, let screen = w.screen ?? NSScreen.main { g.center(on: screen) }
+        displayBeforeDock = screen?.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber
+        if !g.hasSavedFrame, let screen = screen ?? NSScreen.main { g.center(on: screen) }
         let placeholder = NSView(frame: root.frame)
         w.contentView = placeholder
         root.isDocked = true
@@ -279,7 +296,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             let displayAttached = NSScreen.screens.contains {
                 ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber) == displayBeforeDock
             }
-            let restored = displayAttached ? f : ScreenGeometry.appKitRect(fromTopLeft:
+            let restored = displayAttached || options.isSelfTest ? f : ScreenGeometry.appKitRect(fromTopLeft:
                 FrameRules.launchFrame(saved: nil, displays: ScreenGeometry.displays))
             w.setFrame(restored, display: false)
         }
@@ -302,7 +319,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 flag: { [weak self] code in self?.model.catalog.countries.first { $0.code == code }?.flag ?? "" },
                 openGuide: { [weak self] in self?.openGuide(nil) })
         }
-        let screen = (guideController?.isOpen == true ? guideController?.window.screen : playerWindow?.screen) ?? NSScreen.main
+        let referenceWindow = guideController?.isOpen == true ? guideController?.window : playerWindow
+        let screen = referenceWindow.flatMap { ScreenGeometry.display(containing: $0.frame) }
+        if options.isSelfTest {
+            guard let screen, screen.frame.origin != .zero || options.allowsPrimaryDisplayForProof else {
+                launchErrors.append("Secondary display required for Quick Switch proof")
+                return
+            }
+        }
         quickSwitchController?.show(on: screen)
     }
 
@@ -410,6 +434,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     private func rebuildChannelMenu(_ menu: NSMenu) {
         menu.removeAllItems()
+        let castController = CastMenuController(session: model.casting, anchor: rootView)
+        castController.sessionIsSelfTest = options.isSelfTest
+        castMenuController = castController
+        let cast = NSMenuItem(title: "Cast To", action: nil, keyEquivalent: "")
+        cast.submenu = castController.menu()
+        menu.addItem(cast)
+        menu.addItem(.separator())
         for item in favoriteItems(withShortcuts: true) { menu.addItem(item) }
         menu.addItem(.separator())
         let isFav = model.current.map { model.isFavorite($0.id) } ?? false
@@ -437,6 +468,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
         let menu = NSMenu()
+        if model.casting.isActive {
+            let stop = NSMenuItem(title: "Stop Casting", action: #selector(stopCasting(_:)), keyEquivalent: "")
+            stop.target = self
+            menu.addItem(stop)
+            menu.addItem(.separator())
+        }
         for item in favoriteItems(withShortcuts: false) { menu.addItem(item) }
         menu.addItem(.separator())
         let mute = NSMenuItem(title: model.muted ? "Unmute" : "Mute", action: #selector(toggleMuteItem(_:)), keyEquivalent: "")
@@ -447,6 +484,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         menu.addItem(guide)
         return menu
     }
+
+    @objc private func stopCasting(_ sender: Any?) { model.casting.stop() }
 
     static func dump(_ menu: NSMenu, indent: String = "") -> String {
         var out = ""
@@ -474,6 +513,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     private func runSelfTest() {
         let seconds = options.selfTestSeconds ?? 30
+        if options.castTo != nil {
+            let proof = CastProof(model: model, options: options, window: { [weak self] in self?.playerWindow })
+            castProof = proof
+            proof.start()
+        }
         if options.regionMeasure || options.regionSwitches != nil {
             let proof = RegionGateProof(model: model, switches: options.regionSwitches,
                 finish: { [weak self] in self?.finishSelfTest() })
@@ -508,7 +552,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         continuity = probe
         let qs = QuickSwitchProbe(delegate: self)
         quickSwitchProbe = qs
-        SelfTestGuide.schedule(options: options, guide: self, quickSwitch: options.quickSwitch == nil ? nil : qs, continuity: probe,
+        var shotOptions = options
+        if options.castMenuAt != nil, let path = options.shot {
+            shotOptions.shot = nil
+            let at = options.shotAt ?? max(1, seconds - 2)
+            if at.isFinite {
+                // Native menu tracking runs its own loop; common-mode timers still fire.
+                let timer = Timer(timeInterval: max(0.01, at), repeats: false) { [weak self] _ in
+                    MainActor.assumeIsolated {
+                        guard let self, let window = self.shotTargetWindow() else { return }
+                        _ = self.writeShot(window, to: path)
+                    }
+                }
+                RunLoop.main.add(timer, forMode: .common)
+            }
+        }
+        SelfTestGuide.schedule(options: shotOptions, guide: self, quickSwitch: options.quickSwitch == nil ? nil : qs, continuity: probe,
                                shotWindow: { [weak self] in self?.shotTargetWindow() },
                                shotWriter: { [weak self] w, path in self?.writeShot(w, to: path) ?? false })
         scheduleFullScreenProof(continuity: probe)
@@ -562,6 +621,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     /// Writes the window's own image; the live picture is composited from the last decoded frame
     /// (the IOSurface-backed video layer does not render through cacheDisplay).
     private func writeShot(_ w: NSWindow, to path: String) -> Bool {
+        if options.isSelfTest, let proof = castProof, proof.menuIsOpenForCapture {
+            // Query public window metadata, then capture only this process's popup
+            // overlapping the test player. Never capture the desktop or another app.
+            let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
+                as? [[String: Any]] ?? []
+            let playerRect = ScreenGeometry.topLeftRect(fromAppKit: w.frame)
+            let menu = windows.first { info in
+                guard info[kCGWindowOwnerPID as String] as? Int == Int(getpid()),
+                      let level = info[kCGWindowLayer as String] as? Int,
+                      level >= NSWindow.Level.popUpMenu.rawValue,
+                      let bounds = info[kCGWindowBounds as String] as? [String: Any],
+                      let rect = CGRect(dictionaryRepresentation: bounds as CFDictionary) else { return false }
+                return rect.intersects(playerRect)
+            }
+            guard let number = menu?[kCGWindowNumber as String] as? Int else {
+                proof.recordMenuCapture(succeeded: false, windowID: nil)
+                return false
+            }
+            try? FileManager.default.removeItem(atPath: path)
+            Self.captureWindow(number, to: path)
+            let succeeded = NSImage(contentsOfFile: path) != nil
+            proof.recordMenuCapture(succeeded: succeeded, windowID: number)
+            return succeeded
+        }
         if options.isSelfTest, options.settingsPreview != nil,
            let controller = regionSettings?.controller, controller.window === w {
             Task { _ = await controller.writeSelfTestShot(to: URL(fileURLWithPath: path)) }
@@ -654,6 +737,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             result.merge(SelfTestGuide.fields(guide: self, quickSwitch: quickSwitchProbe, continuity: c)) { _, new in new }
         }
         if let proof = regionGateProof { result.merge(proof.fields()) { _, value in value } }
+        if let proof = castProof { result.merge(proof.fields()) { _, value in value } }
         if let proof = fullScreenProof {
             result.merge(proof.fields()) { _, new in new }
         }
@@ -693,10 +777,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
         model.stopPlayback()
         model.prefs.defaults.synchronize()
+        let castFailed = !(result["castErrors"] as? [String] ?? []).isEmpty
         Task {
             await regionSettings?.shutdown()
+            await model.casting.waitForStop()
             if let d = tempDataDir { try? FileManager.default.removeItem(at: d) }
-            exit(launchErrors.isEmpty ? 0 : 1)
+            exit(launchErrors.isEmpty && !castFailed ? 0 : 1)
         }
     }
 
@@ -705,6 +791,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         guard regionSettings != nil else { return .terminateNow }
         Task {
             await regionSettings?.shutdown()
+            if let model { await model.casting.waitForStop() }
             sender.reply(toApplicationShouldTerminate: true)
         }
         return .terminateLater

@@ -1,0 +1,103 @@
+import Foundation
+
+public struct CastMedia: Sendable {
+    public let url: URL
+    public let title: String
+    public let imageURL: URL?
+
+    public init(url: URL, title: String, imageURL: URL? = nil) {
+        self.url = url
+        self.title = title
+        self.imageURL = imageURL
+    }
+}
+
+struct CastCommand: Encodable {
+    static let receiverID = "receiver-0"
+    static let defaultMediaReceiver = "CC1AD845"
+
+    let type: String
+    var requestId: Int?
+    var appId: String?
+    var sessionId: String?
+    var mediaSessionId: Int?
+    var origin: [String: String]?
+    var autoplay: Bool?
+    var media: Media?
+    var volume: Volume?
+
+    struct Volume: Encodable {
+        let level: Double
+        let muted: Bool
+    }
+
+    struct Media: Encodable {
+        let contentId: String
+        let contentType = "application/x-mpegURL"
+        let streamType = "LIVE"
+        let metadata: Metadata
+
+        struct Metadata: Encodable {
+            let metadataType = 0 // Generic Media Metadata
+            let title: String
+            let images: [Image]?
+
+            struct Image: Encodable {
+                let url: String
+            }
+        }
+    }
+
+    static let connect = Self(type: "CONNECT", origin: [:])
+
+    static func load(_ media: CastMedia, requestID: Int, sessionID: String) -> Self {
+        let metadata = Media.Metadata(title: media.title,
+                                      images: media.imageURL.map { [.init(url: $0.absoluteString)] })
+        return Self(type: "LOAD", requestId: requestID, sessionId: sessionID, autoplay: true,
+                    media: Media(contentId: media.url.absoluteString, metadata: metadata))
+    }
+
+    func frame(from sourceID: String, to destinationID: String, on namespace: CastNamespace) throws -> Data {
+        let json = try JSONEncoder().encode(self)
+        return try CastMessage(sourceID: sourceID, destinationID: destinationID,
+                               namespace: namespace.rawValue, payload: .string(String(decoding: json, as: UTF8.self)))
+            .encodeFrame()
+    }
+}
+
+struct CastReply: Decodable {
+    let type: String
+    let requestId: Int?
+    let mediaSessionId: Int?
+
+    var isUnsolicited: Bool { requestId == nil || requestId == 0 }
+}
+
+struct CastReceiverStatus: Decodable {
+    let status: Status
+
+    struct Status: Decodable {
+        let applications: [Application]?
+    }
+
+    struct Application: Decodable {
+        let appId: String
+        let sessionId: String?
+        let transportId: String?
+    }
+}
+
+struct CastMediaStatus: Decodable {
+    let status: [Item]
+
+    struct Item: Decodable {
+        let mediaSessionId: Int
+        let playerState: String?
+        let idleReason: String?
+        let media: Media?
+
+        struct Media: Decodable {
+            let contentId: String?
+        }
+    }
+}

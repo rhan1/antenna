@@ -51,6 +51,16 @@ enum ScreenGeometry {
             DisplayInfo(name: $0.localizedName, frame: topLeftRect(fromAppKit: $0.frame), isMain: $0.frame.origin == .zero)
         }
     }
+
+    /// NSWindow.screen can lag a programmatic move. Use the actual window frame
+    /// when choosing where full-screen playback, the guide, and Quick Switch open.
+    @MainActor static func display(containing frame: NSRect) -> NSScreen? {
+        func overlap(_ screen: NSScreen) -> CGFloat {
+            let intersection = frame.intersection(screen.frame)
+            return intersection.isNull ? 0 : intersection.width * intersection.height
+        }
+        return NSScreen.screens.filter { overlap($0) > 0 }.max { overlap($0) < overlap($1) }
+    }
 }
 
 // MARK: - Root view
@@ -63,6 +73,7 @@ final class PlayerRootView: NSView {
     private let muteButton: MuteButtonView
     private let barHost: PassThroughHostingView<HoverBarView>
     private let unavailableHost: PassThroughHostingView<RegionStatusView>
+    private let castHost: PassThroughHostingView<CastStatusView>
     private let overlayState = OverlayState()
     private var cancellables: Set<AnyCancellable> = []
     private var fadeWork: DispatchWorkItem?
@@ -101,6 +112,7 @@ final class PlayerRootView: NSView {
         muteButton = MuteButtonView()
         barHost = PassThroughHostingView(rootView: HoverBarView(model: model, overlay: overlayState, openGuide: {}, quickSwitch: {}, toggleFullScreen: {}))
         unavailableHost = PassThroughHostingView(rootView: RegionStatusView(controller: model.playerController, retry: {}))
+        castHost = PassThroughHostingView(rootView: CastStatusView(session: model.casting))
         super.init(frame: .zero)
         wantsLayer = true
         layer?.cornerRadius = PlayerWindow.cornerRadius
@@ -113,7 +125,7 @@ final class PlayerRootView: NSView {
         unavailableHost.rootView = RegionStatusView(controller: model.playerController, retry: { [weak model] in model?.playerController.retry() })
         muteButton.onToggle = { [weak model] in model?.toggleMute() }
 
-        for v in [videoView, barHost, unavailableHost, muteButton] as [NSView] { addSubview(v) }
+        for v in [videoView, barHost, unavailableHost, castHost, muteButton] as [NSView] { addSubview(v) }
         barHost.alphaValue = 0
         unavailableHost.isHidden = true
 
@@ -132,6 +144,7 @@ final class PlayerRootView: NSView {
 
     var barVisible: Bool { barHost.alphaValue > 0.5 && !barHost.isHidden }
     var muteVisible: Bool { !muteButton.isHidden }
+    var muteButtonRectForProof: NSRect { muteButton.frame }
     var unavailableVisible: Bool { !unavailableHost.isHidden }
 
     override func layout() {
@@ -143,6 +156,7 @@ final class PlayerRootView: NSView {
         barHost.frame = NSRect(x: safe.minX, y: safe.minY, width: safe.width, height: barHeight)
         let u = NSSize(width: min(bounds.width, 360), height: 100)
         unavailableHost.frame = NSRect(x: (bounds.width - u.width) / 2, y: (bounds.height - u.height) / 2, width: u.width, height: u.height)
+        castHost.frame = unavailableHost.frame
         updateOverlays(animated: false)
     }
 
@@ -151,7 +165,9 @@ final class PlayerRootView: NSView {
     func updateOverlays(animated: Bool) {
         muteButton.muted = model.muted
         muteButton.isHidden = !HoverZone.showsMuteButton(pointerInside: pointerInside, muted: model.muted)
-        unavailableHost.isHidden = !model.playerController.isUnavailable && model.playerController.connectingCountry == nil
+        castHost.isHidden = !model.casting.isActive && model.casting.notice == nil
+        videoView.isHidden = model.casting.isActive
+        unavailableHost.isHidden = model.casting.isActive || model.casting.notice != nil || (!model.playerController.isUnavailable && model.playerController.connectingCountry == nil)
         let safe = isPlayerFullScreen ? FullScreenLayout.safeRect(in: bounds, insets: fullScreenSafeInsets) : bounds
         let safePointer = pointer.map { CGPoint(x: $0.x - safe.minX, y: $0.y - safe.minY) }
         let wantBar = !isDocked && pointerInside && HoverZone.showsBar(at: safePointer, in: safe.size)
@@ -520,6 +536,10 @@ struct HoverBarView: View {
                 .help(fav ? "Remove from Favorites (⌘D)" : "Add to Favorites (⌘D)")
                 .layoutPriority(3)
             }
+            CastButton(session: model.casting, isSelfTest: model.isSelfTest)
+                .frame(width: 24, height: 22)
+                .fixedSize()
+                .layoutPriority(4)
             FullScreenButton(isFullScreen: overlay.isFullScreen, action: toggleFullScreen)
                 .layoutPriority(4)
         }

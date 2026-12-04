@@ -5,6 +5,7 @@ import Foundation
 struct LaunchOptions {
     var selfTestSeconds: Double?
     var muted = false
+    var allowPrimaryDisplay = false
     var channel: String?
     var channelName: String?
     var fullScreenCycles: Int?
@@ -49,8 +50,14 @@ struct LaunchOptions {
     var regionSwitches: Int?
     var regionMeasure = false
     var regionFixtureCatalog: String?
+    var castTo: String?
+    var castSwitch: String?
+    var castStopAfter: Double?
+    var castEndpoint: String?
+    var castMenuAt: Double?
 
     var isSelfTest: Bool { selfTestSeconds != nil }
+    var allowsPrimaryDisplayForProof: Bool { isSelfTest && muted && allowPrimaryDisplay }
 
     static func parse(_ args: [String]) -> LaunchOptions {
         var o = LaunchOptions()
@@ -65,6 +72,11 @@ struct LaunchOptions {
             case "--region-switches": o.regionSwitches = value().flatMap(Int.init)
             case "--region-measure": o.regionMeasure = true
             case "--region-fixture-catalog": o.regionFixtureCatalog = value()
+            case "--cast-to": o.castTo = value()
+            case "--cast-switch": o.castSwitch = value()
+            case "--cast-stop-after": o.castStopAfter = value().flatMap(Double.init)
+            case "--cast-endpoint": o.castEndpoint = value()
+            case "--cast-menu-at": o.castMenuAt = value().flatMap(Double.init)
             case "--settings-preview": o.settingsPreview = value()
             case "--settings-credentials-phase": o.settingsCredentialsPhase = value()
             case "--credentials-file": o.credentialsFile = value()
@@ -72,6 +84,7 @@ struct LaunchOptions {
             case "--settings-roundtrip": o.settingsRoundTrip = true
             case "--self-test": o.selfTestSeconds = value().flatMap(Double.init)
             case "--muted": o.muted = true
+            case "--allow-primary-display": o.allowPrimaryDisplay = true
             case "--channel": o.channel = value()
             case "--channel-name": o.channelName = value()
             case "--fullscreen-cycle": o.fullScreenCycles = value().flatMap(Int.init) ?? 0

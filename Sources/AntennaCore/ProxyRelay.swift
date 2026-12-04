@@ -31,7 +31,7 @@ public struct ProxyRelayStats: Sendable, Equatable {
     public var errors: [String] = []
 }
 
-/// A tiny HTTP server on 127.0.0.1 that fetches remote URLs (optionally through `ProxyConfig`) and rewrites HLS playlists.
+/// A loopback HTTP relay with an additional token-protected listener during routed casts.
 public final class ProxyRelay: @unchecked Sendable {
     public var config: ProxyConfig? { lock.lock(); defer { lock.unlock() }; return _config }
     public var headers: [String: String] { lock.lock(); defer { lock.unlock() }; return _headers }
@@ -39,10 +39,13 @@ public final class ProxyRelay: @unchecked Sendable {
 
     private let listener: NWListener
     private let queue = DispatchQueue(label: "antenna.proxyrelay")
+    // Listener and client state use the relay queue so closing a cast serializes with request handling.
+    private var lan: ProxyRelayLAN?
+    private var clients: [ObjectIdentifier: (connection: NWConnection, isLAN: Bool)] = [:]
+    private var stopped = false
     private let lock = NSLock()
     private var _stats = ProxyRelayStats()
     private var hostSet = Set<String>()
-    private var clients: [ObjectIdentifier: NWConnection] = [:]
     private var _config: ProxyConfig?
     private var _headers: [String: String]
     private var _session: URLSession
@@ -67,21 +70,28 @@ public final class ProxyRelay: @unchecked Sendable {
         params.requiredInterfaceType = .loopback
         params.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
         listener = try NWListener(using: params, on: .any)
-        let sem = DispatchSemaphore(value: 0)
         let box = StartBox()
         listener.stateUpdateHandler = { state in
             switch state {
-            case .ready: sem.signal()
-            case .failed(let e): box.error = e; sem.signal()
+            case .ready: box.resolve(.success(()))
+            case .failed(let error): box.resolve(.failure(error))
             default: break
             }
         }
-        listener.newConnectionHandler = { [weak self] conn in self?.accept(conn) }
+        listener.newConnectionHandler = { [weak self] conn in
+            guard let self else { conn.cancel(); return }
+            self.accept(conn)
+        }
         listener.start(queue: queue)
-        _ = sem.wait(timeout: .now() + 5)
-        if let e = box.error { throw e }
-        guard let p = listener.port?.rawValue else { throw URLError(.cannotConnectToHost) }
-        port = p
+        do {
+            try box.wait()
+            guard let p = listener.port?.rawValue else { throw URLError(.cannotConnectToHost) }
+            port = p
+        } catch {
+            listener.cancel()
+            _session.invalidateAndCancel()
+            throw error
+        }
     }
 
     static func sessionConfiguration(_ config: ProxyConfig?) -> URLSessionConfiguration {
@@ -138,33 +148,140 @@ public final class ProxyRelay: @unchecked Sendable {
         return false
     }
 
-    private final class StartBox: @unchecked Sendable { var error: NWError? }
+    // MARK: Listener lifecycle
+
+    private final class StartBox: @unchecked Sendable {
+        private let signal = DispatchSemaphore(value: 0)
+        private let lock = NSLock()
+        private var result: Result<Void, Error>?
+
+        func resolve(_ result: Result<Void, Error>) {
+            lock.withLock {
+                guard self.result == nil else { return }
+                self.result = result
+                signal.signal()
+            }
+        }
+
+        func wait() throws {
+            guard signal.wait(timeout: .now() + 5) == .success,
+                  let result = lock.withLock({ result }) else { throw URLError(.cannotConnectToHost) }
+            try result.get()
+        }
+    }
+
+    var isCasting: Bool { queue.sync { lan?.isActive == true } }
+
+    func startCasting(for remote: URL, ipv4: String?) throws -> URL {
+        guard let scheme = remote.scheme?.lowercased(), ["http", "https"].contains(scheme), remote.host != nil else {
+            throw URLError(.unsupportedURL)
+        }
+        let cast = try ProxyRelayLAN(ipv4: ipv4)
+        let box = StartBox()
+        try queue.sync {
+            guard !stopped, lan == nil else { throw URLError(.cancelled) }
+            lan = cast
+            cast.listener.newConnectionHandler = { [weak self, weak cast] conn in
+                guard let self, let cast else { conn.cancel(); return }
+                self.accept(conn, lan: cast)
+            }
+            cast.listener.stateUpdateHandler = { [weak self, weak cast] state in
+                switch state {
+                case .ready:
+                    box.resolve(.success(()))
+                    return
+                case .failed(let error), .waiting(let error): box.resolve(.failure(error))
+                case .cancelled: box.resolve(.failure(URLError(.cancelled)))
+                default: return
+                }
+                if let self, let cast, self.lan === cast { self.closeLAN() }
+            }
+            cast.listener.start(queue: queue)
+        }
+        do {
+            try box.wait()
+            return try queue.sync {
+                guard lan === cast, let port = cast.listener.port?.rawValue, port != 0 else {
+                    throw URLError(.cannotConnectToHost)
+                }
+                try cast.preventIdleSleep()
+                return cast.url(for: remote, port: port)
+            }
+        } catch {
+            queue.sync { if lan === cast { closeLAN() } }
+            throw error
+        }
+    }
+
+    @discardableResult
+    func endCasting() -> Bool { queue.sync { closeLAN() } }
+
+    @discardableResult
+    private func closeLAN() -> Bool {
+        guard let lan else { return false }
+        self.lan = nil
+        lan.stop()
+        for (id, client) in clients where client.isLAN {
+            clients.removeValue(forKey: id)
+            client.connection.forceCancel()
+        }
+        return true
+    }
 
     public func stop() {
-        listener.cancel()
-        let connections = lock.withLock { let active = Array(clients.values); clients.removeAll(); return active }
-        connections.forEach { $0.cancel() }
+        queue.sync {
+            stopped = true
+            closeLAN()
+            listener.cancel()
+            for client in clients.values { client.connection.cancel() }
+            clients.removeAll()
+        }
         session.invalidateAndCancel()
     }
 
     // MARK: URL mapping
 
     public func localURL(for remote: URL) -> URL {
-        let b64 = Data(remote.absoluteString.utf8).base64EncodedString()
+        URL(string: "http://127.0.0.1:\(port)\(Self.relayPath(for: remote))")!
+    }
+
+    /// Checks the exact first path segment of an HTTP request without starting a listener.
+    public static func hasValidLANToken(in requestPath: String, expectedToken: String) -> Bool {
+        guard requestPath.hasPrefix("/"), !expectedToken.isEmpty else { return false }
+        let path = requestPath.utf8.dropFirst()
+        guard let slash = path.firstIndex(of: UInt8(ascii: "/")),
+              path.distance(from: path.startIndex, to: slash) == expectedToken.utf8.count else {
+            return false
+        }
+        var difference: UInt8 = 0
+        for (actual, expected) in zip(path[..<slash], expectedToken.utf8) { difference |= actual ^ expected }
+        return difference == 0
+    }
+
+    static func base64URL(_ data: Data) -> String {
+        data.base64EncodedString()
             .replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_")
             .replacingOccurrences(of: "=", with: "")
+    }
+
+    static func decodeBase64URL(_ value: Substring) -> Data? {
+        var s = String(value).replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+        while s.count % 4 != 0 { s += "=" }
+        return Data(base64Encoded: s)
+    }
+
+    static func relayPath(for remote: URL) -> String {
+        let b64 = base64URL(Data(remote.absoluteString.utf8))
         let ext = remote.pathExtension.lowercased()
         let safeExt = ext.allSatisfy { $0.isLetter || $0.isNumber } && ext.count <= 8 ? ext : ""
         let name = safeExt.isEmpty ? "s" : "s." + safeExt
-        return URL(string: "http://127.0.0.1:\(port)/r/\(b64)/\(name)")!
+        return "/r/\(b64)/\(name)"
     }
 
     static func remoteURL(fromPath path: String) -> URL? {
         let parts = path.split(separator: "/", omittingEmptySubsequences: true)
         guard parts.count >= 2, parts[0] == "r" else { return nil }
-        var s = String(parts[1]).replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
-        while s.count % 4 != 0 { s += "=" }
-        guard let d = Data(base64Encoded: s), let str = String(data: d, encoding: .utf8), let u = URL(string: str),
+        guard let d = decodeBase64URL(parts[1]), let str = String(data: d, encoding: .utf8), let u = URL(string: str),
               let sch = u.scheme?.lowercased(), sch == "http" || sch == "https" else { return nil }
         return u
     }
@@ -185,42 +302,61 @@ public final class ProxyRelay: @unchecked Sendable {
 
     // MARK: connections
 
-    private func accept(_ conn: NWConnection) {
-        lock.withLock { clients[ObjectIdentifier(conn)] = conn }
+    private func accept(_ conn: NWConnection, lan: ProxyRelayLAN? = nil) {
+        guard !stopped, lan == nil || (self.lan === lan && lan?.isActive == true) else { conn.cancel(); return }
+        clients[ObjectIdentifier(conn)] = (conn, lan != nil)
         conn.stateUpdateHandler = { [weak self, weak conn] state in
             guard let conn else { return }
             switch state {
-            case .failed, .cancelled: _ = self?.lock.withLock { self?.clients.removeValue(forKey: ObjectIdentifier(conn)) }
+            case .failed, .cancelled: self?.clients.removeValue(forKey: ObjectIdentifier(conn))
             default: break
             }
         }
         conn.start(queue: queue)
-        readRequest(conn, buffer: Data())
+        readRequest(conn, buffer: Data(), lan: lan)
     }
 
-    private func readRequest(_ conn: NWConnection, buffer: Data) {
+    private func readRequest(_ conn: NWConnection, buffer: Data, lan: ProxyRelayLAN?) {
         conn.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] data, _, isComplete, error in
-            guard let self else { conn.cancel(); return }
+            guard let self, self.clients[ObjectIdentifier(conn)] != nil else { conn.cancel(); return }
             var buf = buffer
             if let data { buf.append(data) }
             if let r = buf.range(of: Data("\r\n\r\n".utf8)) {
-                self.handle(conn, head: buf[buf.startIndex..<r.lowerBound])
+                self.handle(conn, head: buf[buf.startIndex..<r.lowerBound], lan: lan)
             } else if error != nil || isComplete || buf.count > 65536 {
                 conn.cancel()
             } else {
-                self.readRequest(conn, buffer: buf)
+                self.readRequest(conn, buffer: buf, lan: lan)
             }
         }
     }
 
-    private func handle(_ conn: NWConnection, head: Data) {
+    private func handle(_ conn: NWConnection, head: Data, lan: ProxyRelayLAN?) {
         let text = String(decoding: head, as: UTF8.self)
         var lines = text.components(separatedBy: "\r\n")
         let reqLine = lines.removeFirst().split(separator: " ")
-        guard reqLine.count >= 2 else { return RelayExchange.fail(conn, 400, "bad request") }
+        guard reqLine.count >= 2 else {
+            if lan != nil { return RelayExchange.respond(conn, 404, "not a relay URL") }
+            return RelayExchange.respond(conn, 400, "bad request")
+        }
         let method = String(reqLine[0]).uppercased()
-        guard method == "GET" || method == "HEAD" else { return RelayExchange.fail(conn, 405, "method not allowed") }
-        guard let remote = Self.remoteURL(fromPath: String(reqLine[1])) else { return RelayExchange.fail(conn, 404, "not a relay URL") }
+        let path = String(reqLine[1])
+        let remote: URL?
+        var rewriteURL: (URL) -> URL = localURL(for:)
+        if let lan {
+            guard let signed = lan.remoteURL(fromPath: path), let port = lan.listener.port?.rawValue else {
+                return RelayExchange.respond(conn, 404, "not a relay URL")
+            }
+            if method == "OPTIONS" {
+                return RelayExchange.respond(conn, 200, "", extraHeaders: ProxyRelayLAN.preflightHeaders)
+            }
+            remote = signed
+            rewriteURL = { lan.url(for: $0, port: port) }
+        } else {
+            remote = Self.remoteURL(fromPath: path)
+        }
+        guard method == "GET" || method == "HEAD" else { return RelayExchange.respond(conn, 405, "method not allowed") }
+        guard let remote else { return RelayExchange.respond(conn, 404, "not a relay URL") }
         var range: String?
         for l in lines {
             if let c = l.firstIndex(of: ":"), l[..<c].lowercased() == "range" {
@@ -234,7 +370,8 @@ public final class ProxyRelay: @unchecked Sendable {
         if let range { req.setValue(range, forHTTPHeaderField: "Range") }
         req.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
         record(request: remote.host)
-        let ex = RelayExchange(relay: self, conn: conn, head: method == "HEAD", config: context.1, headers: context.2)
+        let ex = RelayExchange(relay: self, conn: conn, head: method == "HEAD", config: context.1, headers: context.2,
+                               rewriteURL: rewriteURL, responseHeaders: lan == nil ? "" : ProxyRelayLAN.corsHeaders)
         let task = context.0.dataTask(with: req)
         task.delegate = ex
         ex.task = task
@@ -242,7 +379,7 @@ public final class ProxyRelay: @unchecked Sendable {
             switch st {
             case .failed, .cancelled:
                 ex?.clientGone()
-                if let conn { _ = self?.lock.withLock { self?.clients.removeValue(forKey: ObjectIdentifier(conn)) } }
+                if let conn { self?.clients.removeValue(forKey: ObjectIdentifier(conn)) }
             default: break
             }
         }
@@ -259,6 +396,8 @@ final class RelayExchange: NSObject, URLSessionDataDelegate, @unchecked Sendable
     let isHead: Bool
     let config: ProxyConfig?
     let headers: [String: String]
+    private let rewriteURL: (URL) -> URL
+    private let responseHeaders: String
     var task: URLSessionTask?
     private var httpTransport: ProxyHTTPTransport?
     private var usesHTTPTransport = false
@@ -279,9 +418,12 @@ final class RelayExchange: NSObject, URLSessionDataDelegate, @unchecked Sendable
     private static let highWater = 1_000_000
     private static let lowWater = 250_000
 
-    init(relay: ProxyRelay, conn: NWConnection, head: Bool, config: ProxyConfig?, headers: [String: String]) {
+    init(relay: ProxyRelay, conn: NWConnection, head: Bool, config: ProxyConfig?, headers: [String: String],
+         rewriteURL: ((URL) -> URL)? = nil, responseHeaders: String = "") {
         self.relay = relay; self.conn = conn; self.isHead = head
         self.config = config; self.headers = headers
+        self.rewriteURL = rewriteURL ?? relay.localURL(for:)
+        self.responseHeaders = responseHeaders
     }
 
     func clientGone() {
@@ -290,9 +432,13 @@ final class RelayExchange: NSObject, URLSessionDataDelegate, @unchecked Sendable
         httpTransport?.cancel()
     }
 
-    static func fail(_ conn: NWConnection, _ code: Int, _ msg: String) {
+    private func fail(_ code: Int, _ msg: String) {
+        Self.respond(conn, code, msg, extraHeaders: responseHeaders)
+    }
+
+    static func respond(_ conn: NWConnection, _ code: Int, _ msg: String, extraHeaders: String = "") {
         let body = Data(msg.utf8)
-        let head = "HTTP/1.1 \(code) \(HTTPURLResponse.localizedString(forStatusCode: code))\r\nContent-Type: text/plain\r\nContent-Length: \(body.count)\r\nConnection: close\r\n\r\n"
+        let head = "HTTP/1.1 \(code) \(HTTPURLResponse.localizedString(forStatusCode: code))\r\nContent-Type: text/plain\r\nContent-Length: \(body.count)\r\n\(extraHeaders)Connection: close\r\n\r\n"
         conn.send(content: Data(head.utf8) + body, contentContext: .finalMessage, isComplete: true, completion: .contentProcessed { _ in conn.cancel() })
     }
 
@@ -331,7 +477,7 @@ final class RelayExchange: NSObject, URLSessionDataDelegate, @unchecked Sendable
     private func redirectHTTP(request: URLRequest, to target: URL) {
         guard redirects < 5, ["http", "https"].contains(target.scheme), target.user == nil, target.password == nil else {
             httpTransport?.cancel()
-            Self.fail(conn, 502, "Unsupported stream redirect")
+            fail(502, "Unsupported stream redirect")
             return
         }
         redirects += 1
@@ -433,17 +579,18 @@ final class RelayExchange: NSObject, URLSessionDataDelegate, @unchecked Sendable
             var msg = "\(host): \(ns.domain) \(ns.code)"
             if (ns.domain == NSPOSIXErrorDomain && ns.code == 80) || (ns.domain == NSURLErrorDomain && ns.code == NSURLErrorUserAuthenticationRequired) { relay.recordAuthenticationFailure() }
             if ns.domain == NSPOSIXErrorDomain && ns.code == 80 { msg = "\(host): proxy authentication failed (credentials rejected by proxy): \(msg)" }
-            if ns.domain == NSURLErrorDomain && ns.code == NSURLErrorCancelled && relay.stats.errors.contains(where: { $0.hasPrefix("proxy authentication required") }) { return Self.fail(conn, 502, "proxy authentication required (407)") }
+            if ns.domain == NSURLErrorDomain && ns.code == NSURLErrorCancelled && relay.stats.errors.contains(where: { $0.hasPrefix("proxy authentication required") }) { return fail(502, "proxy authentication required (407)") }
             relay.record(error: msg)
-            if response == nil { Self.fail(conn, 502, msg) } else { conn.cancel() }
+            if response == nil { fail(502, msg) } else { conn.cancel() }
             return
         }
-        guard let http = response else { Self.fail(conn, 502, "no response"); return }
+        guard let http = response else { fail(502, "no response"); return }
         switch mode {
-        case .playlist, .undecided where HLSPlaylistRewriter.looksLikePlaylist(buffer):
+        case .playlist,
+             .undecided where HLSPlaylistRewriter.looksLikePlaylist(buffer):
             let text = String(data: buffer, encoding: .utf8) ?? String(decoding: buffer, as: UTF8.self)
             let base = http.url ?? task.originalRequest?.url ?? URL(string: "http://invalid/")!
-            let out = HLSPlaylistRewriter.rewrite(text, base: base) { self.relay.localURL(for: $0) }
+            let out = HLSPlaylistRewriter.rewrite(text, base: base, map: rewriteURL)
             let body = Data(out.utf8)
             sendHead(http, length: body.count, contentType: "application/vnd.apple.mpegurl")
             sendBody(body)
@@ -471,7 +618,7 @@ final class RelayExchange: NSObject, URLSessionDataDelegate, @unchecked Sendable
         } else if http.value(forHTTPHeaderField: "Content-Encoding") == nil, let cl = http.value(forHTTPHeaderField: "Content-Length") {
             s += "Content-Length: \(cl)\r\n"
         }
-        s += "Connection: close\r\n\r\n"
+        s += responseHeaders + "Connection: close\r\n\r\n"
         conn.send(content: Data(s.utf8), completion: .contentProcessed { _ in })
     }
 

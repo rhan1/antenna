@@ -144,6 +144,13 @@ final class PlayerController: ObservableObject {
         regionRouter?.stop()
     }
 
+    /// Cancel all retries and frame production without discarding the current channel or region provider.
+    func suspendForCasting() {
+        apply(machine.handle(.stop))
+        player.isMuted = true
+        mpvEngine?.setAudio(muted: true, volume: 0)
+    }
+
     // MARK: - State machine plumbing
 
     private func apply(_ actions: [PlaybackStateMachine.Action]) {

@@ -54,6 +54,11 @@ final class FullScreenProof {
         self.continuity = continuity
         started = true
         let initial = ScreenGeometry.topLeftRect(fromAppKit: window.frame)
+        guard let expectedDisplay = ScreenGeometry.display(containing: window.frame),
+              expectedDisplay.frame.origin != .zero || delegate.options.allowsPrimaryDisplayForProof else {
+            failure = "Full-screen proof requires the secondary display"
+            return
+        }
         let style = window.styleMask
         let initialItem = delegate.model.playerController.player.currentItem
         let initialPlayer = delegate.model.playerController.player
@@ -74,10 +79,10 @@ final class FullScreenProof {
             let safe = FullScreenLayout.safeRect(in: root.bounds, insets: root.fullScreenSafeInsets)
             let picture = root.videoRectForShot
             let fullFrame = ScreenGeometry.topLeftRect(fromAppKit: window.frame)
-            let display = window.screen.map { ScreenGeometry.topLeftRect(fromAppKit: $0.frame) }
+            let display = ScreenGeometry.topLeftRect(fromAppKit: expectedDisplay.frame)
             let persisted = delegate.model.prefs.savedFrame
             let fullScreenCorrect = controller.isFullScreen && window.isPlayerFullScreen && root.isPlayerFullScreen &&
-                window.frame.size == window.screen?.frame.size && fullFrame == display &&
+                window.frame.size == expectedDisplay.frame.size && fullFrame == display &&
                 root.layer?.cornerRadius == 0 && !window.hasShadow && window.level == .normal &&
                 safe.contains(picture) && abs(picture.width / max(1, picture.height) - 16 / 9) < 0.0001 &&
                 persisted == initial
