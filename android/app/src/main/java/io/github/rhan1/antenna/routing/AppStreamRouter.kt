@@ -21,20 +21,9 @@ class AppStreamRouter(context: Context, val store: RoutingSettingsStore, private
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     init { scope.launch { while (isActive) { runCatching { directClient.newCall(Request.Builder().url(countryUrl).build()).execute().use { if (it.isSuccessful) currentCountry = it.body.string().trim().takeIf { c -> c.matches(Regex("[A-Za-z]{2}")) } } }; delay(10 * 60 * 1000L) } } }
     override fun decide(channel: Channel, availability: List<StreamAvailability>, directFailureStatus: Int?): RouteDecision {
-        val s = store.settings.value
-        fun direct(reason: String) = RouteDecision(Route.Direct, reason)
-        if (!s.routeBlocked || !s.hasProvider) return direct("Region routing is off")
-        val country = channel.country?.trim()?.takeIf { it.isNotEmpty() } ?: return direct("Channel has no country")
-        val target = normalizedCountryCode(country)
-        val name = Locale("", target).getDisplayCountry(Locale.US).ifEmpty { target }
-        if (currentCountry?.let { normalizedCountryCode(it) } == target) return direct("Already in $name")
-        fun via(reason: String) = RouteDecision(Route.ViaProxy(target), "$reason; playing via $name")
-        if (directFailureStatus in listOf(401, 403, 451)) return via("Blocked here (HTTP $directFailureStatus)")
-        if (availability.any { it.status == StreamStatus.OK }) return direct("Plays from here")
-        if (availability.any { it.status == StreamStatus.BLOCKED }) return via("Blocked here")
-        if (availability.any { a -> a.labels.any { it.contains("geo-blocked", true) || it.contains("geo blocked", true) } }) return via("Geo-blocked")
-        return direct("Not blocked")
+        return routingDecision(store.settings.value, channel.country, availability, directFailureStatus, currentCountry)
     }
+
     override suspend fun proxyFor(countryCode: String): ProxyConfig? {
         val s = store.settings.value
         return when (s.provider) {
@@ -53,6 +42,21 @@ class AppStreamRouter(context: Context, val store: RoutingSettingsStore, private
             "Works — ${Locale("", code).getDisplayCountry(Locale.US).ifEmpty { code }} (exit $code)"
         }.recoverCatching { throw IllegalStateException("Proxy check failed; check settings and connectivity") }
     }
+}
+
+internal fun routingDecision(s: RoutingSettings, country: String?, availability: List<StreamAvailability>, directFailureStatus: Int?, currentCountry: String?): RouteDecision {
+    fun direct(reason: String) = RouteDecision(Route.Direct, reason)
+    if (!s.routeBlocked || !s.hasProvider) return direct("Region routing is off")
+    val raw = country?.trim()?.takeIf { it.isNotEmpty() } ?: return direct("Channel has no country")
+    val target = normalizedCountryCode(raw)
+    val name = Locale("", target).getDisplayCountry(Locale.US).ifEmpty { target }
+    if (currentCountry?.let { normalizedCountryCode(it) } == target) return direct("Already in $name")
+    fun via(reason: String) = RouteDecision(Route.ViaProxy(target), "$reason; playing via $name")
+    if (directFailureStatus in listOf(401, 403, 451)) return via("Blocked here (HTTP $directFailureStatus)")
+    if (availability.any { it.status == StreamStatus.OK }) return direct("Plays from here")
+    if (availability.any { it.status == StreamStatus.BLOCKED }) return via("Blocked here")
+    if (availability.any { a -> a.labels.any { it.contains("geo-blocked", true) || it.contains("geo blocked", true) } }) return via("Geo-blocked")
+    return direct("Not blocked")
 }
 
 // Decision: use a per-client TLS-wrapping socket factory for HTTPS proxies; SOCKS authentication requires a process-wide JVM authenticator, scoped to registered proxy endpoints.

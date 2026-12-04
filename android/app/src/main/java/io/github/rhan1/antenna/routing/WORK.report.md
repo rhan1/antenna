@@ -1,2 +1,2 @@
-NOT-DONE: Settings store, validation, Nord directory and stream router implemented. CompileReleaseKotlin passed. UI, instrumented tests, JVM tests and acceptance gates in progress.
+NOT-DONE: Settings store, validation, Nord directory, stream router, settings UI and instrumented helpers implemented. A compile of the first two increments passed; full build and JVM tests are running. Android UI visual verification is the manager's; no browser/device used.
 Decision: HTTPS proxy uses a TLS-wrapping socket factory; SOCKS authentication uses a JVM authenticator scoped to registered proxy endpoints.
