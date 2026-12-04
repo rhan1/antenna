@@ -48,7 +48,11 @@ class NordProxyDirectory(
     companion object {
         private fun tlsReachable(host: String, port: Int): Boolean = runCatching {
             (SSLSocketFactory.getDefault().createSocket() as SSLSocket).use { s ->
-                s.connect(InetSocketAddress(host, port), 6000); s.soTimeout = 6000
+                val deadline = System.nanoTime() + 6_000_000_000L
+                s.connect(InetSocketAddress(host, port), 6000)
+                val remaining = ((deadline - System.nanoTime()) / 1_000_000).toInt()
+                check(remaining > 0) { "Proxy connection timed out" }
+                s.soTimeout = remaining
                 s.sslParameters = s.sslParameters.apply { endpointIdentificationAlgorithm = "HTTPS" }
                 s.startHandshake()
             }; true
