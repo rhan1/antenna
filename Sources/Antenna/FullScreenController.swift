@@ -58,7 +58,9 @@ final class FullScreenController {
         window.hasShadow = false
         window.backgroundColor = .black
         root.isPlayerFullScreen = true
-        if !selfTest { NSApp.presentationOptions = [.autoHideMenuBar, .autoHideDock] }
+        // Cover the menu bar and Dock with the window level instead of NSApp.presentationOptions:
+        // changing presentation options makes AppKit re-fit every window mid-frame-change and it traps (crash 2026-12-05).
+        window.level = NSWindow.Level(rawValue: NSWindow.Level.mainMenu.rawValue + 1)
         fit(screen)
         onChange(true)
     }
@@ -71,7 +73,6 @@ final class FullScreenController {
         let frame = displayAttached || selfTest ? savedFrame : ScreenGeometry.appKitRect(fromTopLeft:
             FrameRules.launchFrame(saved: nil, displays: ScreenGeometry.displays))
         // Keep isPlayerFullScreen true until the exact floating geometry is restored.
-        if !selfTest { NSApp.presentationOptions = savedPresentation }
         root.fullScreenSafeInsets = .init()
         root.isPlayerFullScreen = false
         window.contentAspectRatio = savedAspect
