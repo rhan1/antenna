@@ -12,8 +12,8 @@ class ImportCredentialsTest {
     @Test fun importCredentials() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val automation = instrumentation.uiAutomation
-        val text = automation.executeShellCommand("cat /data/local/tmp/antenna-nord.json").use { android.os.ParcelFileDescriptor.AutoCloseInputStream(it).bufferedReader().readText() }
         try {
+            val text = automation.executeShellCommand("cat /data/local/tmp/antenna-nord.json").use { android.os.ParcelFileDescriptor.AutoCloseInputStream(it).bufferedReader().readText() }
             val json = JSONObject(text)
             val store = RoutingSettingsStore(instrumentation.targetContext)
             store.importNord(json.getString("username"), json.getString("password"), true)
