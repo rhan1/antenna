@@ -28,6 +28,8 @@ class AntennaRepository(context: Context) {
     val index: StateFlow<DirectoryIndex> = mutableIndex
     private val mutableCachedLoaded = MutableStateFlow(false)
     val cachedLoaded: StateFlow<Boolean> = mutableCachedLoaded
+    private val mutableReady = MutableStateFlow(false)
+    val ready: StateFlow<Boolean> = mutableReady
     private val mutableLoading = MutableStateFlow(false)
     val loading: StateFlow<Boolean> = mutableLoading
     private suspend fun setSnapshot(snapshot: CatalogStore.Snapshot) = withContext(Dispatchers.Default) {
@@ -47,11 +49,12 @@ class AntennaRepository(context: Context) {
                 popular = runCatching { PopularityCatalog.parse(appContext.assets.open("popular.json").bufferedReader().use { it.readText() }) }.getOrDefault(PopularityCatalog())
             }
             setSnapshot(withContext(Dispatchers.IO) { store.loadCached() })
+            mutableReady.value = catalog.value.fetchedAtMillis != null
             mutableCachedLoaded.value = true
             if (withContext(Dispatchers.IO) { store.needsRefresh() }) {
-                try { setSnapshot(store.refresh()) }
+                try { setSnapshot(store.refresh()); mutableReady.value = true }
                 catch (e: kotlinx.coroutines.CancellationException) { throw e }
-                catch (_: Exception) { AntennaLog.event("catalog refresh failed"); return }
+                catch (_: Exception) { AntennaLog.event("catalog refresh failed"); mutableReady.value = true; return }
             }
             AntennaLog.event("catalog ready channels=${catalog.value.channels.size} ms=${(System.nanoTime() - startedAt) / 1_000_000}")
         } finally { mutableLoading.value = false }

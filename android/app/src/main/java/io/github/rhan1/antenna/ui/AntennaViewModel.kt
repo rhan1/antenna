@@ -3,7 +3,9 @@ package io.github.rhan1.antenna.ui
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import io.github.rhan1.antenna.AntennaLog
 import io.github.rhan1.antenna.core.Channel
+import io.github.rhan1.antenna.core.LaunchResolver
 import io.github.rhan1.antenna.core.Seed
 import io.github.rhan1.antenna.data.AntennaRepository
 import io.github.rhan1.antenna.player.AntennaPlayer
@@ -23,7 +25,7 @@ class AntennaViewModel(application: Application) : AndroidViewModel(application)
     val player = AntennaPlayer(application, router, repository.availability::availability,
         { id, succeeded, status ->
             repository.availability.recordPlayback(id, succeeded, status)
-            if (succeeded) {
+            if (succeeded && launchResolver?.shouldRecordPlaying(id) == true) {
                 prefs.lastChannelId = id
                 prefs.noteWatched(id)
             }
@@ -32,7 +34,8 @@ class AntennaViewModel(application: Application) : AndroidViewModel(application)
     val current = mutableCurrent.asStateFlow()
     private var configured = false
     private var forceMuted = false
-    private var launchId = Seed.FIRST_LAUNCH_CHANNEL_ID
+    private var launchResolver: LaunchResolver? = null
+    private var launchLogged = false
     private var started = false
     private var released = false
 
@@ -41,31 +44,31 @@ class AntennaViewModel(application: Application) : AndroidViewModel(application)
         configured = true
         forceMuted = muted
         // A first launch can play immediately, before the remote catalog exists.
-        launchId = channelId ?: prefs.lastChannelId ?: Seed.channels.first().id
+        launchResolver = LaunchResolver(channelId ?: prefs.lastChannelId ?: Seed.channels.first().id)
         player.setMuted(muted || prefs.muted)
         viewModelScope.launch {
-            combine(repository.cachedLoaded, repository.loading, repository.catalog) { cached, loading, _ ->
-                cached to loading
-            }.collect { (cached, loading) ->
-                if (cached && started && mutableCurrent.value == null) {
-                    val channel = repository.channel(launchId)
-                        ?: if (!loading) fallbackChannel() else null
-                    channel?.let(::play)
-                }
-            }
+            combine(repository.ready, repository.catalog) { ready, _ -> ready }
+                .collect { resolveLaunch() }
         }
         viewModelScope.launch { repository.start() }
     }
 
-    private fun fallbackChannel(): Channel = repository.channel(Seed.FIRST_LAUNCH_CHANNEL_ID) ?: Seed.channels.first()
+    private fun resolveLaunch() {
+        if (!started || released) return
+        val resolver = launchResolver ?: return
+        resolver.update(repository.ready.value, repository::channel)?.let { select(it.channel) }
+        if (!launchLogged) resolver.resolution?.let {
+            AntennaLog.event("launch target=${it.targetId} resolved=${it.resolved} provisional=${it.provisionalId ?: "none"}")
+            launchLogged = true
+        }
+    }
 
     fun start() {
         if (released) return
         started = true
-        val channel = mutableCurrent.value ?: if (repository.cachedLoaded.value) {
-            repository.channel(launchId) ?: if (!repository.loading.value) fallbackChannel() else null
-        } else null
-        channel?.let(::play)
+        val previous = mutableCurrent.value
+        resolveLaunch()
+        if (previous != null && mutableCurrent.value === previous) player.play(previous)
     }
 
     fun stop() {
@@ -74,6 +77,11 @@ class AntennaViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun play(channel: Channel) {
+        launchResolver?.choose(channel)
+        select(channel)
+    }
+
+    private fun select(channel: Channel) {
         mutableCurrent.value = channel
         if (started && !released) player.play(channel)
     }
