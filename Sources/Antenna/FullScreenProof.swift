@@ -83,7 +83,8 @@ final class FullScreenProof {
             let persisted = delegate.model.prefs.savedFrame
             let fullScreenCorrect = controller.isFullScreen && window.isPlayerFullScreen && root.isPlayerFullScreen &&
                 window.frame.size == expectedDisplay.frame.size && fullFrame == display &&
-                root.layer?.cornerRadius == 0 && !window.hasShadow && window.level == .normal &&
+                root.layer?.cornerRadius == 0 && !window.hasShadow &&
+                window.level == NSWindow.Level(rawValue: NSWindow.Level.mainMenu.rawValue + 1) &&
                 safe.contains(picture) && abs(picture.width / max(1, picture.height) - 16 / 9) < 0.0001 &&
                 persisted == initial
             // Leave the first expansion visible for the app's own scheduled --shot.
