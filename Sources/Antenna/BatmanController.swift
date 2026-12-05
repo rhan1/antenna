@@ -214,7 +214,7 @@ final class BatmanController: NSObject {
         onChange()
         restorationTask = Task { [weak self] in
             guard let self, let before = self.before else { return }
-            let deadline = Date().addingTimeInterval(8)
+            let deadline = Date().addingTimeInterval(20) // a 4K (libmpv) restart can take over 10 s
             var after = BatmanNormalPlayerState(window: self.normalWindow, model: self.model)
             while after.playing != before.playing && Date() < deadline {
                 try? await Task.sleep(for: .milliseconds(100))
@@ -427,10 +427,26 @@ final class BatmanController: NSObject {
         onChange()
     }
 
+    /// Seconds an audible tile may take to show broadcast captions before live transcription takes over.
+    static let broadcastCaptionGrace: TimeInterval = 8
+
     private func updateTranscription() {
         guard isActive, model.prefs.batmanCaptions, let index = audibleIndex, tiles.indices.contains(index),
-              tiles[index].legibleResolved, !tiles[index].hasLegibleGroup, let item = tiles[index].player.currentItem else {
+              tiles[index].legibleResolved, !tiles[index].receivedBroadcastCaption,
+              let item = tiles[index].player.currentItem else {
             stopTranscription(); return
+        }
+        // A legible group may exist but stay empty; give broadcast captions a short grace period first.
+        if tiles[index].hasLegibleGroup, let since = tiles[index].captionsEnabledAt {
+            let wait = Self.broadcastCaptionGrace - Date().timeIntervalSince(since)
+            if wait > 0 {
+                let generation = sessionGeneration
+                DispatchQueue.main.asyncAfter(deadline: .now() + wait + 0.1) { [weak self] in
+                    guard let self, self.sessionGeneration == generation else { return }
+                    self.updateTranscription()
+                }
+                return
+            }
         }
         let key = ObjectIdentifier(item)
         guard transcriptionKey != key else { return }
@@ -451,6 +467,7 @@ final class BatmanController: NSObject {
             }
             transcriber = service
             transcribingIndex = index
+            BatmanProof.event("transcription started on tile \(index) (\(language))")
             service.onText = { [weak self, weak tile] text in
                 guard let self, self.transcriptionGeneration == generation, self.model.prefs.batmanCaptions,
                       self.audibleIndex == index, let tile, tile.player.currentItem === item else { return }
@@ -551,7 +568,8 @@ final class BatmanController: NSObject {
         fields["batmanTilesUnavailable"] = tiles.filter(\.unavailable).map(\.index)
         fields["batmanAudibleIndex"] = audibleIndex ?? -1
         fields["batmanEnlargedIndex"] = enlargedIndex ?? -1
-        fields["batmanCaptionTiles"] = tiles.filter(\.receivedCaption).map(\.index)
+        fields["batmanCaptionTiles"] = tiles.filter(\.receivedBroadcastCaption).map(\.index)
+        fields["batmanCaptionChannels"] = tiles.filter(\.receivedBroadcastCaption).map { $0.channel?.id ?? "" }
         fields["batmanLegibleTiles"] = tiles.filter(\.hasLegibleGroup).map(\.index)
         fields["batmanTranscribingIndex"] = transcribingIndex ?? -1
         fields["batmanTranscript"] = savedTranscript + (transcriber?.transcript ?? [])

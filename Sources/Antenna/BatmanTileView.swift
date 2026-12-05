@@ -32,6 +32,11 @@ final class BatmanTileView: NSView, AVPlayerItemLegibleOutputPushDelegate {
     private(set) var hasLegibleGroup = false
     private(set) var legibleResolved = false
     private(set) var receivedCaption = false
+    /// Broadcast caption text (WebVTT / CEA-608) actually arrived for the current item. HLS items often expose a
+    /// legible group with nothing in it, so this, not the group, decides whether live transcription is needed.
+    private(set) var receivedBroadcastCaption = false
+    /// When captions were last enabled on the current item (grace period before falling back to transcription).
+    private(set) var captionsEnabledAt: Date?
     private(set) var stallCount = 0
     private(set) var playbackErrors: [String] = []
     private var firstPlayingMediaTime: Double?
@@ -228,6 +233,8 @@ final class BatmanTileView: NSView, AVPlayerItemLegibleOutputPushDelegate {
         legibleGroup = nil
         hasLegibleGroup = false
         legibleResolved = false
+        receivedBroadcastCaption = false
+        captionsEnabledAt = captionsEnabled ? Date() : nil
         hadPlayed = false
         firstPlayingMediaTime = nil
         showCaption("")
@@ -349,6 +356,7 @@ final class BatmanTileView: NSView, AVPlayerItemLegibleOutputPushDelegate {
 
     func setCaptions(_ enabled: Bool) {
         captionsEnabled = enabled
+        captionsEnabledAt = enabled ? Date() : nil
         configureCaptions()
     }
 
@@ -378,7 +386,13 @@ final class BatmanTileView: NSView, AVPlayerItemLegibleOutputPushDelegate {
                        nativeSampleBuffers: [Any], forItemTime itemTime: CMTime) {
         MainActor.assumeIsolated {
             guard output === legibleOutput, captionsEnabled else { return }
-            showCaption(strings.map(\.string).joined(separator: "\n"))
+            let text = strings.map(\.string).joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+            if !text.isEmpty && !receivedBroadcastCaption {
+                receivedBroadcastCaption = true
+                BatmanProof.event("tile \(index) broadcast captions arrived")
+                onCaptionAvailabilityChanged?(index)
+            }
+            showCaption(text)
         }
     }
 
