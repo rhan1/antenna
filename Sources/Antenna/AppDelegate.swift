@@ -21,6 +21,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     var onFullScreenPlaybackRequirementChanged: (Bool) -> Void = { _ in }
     var fullScreenProof: FullScreenProof?
     private var fullScreenMenuItem: NSMenuItem?
+    private(set) var batmanController: BatmanController?
+    private var batmanMenuItem: NSMenuItem?
+    private var batmanCaptionsMenuItem: NSMenuItem?
+    private var finishingSelfTest = false
+    private var batmanResult: [String: Any]?
     private var guideModel: GuideModel?
     private(set) var guideController: GuideWindowController?
     private(set) var quickSwitchController: QuickSwitchController?
@@ -190,6 +195,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             root.onOpenGuide = { [weak self] in self?.openGuide(nil) }
             root.onQuickSwitch = { [weak self] in self?.openQuickSwitch(nil) }
             root.onToggleFullScreen = { [weak self] in self?.togglePlayerFullScreen(nil) }
+            root.onToggleBatman = { [weak self] in self?.toggleBatmanMode(nil) }
             w.contentView = root
             w.delegate = self
             w.setFrame(frame, display: false)
@@ -251,6 +257,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let gm = GuideModel(app: model, dataDir: dataDir, offline: options.offlineCatalog, guideStore: guideStore)
         let g = GuideWindowController(guide: gm)
         g.onPopOut = { [weak self] in self?.popOutPlayer() }
+        g.onToggleBatman = { [weak self] in self?.toggleBatmanMode(nil) }
         guideModel = gm
         guideController = g
         return g
@@ -312,15 +319,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         if guideController?.isOpen == true { popOutPlayer() } else { openGuide(sender) }
     }
 
+    private func ensureQuickSwitchController() -> QuickSwitchController {
+        if let controller = quickSwitchController { return controller }
+        let gm = guideModel
+        let controller = QuickSwitchController(
+            model: model,
+            nowTitle: { [weak self] c in (gm ?? self?.guideModel)?.current(for: c)?.title },
+            flag: { [weak self] code in self?.model.catalog.countries.first { $0.code == code }?.flag ?? "" },
+            openGuide: { [weak self] in self?.openGuide(nil) })
+        quickSwitchController = controller
+        return controller
+    }
+
     @objc func openQuickSwitch(_ sender: Any?) {
-        if quickSwitchController == nil {
-            let gm = guideModel
-            quickSwitchController = QuickSwitchController(
-                model: model,
-                nowTitle: { [weak self] c in (gm ?? self?.guideModel)?.current(for: c)?.title },
-                flag: { [weak self] code in self?.model.catalog.countries.first { $0.code == code }?.flag ?? "" },
-                openGuide: { [weak self] in self?.openGuide(nil) })
-        }
+        if let controller = batmanController, controller.isActive { controller.showQuickSwitch(); return }
+        _ = ensureQuickSwitchController()
         let referenceWindow = guideController?.isOpen == true ? guideController?.window : playerWindow
         let screen = referenceWindow.flatMap { ScreenGeometry.display(containing: $0.frame) }
         if options.isSelfTest {
@@ -347,6 +360,47 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     @objc func togglePlayerFullScreen(_ sender: Any?) {
         if guideController?.isOpen == true { popOutPlayer() }
         fullScreenController?.toggle()
+    }
+
+    @objc func toggleBatmanMode(_ sender: Any?) {
+        if batmanController == nil {
+            if playerWindow == nil { showPlayerWindow(activate: false) }
+            guard let window = playerWindow, let root = rootView else { return }
+            let controller = BatmanController(model: model, window: window, root: root, options: options,
+                prepareEntry: { [weak self] in
+                    guard let self else { return }
+                    if self.guideController?.isOpen == true { self.popOutPlayer() }
+                    self.fullScreenController?.exit()
+                }, quickSwitch: { [unowned self] in self.ensureQuickSwitchController() })
+            controller.makeTranscriber = { [weak controller] language in
+                guard await BatmanTranscriber.supports(language: language),
+                      let service = BatmanTranscriber(language: language) else { return nil }
+                if let controller, let index = controller.audibleIndex, controller.tiles.indices.contains(index) {
+                    let tile = controller.tiles[index]
+                    if let url = (tile.player.currentItem?.asset as? AVURLAsset)?.url {
+                        service.httpHeaders = tile.channel?.streams.first { $0.url == url }?.httpHeaders ?? [:]
+                    }
+                }
+                return service
+            }
+            controller.onChange = { [weak self] in self?.updateBatmanMenus() }
+            controller.pressButtonForProof = { [weak self] in self?.rootView?.onToggleBatman() }
+            controller.onLaunchError = { [weak self] in self?.launchErrors.append($0) }
+            batmanController = controller
+        }
+        batmanController?.toggle()
+        updateBatmanMenus()
+    }
+
+    @objc func toggleBatmanCaptions(_ sender: Any?) {
+        if let controller = batmanController { controller.toggleCaptions() }
+        else { model.prefs.batmanCaptions.toggle() }
+        updateBatmanMenus()
+    }
+
+    private func updateBatmanMenus() {
+        batmanMenuItem?.state = batmanController?.isActive == true ? .on : .off
+        batmanCaptionsMenuItem?.state = model.prefs.batmanCaptions ? .on : .off
     }
 
     @objc func actualSize(_ sender: Any?) { resizePlayer(to: FrameRules.defaultSize) }
@@ -404,6 +458,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         fullScreen.keyEquivalentModifierMask = [.control, .command]
         fullScreen.target = self
         fullScreenMenuItem = fullScreen
+        view.addItem(.separator())
+        let batman = view.addItem(withTitle: "Batman Mode", action: #selector(toggleBatmanMode(_:)), keyEquivalent: "b")
+        batman.keyEquivalentModifierMask = [.command]
+        batman.target = self
+        batmanMenuItem = batman
+        let captions = view.addItem(withTitle: "Show Captions", action: #selector(toggleBatmanCaptions(_:)), keyEquivalent: "")
+        captions.target = self
+        batmanCaptionsMenuItem = captions
+        updateBatmanMenus()
         viewItem.submenu = view
         main.addItem(viewItem)
 
@@ -470,6 +533,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
         let menu = NSMenu()
+        let batman = menu.addItem(withTitle: "Batman Mode", action: #selector(toggleBatmanMode(_:)), keyEquivalent: "")
+        batman.target = self
+        batman.state = batmanController?.isActive == true ? .on : .off
+        menu.addItem(.separator())
         if model.casting.isActive {
             let stop = NSMenuItem(title: "Stop Casting", action: #selector(stopCasting(_:)), keyEquivalent: "")
             stop.target = self
@@ -515,11 +582,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     private func runSelfTest() {
         let seconds = options.selfTestSeconds ?? 30
+        if options.batman {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+                guard let self, !self.finishingSelfTest else { return }
+                // Enter once the normal player is playing (max 20 s) so the exact-restore comparison is meaningful.
+                GuideModel.whenPlaying(self.model.playerController, maxWait: 20) { [weak self] in
+                    guard let self, !self.finishingSelfTest else { return }
+                    // --batman-via-button drives the hover bar button's own action closure (no synthesized clicks).
+                    if self.options.batmanViaButton { self.rootView?.onToggleBatman() } else { self.toggleBatmanMode(nil) }
+                }
+            }
+        }
         if let at = options.fullScreenAt, at.isFinite, at >= 0 {
             DispatchQueue.main.asyncAfter(deadline: .now() + at) { [self] in
                 guard options.muted, let window = playerWindow,
                       let screen = ScreenGeometry.display(containing: window.frame),
-                      screen.frame.origin != .zero else {
+                      screen.frame.origin != .zero || options.allowsPrimaryDisplayForProof else {
                     launchErrors.append("Full-screen hover proof requires muted playback on the secondary display.")
                     return
                 }
@@ -623,8 +701,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private var jumpSplits: [[Double]] = []
     private var filterTimingMs: Double = -1
 
-    /// The window a `--shot` captures: the open quick switch panel, else the guide, else the player.
+    /// Batman's live layer wall takes priority; otherwise Quick Switch, the guide, then the player.
     private func shotTargetWindow() -> NSWindow? {
+        if let wall = batmanController?.window { return wall }
         if options.settingsPreview != nil, let window = regionSettings?.controller?.window { return window }
         if let q = quickSwitchController, q.isOpen, let w = q.panelWindow { return w }
         if let g = guideController, g.isOpen { return g.window }
@@ -634,6 +713,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     /// Writes the window's own image; the live picture is composited from the last decoded frame
     /// (the IOSurface-backed video layer does not render through cacheDisplay).
     private func writeShot(_ w: NSWindow, to path: String) -> Bool {
+        if w === batmanController?.window {
+            try? FileManager.default.removeItem(atPath: path)
+            Self.captureWindow(w.windowNumber, to: path)
+            return NSImage(contentsOfFile: path) != nil
+        }
         if options.isSelfTest, let proof = castProof, proof.menuIsOpenForCapture {
             // Query public window metadata, then capture only this process's popup
             // overlapping the test player. Never capture the desktop or another app.
@@ -682,6 +766,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     private func finishSelfTest() {
+        guard !finishingSelfTest else { return }
+        finishingSelfTest = true
+        Task { [self] in
+            if let controller = batmanController { batmanResult = await controller.finishProof() }
+            writeSelfTestResult()
+        }
+    }
+
+    private func writeSelfTestResult() {
         if requestedChannelPending {
             requestedChannelPending = false
             launchErrors.append("Requested channel could not be resolved before the self-test ended.")
@@ -754,6 +847,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         if let c = continuity {
             result.merge(SelfTestGuide.fields(guide: self, quickSwitch: quickSwitchProbe, continuity: c)) { _, new in new }
         }
+        if let fields = batmanResult { result.merge(fields) { _, value in value } }
         if let proof = regionGateProof { result.merge(proof.fields()) { _, value in value } }
         if let proof = castProof { result.merge(proof.fields()) { _, value in value } }
         if let proof = fullScreenProof {
@@ -805,6 +899,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        batmanController?.exit()
         model?.stopPlayback()
         guard regionSettings != nil else { return .terminateNow }
         Task {

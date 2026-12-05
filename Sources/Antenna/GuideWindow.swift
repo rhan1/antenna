@@ -32,6 +32,7 @@ final class GuideWindowController: NSObject, NSWindowDelegate {
     let grid: GuideGridView
     /// Called when the window closes or "Pop out player" is pressed; the app delegate re-hosts the picture.
     var onPopOut: () -> Void = {}
+    var onToggleBatman: () -> Void = {}
     private(set) var dockedView: NSView?
     /// False until the window has a remembered frame; the first open then centers it on the player's display.
     private(set) var hasSavedFrame = false
@@ -60,6 +61,7 @@ final class GuideWindowController: NSObject, NSWindowDelegate {
         window.contentView = content
         window.delegate = self
         content.onPopOut = { [weak self] in self?.onPopOut() }
+        content.onToggleBatman = { [weak self] in self?.onToggleBatman() }
         // Frame remembered in the app's own defaults suite (self-test uses a temporary one), never NSWindow autosave.
         if let s = guide.app.prefs.defaults.string(forKey: Self.frameKey) {
             window.setFrame(from: s)
@@ -139,6 +141,7 @@ final class GuideContentView: NSView {
     private let filterBar: NSHostingView<GuideFilterBar>
     private let filterStrip = NSView()
     var onPopOut: () -> Void = {}
+    var onToggleBatman: () -> Void = {}
 
     static let margin: CGFloat = 20
     private var filterHeight: CGFloat = 76
@@ -154,7 +157,8 @@ final class GuideContentView: NSView {
             self.filterHeight = height
             self.needsLayout = true
         })
-        header.rootView = GuideHeaderView(guide: guide, app: guide.app, popOut: { [weak self] in self?.onPopOut() })
+        header.rootView = GuideHeaderView(guide: guide, app: guide.app, popOut: { [weak self] in self?.onPopOut() },
+                                          toggleBatman: { [weak self] in self?.onToggleBatman() })
         wantsLayer = true
         layer?.backgroundColor = GuideGridView.background.cgColor
         filterStrip.wantsLayer = true
@@ -224,6 +228,7 @@ struct GuideHeaderView: View {
     @ObservedObject var guide: GuideModel
     @ObservedObject var app: AppModel
     var popOut: () -> Void
+    var toggleBatman: () -> Void = {}
 
     private var selectedChannel: Channel? {
         guard let id = guide.selectedRowID else { return nil }
@@ -311,6 +316,7 @@ struct GuideHeaderView: View {
             CastButton(session: app.casting, showsTitle: true, isSelfTest: app.isSelfTest)
                 .frame(width: 64, height: 28)
                 .background(Capsule().fill(.white.opacity(0.1)))
+            BatmanButton(action: toggleBatman, showsTitle: true)
         }
     }
 

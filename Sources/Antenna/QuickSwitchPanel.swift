@@ -28,6 +28,7 @@ private final class QuickSwitchRow: NSView {
 
 @MainActor
 final class QuickSwitchController: NSObject, NSWindowDelegate, NSTextFieldDelegate {
+    var onPick: ((Channel) -> Void)?
     private let model: AppModel
     private let nowTitle: (Channel) -> String?
     private let flag: (String) -> String
@@ -105,18 +106,19 @@ final class QuickSwitchController: NSObject, NSWindowDelegate, NSTextFieldDelega
     var panelLevelRawValue: Int { isOpen ? panel.level.rawValue : 0 }
     var resultNames: [String] { results.map(\.name) }
 
-    func show(on screen: NSScreen?) {
+    func show(on screen: NSScreen?, level: NSWindow.Level = .floating) {
         self.screen = screen ?? NSScreen.main ?? NSScreen.screens.first
         field.stringValue = ""
         results = []
         selected = 0
         refresh()
-        panel.level = .floating
+        panel.level = level
         panel.makeKeyAndOrderFront(nil)
         panel.makeFirstResponder(field)
     }
 
     func close() {
+        onPick = nil
         panel.orderOut(nil)
         panel.level = .normal
     }
@@ -230,7 +232,9 @@ final class QuickSwitchController: NSObject, NSWindowDelegate, NSTextFieldDelega
 
     private func watch(_ index: Int) {
         guard results.indices.contains(index) else { return }
-        model.play(results[index]); close()
+        let channel = results[index]
+        if let onPick { onPick(channel) } else { model.play(channel) }
+        close()
     }
 
     @objc private func toggleRow(_ sender: NSButton) {
@@ -255,7 +259,7 @@ final class QuickSwitchController: NSObject, NSWindowDelegate, NSTextFieldDelega
         case 126: selected = max(0, selected - 1); render(); return true
         case 125: selected = min(max(0, results.count - 1), selected + 1); render(); return true
         case 36, 76:
-            if results.indices.contains(selected) { model.play(results[selected]); close() }
+            if results.indices.contains(selected) { watch(selected) }
             return true
         default: return false
         }

@@ -3,6 +3,13 @@ import Foundation
 
 /// Command-line options. Normal launches pass none; `--self-test` is for unattended proof runs.
 struct LaunchOptions {
+    var batman = false
+    var batmanSeconds: Double?
+    var batmanCaptions = false
+    var batmanFocus: Int?
+    var batmanEnlarge: Int?
+    var batmanHover: Int?
+    var batmanViaButton = false
     var selfTestSeconds: Double?
     var muted = false
     var allowPrimaryDisplay = false
@@ -84,6 +91,13 @@ struct LaunchOptions {
             case "--credentials-file": o.credentialsFile = value()
             case "--region-always-channel": o.regionAlwaysChannel = value()
             case "--settings-roundtrip": o.settingsRoundTrip = true
+            case "--batman": o.batman = true
+            case "--batman-seconds": o.batmanSeconds = value().flatMap(Double.init)
+            case "--batman-captions": o.batmanCaptions = true
+            case "--batman-focus": o.batmanFocus = value().flatMap(Int.init)
+            case "--batman-enlarge": o.batmanEnlarge = value().flatMap(Int.init)
+            case "--batman-hover": o.batmanHover = value().flatMap(Int.init)
+            case "--batman-via-button": o.batmanViaButton = true
             case "--self-test": o.selfTestSeconds = value().flatMap(Double.init)
             case "--muted": o.muted = true
             case "--allow-primary-display": o.allowPrimaryDisplay = true
@@ -161,6 +175,13 @@ struct LaunchOptions {
             i += 1
         }
         if !o.isSelfTest {
+            o.batman = false
+            o.batmanSeconds = nil
+            o.batmanCaptions = false
+            o.batmanFocus = nil
+            o.batmanEnlarge = nil
+            o.batmanHover = nil
+            o.batmanViaButton = false
             o.fullScreenAt = nil
             o.seedRecents = nil
         }
