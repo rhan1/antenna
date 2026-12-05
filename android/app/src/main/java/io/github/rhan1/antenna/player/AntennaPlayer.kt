@@ -110,7 +110,7 @@ class AntennaPlayer(context: Context, private val router: StreamRouter, private 
 
     private fun resetQuality() {
         capHeight = null
-        selector.setParameters(selector.buildUponParameters().setForceHighestSupportedBitrate(true).clearViewportSizeConstraints().clearVideoSizeConstraints().setExceedVideoConstraintsIfNecessary(true))
+        selector.setParameters(selector.buildUponParameters().setForceHighestSupportedBitrate(true).clearViewportSizeConstraints().clearVideoSizeConstraints().setExceedVideoConstraintsIfNecessary(true).setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true))
     }
     private fun startStream(client: OkHttpClient) {
         val channel = state.value.channel ?: return
