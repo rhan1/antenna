@@ -1,4 +1,5 @@
 <resources>
+    <color name="antenna_icon_background">#1F7377</color>
     <color name="antenna_background">#101417</color>
     <color name="antenna_primary">#2EB8B0</color>
 </resources>
