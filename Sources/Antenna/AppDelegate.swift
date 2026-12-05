@@ -597,7 +597,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             DispatchQueue.main.asyncAfter(deadline: .now() + at) { [self] in
                 guard options.muted, let window = playerWindow,
                       let screen = ScreenGeometry.display(containing: window.frame),
-                      screen.frame.origin != .zero else {
+                      screen.frame.origin != .zero || options.allowsPrimaryDisplayForProof else {
                     launchErrors.append("Full-screen hover proof requires muted playback on the secondary display.")
                     return
                 }
