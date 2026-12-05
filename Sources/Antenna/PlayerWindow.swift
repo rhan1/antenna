@@ -504,23 +504,20 @@ struct HoverBarView: View {
             if let tag = model.playerController.routeTag {
                 Text(tag).font(.system(size: 10 * scale)).foregroundStyle(.white.opacity(0.75)).lineLimit(1).fixedSize()
             }
-            if let nn = model.nowNextText {
-                Text(nn)
+            // Recent channels and Now/Next share the middle of the bar (owner request 2026-12-06):
+            // floating window = pills first, Now/Next only in what is left;
+            // full screen = Now/Next first (up to 40 % of the bar), then as many recent pills as fit.
+            RecentsAndNowNextLayout(nowNextFirst: overlay.isFullScreen, spacing: 4 * scale, gap: 10 * scale) {
+                ForEach(Array(channels.enumerated()), id: \.element.id) { i, ch in
+                    pill(ch, labels[i])
+                }
+                Text(model.nowNextText ?? "")
                     .font(.system(size: 11 * scale))
                     .foregroundStyle(.white.opacity(0.75))
                     .lineLimit(1)
                     .truncationMode(.tail)
-                    .frame(minWidth: 150 * scale, alignment: .leading)
-                    .layoutPriority(2)
             }
-            Spacer(minLength: 4 * scale)
-            // Try every prefix, longest first. Overflow removes whole trailing pills.
-            ViewThatFits(in: .horizontal) {
-                ForEach((1...max(1, channels.count)).reversed(), id: \.self) { count in
-                    pills(channels, labels, count)
-                }
-                Color.clear.frame(width: 0, height: 0)
-            }
+            .clipped()
             .layoutPriority(1)
             Button(action: openGuide) {
                 Text("Guide")
@@ -560,23 +557,80 @@ struct HoverBarView: View {
         .background(Color.black.opacity(0.55))
     }
 
-    private func pills(_ channels: [Channel], _ labels: [String], _ n: Int) -> some View {
-        HStack(spacing: 4 * scale) {
-            ForEach(Array(channels.prefix(n).enumerated()), id: \.element.id) { i, ch in
-                Button { model.play(ch) } label: {
-                    Text(labels[i])
-                        .font(.system(size: 10.5 * scale, weight: .medium))
-                        .lineLimit(1)
-                        .fixedSize()
-                        .padding(.horizontal, 7 * scale)
-                        .padding(.vertical, 2 * scale)
-                        .background(Capsule().fill(.white.opacity(0.14)))
+    private func pill(_ ch: Channel, _ label: String) -> some View {
+        Button { model.play(ch) } label: {
+            Text(label)
+                .font(.system(size: 10.5 * scale, weight: .medium))
+                .lineLimit(1)
+                .fixedSize()
+                .padding(.horizontal, 7 * scale)
+                .padding(.vertical, 2 * scale)
+                .background(Capsule().fill(.white.opacity(0.14)))
+        }
+        .buttonStyle(.plain)
+        .help(ch.name)
+    }
+}
+
+/// Lays out whole recent-channel pills (all subviews but the last) and the Now/Next text (last subview)
+/// in the width it is given. Pills that do not fit are placed outside the bounds (the caller clips).
+struct RecentsAndNowNextLayout: Layout {
+    var nowNextFirst: Bool
+    var spacing: CGFloat
+    var gap: CGFloat
+
+    struct Plan { var pillCount: Int; var textWidth: CGFloat }
+
+    func plan(width: CGFloat, subviews: Subviews) -> Plan {
+        guard let text = subviews.last else { return Plan(pillCount: 0, textWidth: 0) }
+        let r = HoverBarSpace.plan(width: width, pillWidths: subviews.dropLast().map { $0.sizeThatFits(.unspecified).width },
+                                   textIdeal: text.sizeThatFits(.unspecified).width, nowNextFirst: nowNextFirst,
+                                   spacing: spacing, gap: gap)
+        return Plan(pillCount: r.pillCount, textWidth: r.textWidth)
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? .infinity
+        let h = subviews.map { $0.sizeThatFits(.unspecified).height }.max() ?? 0
+        if width == .infinity {
+            let all = subviews.map { $0.sizeThatFits(.unspecified).width }.reduce(0, +)
+            return CGSize(width: all + CGFloat(subviews.count) * spacing + gap, height: h)
+        }
+        return CGSize(width: width, height: h)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard let text = subviews.last else { return }
+        let p = plan(width: bounds.width, subviews: subviews)
+        let pills = Array(subviews.dropLast())
+        let hidden = CGPoint(x: bounds.maxX + 10_000, y: bounds.midY)
+        func placePills(from startX: CGFloat) -> CGFloat {
+            var x = startX
+            for (i, v) in pills.enumerated() {
+                if i < p.pillCount {
+                    let size = v.sizeThatFits(.unspecified)
+                    v.place(at: CGPoint(x: x, y: bounds.midY), anchor: .leading, proposal: ProposedViewSize(size))
+                    x += size.width + spacing
+                } else {
+                    v.place(at: hidden, anchor: .leading, proposal: .zero)
                 }
-                .buttonStyle(.plain)
-                .help(ch.name)
+            }
+            return p.pillCount > 0 ? x - spacing : startX
+        }
+        if p.textWidth == 0 { text.place(at: hidden, anchor: .leading, proposal: .zero) }
+        if nowNextFirst {
+            if p.textWidth > 0 {
+                text.place(at: CGPoint(x: bounds.minX, y: bounds.midY), anchor: .leading,
+                           proposal: ProposedViewSize(width: p.textWidth, height: bounds.height))
+            }
+            _ = placePills(from: bounds.minX + (p.textWidth > 0 ? p.textWidth + gap : 0))
+        } else {
+            let end = placePills(from: bounds.minX)
+            if p.textWidth > 0 {
+                text.place(at: CGPoint(x: end + (p.pillCount > 0 ? gap : 0), y: bounds.midY), anchor: .leading,
+                           proposal: ProposedViewSize(width: p.textWidth, height: bounds.height))
             }
         }
-        .fixedSize()
     }
 }
 
