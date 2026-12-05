@@ -11,11 +11,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.encodeToString
+import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.json.decodeFromStream
+import kotlinx.serialization.json.encodeToStream
 import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
-import okhttp3.Request
 
+@OptIn(ExperimentalSerializationApi::class)
 class CatalogStore internal constructor(private val dir: File, private val client: OkHttpClient = Http.client) {
     constructor(context: Context, client: OkHttpClient = Http.client) : this(File(context.filesDir, "catalog"), client)
     data class Snapshot(val catalog: Catalog, val directory: DirectoryData)
@@ -23,8 +25,8 @@ class CatalogStore internal constructor(private val dir: File, private val clien
     private val mutex = Mutex()
     private val catalogFile = File(dir, "catalog.json"); private val directoryFile = File(dir, "directory.json"); private val attemptFile = File(dir, "last-attempt")
     fun loadCached(): Snapshot {
-        val catalog = runCatching { json.decodeFromString<Catalog>(catalogFile.readText()) }.getOrElse { Catalog(emptyList()) }
-        val directory = runCatching { json.decodeFromString<DirectoryData>(directoryFile.readText()) }.getOrElse { DirectoryData() }
+        val catalog = runCatching { catalogFile.inputStream().buffered().use { json.decodeFromStream<Catalog>(it) } }.getOrElse { Catalog(emptyList()) }
+        val directory = runCatching { directoryFile.inputStream().buffered().use { json.decodeFromStream<DirectoryData>(it) } }.getOrElse { DirectoryData() }
         return Snapshot(Seed.merge(Seed.channels, catalog), directory)
     }
     fun needsRefresh(): Boolean = !catalogFile.isFile || !directoryFile.isFile || System.currentTimeMillis() - catalogFile.lastModified() >= REFRESH_MILLIS
@@ -35,22 +37,38 @@ class CatalogStore internal constructor(private val dir: File, private val clien
             if (!force && (!needsRefresh() || (hasCache && attemptFile.isFile && System.currentTimeMillis() - attemptFile.lastModified() < REFRESH_MILLIS))) return@withContext loadCached()
             dir.mkdirs()
             attemptFile.writeText("")
-            val files = listOf("channels", "feeds", "streams", "logos", "categories", "countries", "regions", "subdivisions", "languages", "timezones", "guides").associateWith { name ->
-                client.newCall(Request.Builder().url("https://iptv-org.github.io/api/$name.json").build()).execute().use { response ->
-                    check(response.isSuccessful) { "Catalog request failed: $name (${response.code})" }
-                    response.body.string()
+            val names = listOf("channels", "feeds", "streams", "logos", "categories", "countries", "regions", "subdivisions", "languages", "timezones", "guides")
+            val files = names.associateWith { name ->
+                File(dir, "$name.source.json").also {
+                    downloadFile(client, "https://iptv-org.github.io/api/$name.json", it)
                 }
             }
             val now = System.currentTimeMillis()
-            val catalog = CatalogBuilder.build(files.getValue("channels"), files.getValue("feeds"), files.getValue("streams"), files.getValue("logos"), files.getValue("categories"), files.getValue("countries"), now)
+            val catalog = withInputs(files, listOf("channels", "feeds", "streams", "logos", "categories", "countries")) {
+                CatalogBuilder.build(it[0], it[1], it[2], it[3], it[4], it[5], now)
+            }
             val merged = Seed.merge(Seed.channels, catalog)
-            val directory = DirectoryBuilder.build(files.getValue("channels"), files.getValue("feeds"), files.getValue("streams"), files.getValue("regions"), files.getValue("subdivisions"), files.getValue("languages"), files.getValue("timezones"), merged.channels, now)
-            dir.mkdirs()
-            File(dir, "catalog.tmp").apply { writeText(json.encodeToString(catalog)); renameTo(catalogFile) }
-            File(dir, "directory.tmp").apply { writeText(json.encodeToString(directory)); renameTo(directoryFile) }
-            File(dir, "guides.json").writeText(files.getValue("guides"))
+            val directory = withInputs(files, listOf("channels", "feeds", "streams", "regions", "subdivisions", "languages", "timezones")) {
+                DirectoryBuilder.build(it[0], it[1], it[2], it[3], it[4], it[5], it[6], merged.channels, now)
+            }
+            writeCache(catalogFile) { json.encodeToStream(catalog, it) }
+            writeCache(directoryFile) { json.encodeToStream(directory, it) }
             Snapshot(merged, directory)
         }
+    }
+    private inline fun <T> withInputs(files: Map<String, File>, names: List<String>, block: (List<java.io.InputStream>) -> T): T {
+        val inputs = mutableListOf<java.io.InputStream>()
+        try {
+            names.forEach { inputs += files.getValue(it).inputStream().buffered() }
+            return block(inputs)
+        } finally { inputs.forEach { it.close() } }
+    }
+    private fun writeCache(target: File, write: (java.io.OutputStream) -> Unit) {
+        val temporary = File.createTempFile(target.name, ".tmp", dir)
+        try {
+            temporary.outputStream().buffered().use(write)
+            check(temporary.renameTo(target))
+        } finally { temporary.delete() }
     }
     companion object { const val REFRESH_MILLIS = 24 * 60 * 60 * 1000L }
 }

@@ -1,6 +1,7 @@
 package io.github.rhan1.antenna.data
 
 import android.content.Context
+import io.github.rhan1.antenna.AntennaLog
 import io.github.rhan1.antenna.core.*
 import io.github.rhan1.antenna.core.guide.GuideProgram
 import io.github.rhan1.antenna.core.guide.GuideSchedule
@@ -17,8 +18,8 @@ class AntennaRepository(context: Context) {
     val availability = AvailabilityStore(appContext.filesDir)
     private val store = CatalogStore(appContext)
     private val guides = GuideStore(appContext)
-    private val guideMap = runCatching { GuideMap.parse(appContext.assets.open("guide-map.json").bufferedReader().use { it.readText() }) }.getOrDefault(GuideMap())
-    private val popular = runCatching { PopularityCatalog.parse(appContext.assets.open("popular.json").bufferedReader().use { it.readText() }) }.getOrDefault(PopularityCatalog())
+    private var guideMap = GuideMap()
+    private var popular = PopularityCatalog()
     private val mutableCatalog = MutableStateFlow(Catalog(Seed.channels))
     val catalog: StateFlow<Catalog> = mutableCatalog
     private val mutableDirectory = MutableStateFlow(DirectoryData())
@@ -29,16 +30,30 @@ class AntennaRepository(context: Context) {
     val cachedLoaded: StateFlow<Boolean> = mutableCachedLoaded
     private val mutableLoading = MutableStateFlow(false)
     val loading: StateFlow<Boolean> = mutableLoading
-    private fun setSnapshot(snapshot: CatalogStore.Snapshot) {
-        mutableDirectory.value = snapshot.directory; mutableCatalog.value = snapshot.catalog
-        mutableIndex.value = DirectoryIndex.build(snapshot.catalog.channels, snapshot.directory, snapshot.catalog.countries)
+    private suspend fun setSnapshot(snapshot: CatalogStore.Snapshot) = withContext(Dispatchers.Default) {
+        val index = DirectoryIndex.build(snapshot.catalog.channels, snapshot.directory, snapshot.catalog.countries)
+        mutableDirectory.value = snapshot.directory
+        mutableIndex.value = index
+        mutableCatalog.value = snapshot.catalog
     }
     suspend fun start() {
+        val startedAt = System.nanoTime()
         mutableLoading.value = true
+        // Seed rows are already published; allow playback before any disk or network work.
+        mutableCachedLoaded.value = true
         try {
+            withContext(Dispatchers.IO) {
+                guideMap = runCatching { GuideMap.parse(appContext.assets.open("guide-map.json").bufferedReader().use { it.readText() }) }.getOrDefault(GuideMap())
+                popular = runCatching { PopularityCatalog.parse(appContext.assets.open("popular.json").bufferedReader().use { it.readText() }) }.getOrDefault(PopularityCatalog())
+            }
             setSnapshot(withContext(Dispatchers.IO) { store.loadCached() })
             mutableCachedLoaded.value = true
-            if (store.needsRefresh()) runCatching { store.refresh() }.onSuccess(::setSnapshot)
+            if (withContext(Dispatchers.IO) { store.needsRefresh() }) {
+                try { setSnapshot(store.refresh()) }
+                catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                catch (_: Exception) { AntennaLog.event("catalog refresh failed"); return }
+            }
+            AntennaLog.event("catalog ready channels=${catalog.value.channels.size} ms=${(System.nanoTime() - startedAt) / 1_000_000}")
         } finally { mutableLoading.value = false }
     }
     fun hasGuide(channel: Channel): Boolean = guideMap.hasMatch(channel)

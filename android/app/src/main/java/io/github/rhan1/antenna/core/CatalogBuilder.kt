@@ -1,11 +1,8 @@
 package io.github.rhan1.antenna.core
 
 import java.net.URI
+import java.io.InputStream
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.decodeFromJsonElement
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.decodeFromString
 
 /** Case-insensitive natural ordering approximates Swift's localizedStandardCompare. */
 private val naturalNameParts = Regex("\\d+|\\D+")
@@ -25,14 +22,12 @@ internal val naturalNameComparator = Comparator<String> { a, b ->
 }
 
 object CatalogBuilder {
-    private val json = Json { ignoreUnknownKeys = true }
     @Serializable private data class Station(val id: String, val name: String? = null, val alt_names: List<String>? = null, val country: String? = null, val categories: List<String>? = null, val is_nsfw: Boolean? = null, val closed: String? = null)
     @Serializable private data class Feed(val channel: String, val id: String, val name: String? = null, val is_main: Boolean? = null)
     @Serializable private data class Stream(val channel: String? = null, val feed: String? = null, val title: String? = null, val url: String, val quality: String? = null, val user_agent: String? = null, val referrer: String? = null, val labels: List<String>? = null)
     @Serializable private data class Logo(val channel: String, val feed: String? = null, val in_use: Boolean? = null, val width: Int? = null, val url: String)
     @Serializable private data class Category(val id: String, val name: String? = null)
     @Serializable private data class Country(val code: String, val name: String? = null, val flag: String? = null)
-    private inline fun <reified T> rows(value: String): List<T> = json.parseToJsonElement(value).jsonArray.mapNotNull { runCatching { json.decodeFromJsonElement<T>(it) }.getOrNull() }
     fun isBareIPHost(url: String): Boolean {
         val host = runCatching { URI(url).host }.getOrNull()?.trim('[', ']') ?: return false
         if (host.contains(':')) return true
@@ -44,7 +39,10 @@ object CatalogBuilder {
         uri.scheme?.lowercase() in listOf("http", "https") && !uri.host.isNullOrEmpty() &&
             (includeNonHLS || uri.path.lowercase().endsWith(".m3u8")) && !isBareIPHost(url)
     }.getOrDefault(false)
-    fun build(channels: String, feeds: String, streams: String, logos: String, categories: String, countries: String, fetchedAtMillis: Long? = null, includeNonHLS: Boolean = false): Catalog {
+    fun build(channels: String, feeds: String, streams: String, logos: String, categories: String, countries: String, fetchedAtMillis: Long? = null, includeNonHLS: Boolean = false): Catalog =
+        build(channels.byteInputStream(), feeds.byteInputStream(), streams.byteInputStream(), logos.byteInputStream(), categories.byteInputStream(), countries.byteInputStream(), fetchedAtMillis, includeNonHLS)
+
+    fun build(channels: InputStream, feeds: InputStream, streams: InputStream, logos: InputStream, categories: InputStream, countries: InputStream, fetchedAtMillis: Long? = null, includeNonHLS: Boolean = false): Catalog {
         val stations = rows<Station>(channels).distinctBy { it.id }.associateBy { it.id }
         val feedRows = rows<Feed>(feeds).groupBy { it.channel }
         val logoRows = rows<Logo>(logos).groupBy { it.channel }
@@ -80,6 +78,6 @@ object CatalogBuilder {
                 .sortedWith(compareBy<Logo> { if (it.feed == feedId) 0 else if (it.feed == null) 1 else 2 }.thenByDescending { it.in_use == true }.thenByDescending { it.width ?: 0 }).firstOrNull()
             result += Channel("$id@$feedId", name, ((station.alt_names ?: emptyList()) + titles).filterNot { it == name }.distinct(), station.country, station.categories ?: emptyList(), selected?.url, ordered, id)
         }
-        return Catalog(result.sortedWith(compareBy(naturalNameComparator) { it.name }), rows<Category>(categories).map { CatalogCategory(it.id, it.name ?: it.id) }.sortedWith(compareBy(naturalNameComparator) { it.name }), rows<Country>(countries).map { CatalogCountry(it.code, it.name ?: it.code, it.flag ?: "") }.sortedWith(compareBy(naturalNameComparator) { it.name }), fetchedAtMillis)
+        return Catalog(result.sortedWith(compareBy(naturalNameComparator) { it.name }), rows<Category>(categories).map { CatalogCategory(it.id, it.name ?: it.id) }.sortedWith(compareBy(naturalNameComparator) { it.name }).toList(), rows<Country>(countries).map { CatalogCountry(it.code, it.name ?: it.code, it.flag ?: "") }.sortedWith(compareBy(naturalNameComparator) { it.name }).toList(), fetchedAtMillis)
     }
 }

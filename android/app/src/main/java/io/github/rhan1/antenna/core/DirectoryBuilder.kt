@@ -1,22 +1,21 @@
 package io.github.rhan1.antenna.core
 
 import java.util.Locale
+import java.io.InputStream
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.decodeFromJsonElement
-import kotlinx.serialization.json.jsonArray
 
 object DirectoryBuilder {
-    private val json = Json { ignoreUnknownKeys = true }
     @Serializable private data class Station(val id: String, val alt_names: List<String>? = null, val network: String? = null, val owners: List<String>? = null, val country: String? = null, val subdivision: String? = null, val city: String? = null, val categories: List<String>? = null, val launched: String? = null, val closed: String? = null, val replaced_by: String? = null, val website: String? = null, val is_nsfw: Boolean? = null)
     @Serializable private data class Feed(val channel: String, val id: String, val name: String? = null, val is_main: Boolean? = null, val broadcast_area: List<String>? = null, val languages: List<String>? = null, val timezones: List<String>? = null, val format: String? = null)
     @Serializable private data class Stream(val channel: String? = null, val feed: String? = null, val url: String, val quality: String? = null, val labels: List<String>? = null, val title: String? = null, val user_agent: String? = null, val referrer: String? = null)
     @Serializable private data class Zone(val id: String, val utc_offset: String, val countries: List<String>)
-    private inline fun <reified T> rows(value: String): List<T> = json.parseToJsonElement(value).jsonArray.mapNotNull { runCatching { json.decodeFromJsonElement<T>(it) }.getOrNull() }
-    fun build(channels: String, feeds: String, streams: String, regions: String, subdivisions: String, languages: String, timezones: String, listed: List<Channel>, fetchedAtMillis: Long? = null): DirectoryData {
+    fun build(channels: String, feeds: String, streams: String, regions: String, subdivisions: String, languages: String, timezones: String, listed: List<Channel>, fetchedAtMillis: Long? = null): DirectoryData =
+        build(channels.byteInputStream(), feeds.byteInputStream(), streams.byteInputStream(), regions.byteInputStream(), subdivisions.byteInputStream(), languages.byteInputStream(), timezones.byteInputStream(), listed, fetchedAtMillis)
+
+    fun build(channels: InputStream, feeds: InputStream, streams: InputStream, regions: InputStream, subdivisions: InputStream, languages: InputStream, timezones: InputStream, listed: List<Channel>, fetchedAtMillis: Long? = null): DirectoryData {
         val stations = rows<Station>(channels).distinctBy { it.id }.associateBy { it.id }; val fs = rows<Feed>(feeds).groupBy { it.channel }
-        val rs = rows<DirectoryRegion>(regions); val ss = rows<DirectorySubdivision>(subdivisions); val ls = rows<DirectoryNamedCode>(languages)
-        val zones = rows<Zone>(timezones).map { DirectoryTimeZone(it.id, it.utc_offset, it.countries) }
+        val rs = rows<DirectoryRegion>(regions).toList(); val ss = rows<DirectorySubdivision>(subdivisions).toList(); val ls = rows<DirectoryNamedCode>(languages).toList()
+        val zones = rows<Zone>(timezones).map { DirectoryTimeZone(it.id, it.utc_offset, it.countries) }.toList()
         val regionNames = rs.associate { it.code to it.name }; val subNames = ss.associate { it.code to it.name }; val langNames = ls.associate { it.code to it.name }
         val grouped = mutableMapOf<String, MutableList<StreamDetails>>()
         for (row in rows<Stream>(streams)) {
