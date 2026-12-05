@@ -27,7 +27,7 @@ val copyAntennaAssets by tasks.registering(Copy::class) {
 }
 
 tasks.configureEach {
-    if (name.startsWith("assemble") || name.startsWith("test") || name.startsWith("merge") && name.endsWith("Assets")) {
+    if (name.startsWith("assemble") || name.startsWith("test") || name.contains("lint", ignoreCase = true) || name.startsWith("merge") && name.endsWith("Assets")) {
         dependsOn(copyAntennaAssets)
     }
 }

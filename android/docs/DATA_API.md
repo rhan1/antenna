@@ -2,9 +2,9 @@
 
 ## Progress
 
-NOT-DONE: Final restored full-suite and release assembly gates, staged-tree review, and final commit remain in progress. The XMLTV parser uses SAX and does not guarantee the Mac scanner's recovery from malformed XML.
+DONE: Catalog, directory, seed, popularity, guide registry and parser, and Android data stores are implemented. testReleaseUnitTest passed with 18 tests and zero failures; assembleRelease passed. The UK-alias red control failed as expected: testCodeAndAliasFirst expected GB but was null; the alias was restored and the full suite passed. A malformed-XML red control failed before the scanner change and passed afterward. The generated guide-map and popularity assets matched their source files byte-for-byte inside the release APK. The merge-base diff was checked against the authorized paths.
 
-DONE: CountryMatcher, seed, catalog and directory ports; guide registry, map and streaming XMLTV support; popularity scoring and history; Android cache, preferences, availability, and repository drafts. The JVM suite passed 16 tests with zero failures before the latest now/next test change. The UK-alias red control failed as expected: `testCodeAndAliasFirst: expected:<GB> but was:<null>`; the alias has been restored. A fresh build is running.
+The final commit and clean-tree check are recorded in the execution response.
 
 ## Public data API
 
@@ -24,4 +24,4 @@ DONE: CountryMatcher, seed, catalog and directory ports; guide registry, map and
 
 ## Decisions
 
-Country folding uses Unicode NFD and the root locale. Name ordering uses a case-insensitive numeric-aware comparator to approximate Swift localizedStandardCompare. Country filtering compares codes exactly as the Mac does, including UK and GB. The XMLTV draft uses the Android- and JVM-compatible SAX streaming API.
+Country folding uses Unicode NFD and the root locale. Name ordering uses a case-insensitive numeric-aware comparator to approximate Swift localizedStandardCompare. Country filtering compares codes exactly as the Mac does, including UK and GB. The XMLTV parser uses a tolerant character scanner shared by Android and JVM tests.

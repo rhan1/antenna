@@ -5,9 +5,9 @@ import java.text.SimpleDateFormat
 import java.util.Locale
 import java.util.TimeZone
 import java.util.zip.GZIPInputStream
-import javax.xml.parsers.SAXParserFactory
 import org.xml.sax.Attributes
 import org.xml.sax.helpers.DefaultHandler
+import org.xml.sax.helpers.AttributesImpl
 
 /** Dates are UTC milliseconds from the epoch. */
 data class GuideProgram(val title: String, val startMillis: Long, val stopMillis: Long, val description: String? = null, val episode: String? = null, val categories: List<String> = emptyList(), val iconUrl: String? = null, val subtitle: String? = null)
@@ -16,8 +16,20 @@ object GuideGzip {
 }
 object GuideXMLTVParser {
     fun parseDate(value: String): Long? = runCatching {
-        val text = value.trim(); val normalized = if (text.contains(' ')) text else "$text +0000"
-        SimpleDateFormat("yyyyMMddHHmmss Z", Locale.US).apply { isLenient = false; timeZone = TimeZone.getTimeZone("UTC") }.parse(normalized)?.time
+        val parts = value.trim().split(Regex("\\s+"))
+        val stamp = parts.firstOrNull().orEmpty()
+        if (stamp.length < 14 || !stamp.take(14).all(Char::isDigit)) return null
+        val base = SimpleDateFormat("yyyyMMddHHmmss", Locale.US).apply {
+            isLenient = true
+            timeZone = TimeZone.getTimeZone("UTC")
+        }.parse(stamp.take(14))?.time ?: return null
+        val offset = parts.getOrNull(1).orEmpty()
+        val seconds = if (offset.length == 5) {
+            val hour = offset.substring(1, 3).toIntOrNull()
+            val minute = offset.substring(3, 5).toIntOrNull()
+            if (hour != null && minute != null) (hour * 3600 + minute * 60) * if (offset[0] == '-') -1 else 1 else 0
+        } else 0
+        base - seconds * 1000L
     }.getOrNull()
     fun parse(data: ByteArray, channels: Set<String>? = null): Map<String, List<GuideProgram>> {
         val result = linkedMapOf<String, MutableList<GuideProgram>>()
@@ -29,7 +41,7 @@ object GuideXMLTVParser {
             override fun startElement(uri: String?, localName: String?, qName: String, attributes: Attributes) {
                 if (qName == "programme") {
                     channel = attributes.getValue("channel")?.takeIf { channels == null || it in channels }; start = attributes.getValue("start")?.let(::parseDate); stop = attributes.getValue("stop")?.let(::parseDate)
-                    title = null; desc = null; subtitle = null; icon = null; categories = mutableListOf(); episodes = mutableListOf(); depth = 1
+                    title = null; desc = null; subtitle = null; icon = null; active = null; categories = mutableListOf(); episodes = mutableListOf(); depth = 1
                 } else if (depth > 0) {
                     if (depth == 1) {
                         if (qName in listOf("title", "sub-title", "desc", "category", "episode-num")) { active = qName; text = StringBuilder(); system = attributes.getValue("system") }
@@ -63,15 +75,72 @@ object GuideXMLTVParser {
                 }
             }
         }
-        val parser = SAXParserFactory.newInstance().apply {
-            isNamespaceAware = false
-            runCatching { setFeature("http://xml.org/sax/features/external-general-entities", false) }
-            runCatching { setFeature("http://xml.org/sax/features/external-parameter-entities", false) }
-            runCatching { setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false) }
-        }.newSAXParser()
-        runCatching { parser.setProperty("http://javax.xml.XMLConstants/property/accessExternalDTD", "") }
-        runCatching { parser.parse(ByteArrayInputStream(data), handler) }
-        return result.mapValues { it.value.sortedBy { program -> program.startMillis } }
+        scan(data.toString(Charsets.UTF_8), handler)
+        return result.mapValues { it.value.toList() }
+    }
+    /** Scan tags and text without requiring a well-formed enclosing document. */
+    private fun scan(xml: String, handler: DefaultHandler) {
+        val attributes = Regex("""([^\s=/>]+)\s*=\s*(["'])(.*?)\2""", setOf(RegexOption.DOT_MATCHES_ALL))
+        var position = 0
+        fun emit(value: String, decode: Boolean = true) {
+            val chars = (if (decode) decodeEntities(value) else value).toCharArray()
+            if (chars.isNotEmpty()) handler.characters(chars, 0, chars.size)
+        }
+        while (position < xml.length) {
+            val opening = xml.indexOf('<', position)
+            if (opening < 0) { emit(xml.substring(position)); break }
+            if (opening > position) emit(xml.substring(position, opening))
+            if (xml.startsWith("<!--", opening)) {
+                val end = xml.indexOf("-->", opening + 4)
+                if (end < 0) break
+                position = end + 3
+                continue
+            }
+            if (xml.startsWith("<![CDATA[", opening)) {
+                val end = xml.indexOf("]]>", opening + 9)
+                if (end < 0) { emit(xml.substring(opening + 9), false); break }
+                emit(xml.substring(opening + 9, end), false)
+                position = end + 3
+                continue
+            }
+            var end = opening + 1
+            var quote: Char? = null
+            while (end < xml.length) {
+                val ch = xml[end]
+                if (quote != null) { if (ch == quote) quote = null }
+                else if (ch == '\'' || ch == '"') quote = ch
+                else if (ch == '>') break
+                end++
+            }
+            if (end == xml.length) break
+            val tag = xml.substring(opening + 1, end).trim()
+            position = end + 1
+            if (tag.isEmpty() || tag[0] == '!' || tag[0] == '?') continue
+            val closing = tag[0] == '/'
+            val content = if (closing) tag.substring(1).trimStart() else tag
+            val name = content.takeWhile { !it.isWhitespace() && it != '/' && it != '>' }
+            if (name.isEmpty()) continue
+            if (closing) {
+                handler.endElement("", "", name)
+            } else {
+                val parsed = AttributesImpl()
+                for (match in attributes.findAll(content.substring(name.length))) {
+                    val key = match.groupValues[1]
+                    parsed.addAttribute("", key, key, "CDATA", decodeEntities(match.groupValues[3]))
+                }
+                handler.startElement("", "", name, parsed)
+                if (content.trimEnd().endsWith('/')) handler.endElement("", "", name)
+            }
+        }
+    }
+    private fun decodeEntities(value: String): String = Regex("&(#x[0-9a-fA-F]+|#[0-9]+|amp|lt|gt|quot|apos);").replace(value) { match ->
+        when (val entity = match.groupValues[1]) {
+            "amp" -> "&"; "lt" -> "<"; "gt" -> ">"; "quot" -> "\""; "apos" -> "'"
+            else -> runCatching {
+                val number = if (entity.startsWith("#x")) entity.substring(2).toInt(16) else entity.substring(1).toInt()
+                String(Character.toChars(number))
+            }.getOrDefault(match.value)
+        }
     }
     private fun formatEpisode(raw: String): String? {
         val parts = raw.split('.'); fun component(i: Int) = parts.getOrNull(i)?.substringBefore('/')?.trim()?.toIntOrNull()?.takeIf { it >= 0 }?.plus(1)
