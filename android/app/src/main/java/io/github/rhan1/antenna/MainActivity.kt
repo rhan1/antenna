@@ -4,25 +4,27 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.ui.Modifier
+import androidx.lifecycle.ViewModelProvider
+import io.github.rhan1.antenna.ui.AntennaApp
+import io.github.rhan1.antenna.ui.AntennaViewModel
 import io.github.rhan1.antenna.ui.theme.AntennaTheme
 
 class MainActivity : ComponentActivity() {
-    val forceMuted: Boolean
-        get() = intent.getBooleanExtra("muted", false)
+    private lateinit var model: AntennaViewModel
+    val forceMuted: Boolean get() = intent.getBooleanExtra("muted", false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        setContent {
-            AntennaTheme {
-                Surface(modifier = Modifier.fillMaxSize()) {
-                    Text("Antenna")
-                }
-            }
-        }
+        model = ViewModelProvider(this)[AntennaViewModel::class.java]
+        model.configureLaunch(forceMuted, intent.getStringExtra("channel"))
+        setContent { AntennaTheme { AntennaApp(model, this) } }
+    }
+
+    override fun onStart() { super.onStart(); model.start() }
+    override fun onStop() { model.stop(); super.onStop() }
+    override fun onDestroy() {
+        if (isFinishing) model.release()
+        super.onDestroy()
     }
 }
