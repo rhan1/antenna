@@ -112,7 +112,10 @@ final class BatmanTileView: NSView, AVPlayerItemLegibleOutputPushDelegate {
                     self.hadPlayed = true
                     if self.firstPlayingMediaTime == nil {
                         let time = self.player.currentTime().seconds
-                        if time.isFinite { self.firstPlayingMediaTime = time }
+                        if time.isFinite {
+                            self.firstPlayingMediaTime = time
+                            BatmanProof.event("tile \(self.index) first playing \(self.channel?.id ?? "")")
+                        }
                     }
                     self.startupTimer?.invalidate()
                     self.startupTimer = nil
@@ -136,7 +139,9 @@ final class BatmanTileView: NSView, AVPlayerItemLegibleOutputPushDelegate {
         video.frame = bounds
         focusBorder.frame = bounds
         CATransaction.commit()
-        let pillWidth = min(max(0, bounds.width - 16), hoverLabel.intrinsicContentSize.width + 14)
+        // Measure the text itself: a truncating label's intrinsic width can lag a text change.
+        let textWidth = ceil((hoverLabel.stringValue as NSString).size(withAttributes: [.font: hoverLabel.font ?? NSFont.systemFont(ofSize: 12, weight: .medium)]).width) + 4
+        let pillWidth = min(max(0, bounds.width - 16), textWidth + 14)
         hoverPill.frame = NSRect(x: 8, y: 8, width: pillWidth, height: 25)
         hoverLabel.frame = NSRect(x: 7, y: 4, width: max(0, pillWidth - 14), height: 17)
         muteButton.frame = NSRect(x: bounds.width - 36, y: bounds.height - 36, width: 28, height: 28)
@@ -300,6 +305,7 @@ final class BatmanTileView: NSView, AVPlayerItemLegibleOutputPushDelegate {
 
     private func fail(_ message: String) {
         guard !stopped else { return }
+        BatmanProof.event("tile \(index) failed: \(message)")
         playbackErrors.append("\(channel?.id ?? ""): \(message)")
         streamIndex += 1
         loadStream()

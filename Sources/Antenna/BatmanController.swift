@@ -58,6 +58,9 @@ final class BatmanController: NSObject {
     private var skipped: [String] = []
     private weak var replacementSwitcher: QuickSwitchController?
     private var volumeObserver: AnyCancellable?
+    private var normalPlaybackObserver: AnyCancellable?
+    /// The normal player tried to start while the wall was up (late launch channel, retry); resume it on exit.
+    private var resumeChannelOnExit: Channel?
     private var transcriber: BatmanTranscribing?
     private var transcriptionTask: Task<Void, Never>?
     private var transcriptionGeneration = 0
@@ -67,6 +70,8 @@ final class BatmanController: NSObject {
     private var savedDiagnostics: [String: Any] = [:]
     var makeTranscriber: (String) async -> BatmanTranscribing? = { _ in nil }
     var onChange: () -> Void = {}
+    /// Self-test only: the hover bar button's own action, for the button round trip.
+    var pressButtonForProof: (() -> Void)?
     var onLaunchError: (String) -> Void = { _ in }
     var isActive: Bool { window != nil }
     private var outputMuted: Bool { options.muted }
@@ -128,6 +133,21 @@ final class BatmanController: NSObject {
         sessionGeneration += 1
         if options.isSelfTest && options.batmanCaptions { model.prefs.batmanCaptions = true }
         if !model.casting.isActive { model.playerController.stop() }
+        resumeChannelOnExit = nil
+        BatmanProof.event("enter: normal channel=\(before?.channelID ?? "") playing=\(before?.playing ?? false)")
+        // Nothing may start the normal player underneath the wall; remember the request and honor it on exit.
+        normalPlaybackObserver = model.playerController.$phase.dropFirst().sink { [weak self] phase in
+            DispatchQueue.main.async {
+                guard let self, self.isActive, !self.model.casting.isActive else { return }
+                switch self.model.playerController.phase {
+                case .loading, .playing, .stalled:
+                    self.resumeChannelOnExit = self.model.current ?? self.resumeChannelOnExit
+                    BatmanProof.event("normal player start suppressed: \(self.model.current?.id ?? "")")
+                    self.model.playerController.stop()
+                default: break
+                }
+            }
+        }
         displayID = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber
         let wall = BatmanWindow(contentRect: screen.frame, styleMask: [.borderless], backing: .buffered, defer: false)
         wall.title = "Antenna — Batman Mode"
@@ -161,8 +181,10 @@ final class BatmanController: NSObject {
     }
 
     /// Capture live fields before releasing any AVPlayer. Restoration is independently awaited at finish.
-    func exit() {
+    func exit(_ reason: String = "toggle") {
         guard let wall = window else { return }
+        BatmanProof.event("exit: \(reason)")
+        normalPlaybackObserver = nil
         captureProof()
         sessionGeneration += 1
         resolutionGeneration += 1
@@ -178,8 +200,14 @@ final class BatmanController: NSObject {
         window = nil; root = nil
         audibleIndex = nil; enlargedIndex = nil
         governor.exempt = nil
-        if let before, before.playing, !model.casting.isActive,
-           let channel = model.channel(id: before.channelID) ?? originalChannel { model.play(channel) }
+        if !model.casting.isActive {
+            if let before, before.playing, let channel = model.channel(id: before.channelID) ?? originalChannel {
+                model.play(channel)
+            } else if let channel = resumeChannelOnExit {
+                model.play(channel)
+            }
+        }
+        resumeChannelOnExit = nil
         if options.isSelfTest { normalWindow.orderFrontRegardless() }
         else { normalWindow.makeKeyAndOrderFront(nil) }
         normalWindow.makeFirstResponder(normalRoot)
@@ -199,7 +227,7 @@ final class BatmanController: NSObject {
     }
 
     func finishProof() async -> [String: Any] {
-        if isActive { exit() }
+        if isActive { exit("self-test finish") }
         await restorationTask?.value
         return proof.fields()
     }
@@ -241,7 +269,8 @@ final class BatmanController: NSObject {
 
     private func screenParametersChanged() {
         guard let window else { return }
-        guard let screen else { exit(); return }
+        BatmanProof.event("screen parameters changed")
+        guard let screen else { exit("display removed"); return }
         window.setFrame(screen.frame, display: true, animate: false)
         layoutGrid()
         resolveLineup()
@@ -300,6 +329,7 @@ final class BatmanController: NSObject {
                     return self.model.catalog.countries.first { $0.code == country }?.name
                 }, languageFor: { _ in nil })
             skipped = resolved.skipped
+            BatmanProof.event("lineup resolved: \(resolved.slots.count) slots, skipped \(resolved.skipped)")
             let assigned = Set(resolved.slots.map(\.index))
             for slot in resolved.slots {
                 guard tiles.indices.contains(slot.index), let channel = model.channel(id: slot.id) else { continue }
@@ -379,7 +409,7 @@ final class BatmanController: NSObject {
         guard event.modifierFlags.intersection([.command, .control, .option]).isEmpty else { return false }
         switch event.keyCode {
         case 53:
-            if let index = enlargedIndex { toggleEnlarge(index) } else { exit() }
+            if let index = enlargedIndex { toggleEnlarge(index) } else { exit("Esc") }
         case 126, 125:
             if audibleIndex != nil { model.nudgeVolume(event.keyCode == 126 ? 0.05 : -0.05); applyAudio() }
         default:
@@ -497,7 +527,14 @@ final class BatmanController: NSObject {
                 action(self)
             }
         }
-        if let seconds = options.batmanSeconds, !options.batmanViaButton { schedule(seconds) { $0.exit() } }
+        if let seconds = options.batmanSeconds {
+            schedule(seconds) { controller in
+                if controller.options.batmanViaButton, let press = controller.pressButtonForProof {
+                    BatmanProof.event("exit requested through the hover bar button action")
+                    press()
+                } else { controller.exit("--batman-seconds") }
+            }
+        }
         if let index = options.batmanFocus { schedule(8) { $0.focus(index) } }
         if let index = options.batmanEnlarge { schedule(10) { $0.toggleEnlarge(index) } }
     }

@@ -61,6 +61,14 @@ final class BatmanProof {
         "normalPlayerRestored": false
     ]
 
+    /// Launch-relative event log kept across sessions (self-test diagnostics only; bounded).
+    static let launch = Date()
+    static var timeline: [String] = []
+    static func event(_ text: String) {
+        guard timeline.count < 400 else { return }
+        timeline.append(String(format: "%.1f ", Date().timeIntervalSince(launch)) + text)
+    }
+
     func recordError(_ message: String) {
         if !errors.contains(message) { errors.append(message) }
     }
@@ -68,6 +76,7 @@ final class BatmanProof {
     func fields() -> [String: Any] {
         var result = snapshot
         result["batmanErrors"] = errors
+        result["batmanTimeline"] = Self.timeline
         return result
     }
 

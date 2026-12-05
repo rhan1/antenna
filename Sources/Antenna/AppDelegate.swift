@@ -384,6 +384,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 return service
             }
             controller.onChange = { [weak self] in self?.updateBatmanMenus() }
+            controller.pressButtonForProof = { [weak self] in self?.rootView?.onToggleBatman() }
             controller.onLaunchError = { [weak self] in self?.launchErrors.append($0) }
             batmanController = controller
         }
@@ -584,13 +585,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         if options.batman {
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
                 guard let self, !self.finishingSelfTest else { return }
-                // --batman-via-button drives the hover bar button's own action closure (no synthesized clicks).
-                if self.options.batmanViaButton { self.rootView?.onToggleBatman() } else { self.toggleBatmanMode(nil) }
-            }
-            if options.batmanViaButton, let s = options.batmanSeconds, s.isFinite, s >= 0 {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 2 + s) { [weak self] in
-                    guard let self, !self.finishingSelfTest, self.batmanController?.isActive == true else { return }
-                    self.rootView?.onToggleBatman()
+                // Enter once the normal player is playing (max 20 s) so the exact-restore comparison is meaningful.
+                GuideModel.whenPlaying(self.model.playerController, maxWait: 20) { [weak self] in
+                    guard let self, !self.finishingSelfTest else { return }
+                    // --batman-via-button drives the hover bar button's own action closure (no synthesized clicks).
+                    if self.options.batmanViaButton { self.rootView?.onToggleBatman() } else { self.toggleBatmanMode(nil) }
                 }
             }
         }
