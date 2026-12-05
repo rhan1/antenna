@@ -1,0 +1,57 @@
+[
+  {
+    "channel": "Station1.us",
+    "id": "main",
+    "is_main": true
+  },
+  {
+    "channel": "Station2.us",
+    "id": "main",
+    "is_main": true
+  },
+  {
+    "channel": "Station3.us",
+    "id": "main",
+    "is_main": true
+  },
+  {
+    "channel": "Station4.us",
+    "id": "main",
+    "is_main": true
+  },
+  {
+    "channel": "Station5.us",
+    "id": "main",
+    "is_main": true
+  },
+  {
+    "channel": "Station6.us",
+    "id": "main",
+    "is_main": true
+  },
+  {
+    "channel": "Station7.us",
+    "id": "main",
+    "is_main": true
+  },
+  {
+    "channel": "Station8.us",
+    "id": "main",
+    "is_main": true
+  },
+  {
+    "channel": "Station1.us",
+    "id": "extra",
+    "name": "Extra"
+  },
+  {
+    "channel": "Adult.us",
+    "id": "main",
+    "is_main": true
+  },
+  {
+    "channel": "Closed.us",
+    "id": "main",
+    "is_main": true
+  }
+]

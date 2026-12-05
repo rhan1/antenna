@@ -1,0 +1,79 @@
+[
+  {
+    "id": "Station1.us",
+    "name": "Station 1",
+    "country": "US",
+    "categories": [
+      "news"
+    ]
+  },
+  {
+    "id": "Station2.us",
+    "name": "Station 2",
+    "country": "US",
+    "categories": [
+      "news"
+    ]
+  },
+  {
+    "id": "Station3.us",
+    "name": "Station 3",
+    "country": "US",
+    "categories": [
+      "news"
+    ]
+  },
+  {
+    "id": "Station4.us",
+    "name": "Station 4",
+    "country": "US",
+    "categories": [
+      "news"
+    ]
+  },
+  {
+    "id": "Station5.us",
+    "name": "Station 5",
+    "country": "US",
+    "categories": [
+      "news"
+    ]
+  },
+  {
+    "id": "Station6.us",
+    "name": "Station 6",
+    "country": "US",
+    "categories": [
+      "news"
+    ]
+  },
+  {
+    "id": "Station7.us",
+    "name": "Station 7",
+    "country": "US",
+    "categories": [
+      "news"
+    ]
+  },
+  {
+    "id": "Station8.us",
+    "name": "Station 8",
+    "country": "US",
+    "categories": [
+      "news"
+    ]
+  },
+  {
+    "id": "Closed.us",
+    "name": "Closed",
+    "closed": "2020"
+  },
+  {
+    "id": "Adult.us",
+    "name": "Adult",
+    "is_nsfw": true
+  },
+  {
+    "id": 5
+  }
+]

@@ -7,7 +7,7 @@ object DirectoryFilter {
     fun apply(channels: List<Channel>, filter: GuideFilterState, data: DirectoryData, index: DirectoryIndex, favorites: List<String>, hasGuide: (Channel) -> Boolean): List<Channel> {
         fun fold(s: String) = Normalizer.normalize(s, Normalizer.Form.NFD).replace(Regex("\\p{Mn}"), "").lowercase(Locale.ROOT)
         val tokens = filter.searchText.split(Regex("\\s+")).filter { it.isNotEmpty() }.map(::fold)
-        val favoriteOrder = favorites.withIndex().associate { it.value to it.index }
+        val favoriteOrder = favorites.withIndex().reversed().associate { it.value to it.index }
         val regionCountries = filter.region?.let { r -> index.countriesInRegion(r).map { it.code }.toSet() }
         val countryNames = index.regions.flatMap { it.countries }.associate { it.code to it.name }
         val result = channels.filter { row ->

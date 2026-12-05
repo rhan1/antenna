@@ -1,0 +1,2 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<tv><programme channel="one" start="20260101000000 +0000" stop="20260101010000 +0000"><title>First</title><desc>Details</desc><episode-num system="xmltv_ns">0.1.</episode-num></programme><programme channel="one" start="20251231200000 -0500" stop="20251231210000 -0500"><title>Second</title><sub-title>Subtitle</sub-title></programme></tv>
