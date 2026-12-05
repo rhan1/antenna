@@ -6,7 +6,6 @@ import androidx.lifecycle.viewModelScope
 import io.github.rhan1.antenna.AntennaLog
 import io.github.rhan1.antenna.core.Channel
 import io.github.rhan1.antenna.core.LaunchResolver
-import io.github.rhan1.antenna.core.Seed
 import io.github.rhan1.antenna.data.AntennaRepository
 import io.github.rhan1.antenna.player.AntennaPlayer
 import io.github.rhan1.antenna.routing.AppStreamRouter
@@ -43,8 +42,7 @@ class AntennaViewModel(application: Application) : AndroidViewModel(application)
         if (configured) return
         configured = true
         forceMuted = muted
-        // A first launch can play immediately, before the remote catalog exists.
-        launchResolver = LaunchResolver(channelId ?: prefs.lastChannelId ?: Seed.channels.first().id)
+        launchResolver = LaunchResolver(LaunchResolver.targetId(channelId, prefs.lastChannelId))
         player.setMuted(muted || prefs.muted)
         viewModelScope.launch {
             combine(repository.ready, repository.catalog) { ready, _ -> ready }

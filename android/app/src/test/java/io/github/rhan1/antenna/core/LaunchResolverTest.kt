@@ -9,6 +9,18 @@ class LaunchResolverTest {
     private val userChannel = Seed.channels[1]
     private fun lookup(vararg rows: Channel): (String) -> Channel? = { id -> rows.firstOrNull { it.id == id } }
 
+    @Test fun extraWinsOverLastChannel() {
+        assertEquals("CNN.us@SD", LaunchResolver.targetId("CNN.us@SD", "bloomberg-us"))
+    }
+
+    @Test fun lastChannelWinsWithoutAnExtra() {
+        assertEquals("CNN.us@SD", LaunchResolver.targetId(null, "CNN.us@SD"))
+    }
+
+    @Test fun firstLaunchUsesDeclaredFirstLaunchId() {
+        assertEquals(Seed.FIRST_LAUNCH_CHANNEL_ID, LaunchResolver.targetId(null, null))
+    }
+
     @Test fun loadedTargetPlaysImmediatelyBeforeFullCatalogIsReady() {
         val resolver = LaunchResolver(target.id)
         assertEquals(target, resolver.update(false, lookup(target))?.channel)
