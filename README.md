@@ -121,7 +121,8 @@ Press **Cmd-B**, click the bat button in the hover bar (left of Cast) or in the 
 - **Captions:** off by default. Press **C**, choose **View > Show Captions**, or right-click a tile. Channels that broadcast captions or subtitles show them on their tiles. The tile you are listening to, if no captions arrive from its channel within a few seconds, gets live captions transcribed on your Mac by Apple's speech recognition (macOS asks for Speech Recognition permission the first time); the audio never leaves your Mac. Languages Apple's on-device recognition does not support show no live captions.
 - **Quality** adjusts to your network: each tile asks for no more than its size on screen, and when tiles start to stall Antenna lowers the bitrate of tiles you have not listened to recently, then raises it again after a minute without stalls.
 - Press **Esc** or **Cmd-B** to leave. The floating player returns exactly as it was: same place, size and channel.
-- Tiles play directly; region routing for blocked channels applies to the floating player only.
+- **Blocked channels:** with region routing on (see [Blocked channels and VPNs](#blocked-channels-and-vpns)), blocked channels play on the wall too, each tile through its own server in the channel's country, several countries at once. Routing through a system VPN command is not used for tiles, because it would switch the whole Mac.
+- A tile whose channel stops working is replaced by another channel from the same region (or the next region); "Unavailable" appears only when the lineup runs out.
 
 ## Cast to a TV
 
