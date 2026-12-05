@@ -1,13 +1,13 @@
 <p align="center"><img src="Resources/icon-source.png" width="220" alt="Antenna app icon: a wood-cabinet TV showing color bars"></p>
 <h1 align="center">Antenna</h1>
 
-A small native Mac TV app. It shows live TV in a borderless 16:9 window (no title bar, rounded corners, normal window level) with a click-to-mute button in the bottom-right corner, a hover bar for switching channels, a program guide window that docks the live picture above a TV-style channel grid, and a quick-switch search panel over the free [iptv-org](https://github.com/iptv-org/iptv) catalog. Antenna opens on the last channel you watched.
+A small native live TV app for Mac and Android tablets. See [Android tablets](#android-tablets) for the Android build and setup. On Mac, it shows live TV in a borderless 16:9 window (no title bar, rounded corners, normal window level) with a click-to-mute button in the bottom-right corner, a hover bar for switching channels, a program guide window that docks the live picture above a TV-style channel grid, and a quick-switch search panel over the free [iptv-org](https://github.com/iptv-org/iptv) catalog. Antenna opens on the last channel you watched.
 
 Swift, SwiftUI + AppKit + AVFoundation. macOS 26. When mpv is installed, a second engine (libmpv) plays what the Mac player cannot, including 4K streams.
 
 ![The guide: live picture docked above a TV-style grid of US news channels](docs/shots/guide-default.png)
 
-## Features
+## Mac features
 
 - **Borderless mini player** with click-to-mute, a hover bar for favorites, and a full-screen button.
 - **Program guide** that docks the live picture above a TV-style grid, with filters by region, country, category and language.
@@ -27,6 +27,56 @@ There is no download; you build your own copy, which takes about a minute and av
 3. `scripts/build.sh && cp -R build/Antenna.app /Applications/`
 
 To update later: `git pull && scripts/build.sh && cp -R build/Antenna.app /Applications/`.
+
+## Android tablets
+
+Requires Android 10 (API 29) or newer. Built and tested on an Android 16 tablet.
+
+The tablet app includes a program guide, a type-to-filter country picker, favorites, a full-quality player including 4K where the device can decode it, and automatic return to the last channel you watched.
+
+### Build and install
+
+On a Mac, install JDK 17 and the Android SDK command-line tools:
+
+```sh
+brew install openjdk@17 && brew install --cask android-commandlinetools
+export JAVA_HOME="$(brew --prefix openjdk@17)/libexec/openjdk.jdk/Contents/Home"
+export ANDROID_HOME="$(brew --prefix)/share/android-commandlinetools"
+export PATH="$ANDROID_HOME/platform-tools:$PATH"
+sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0"
+```
+
+If you already have an Android SDK, set `ANDROID_HOME` to that installation instead. Accept the SDK licenses when prompted. From the repository root, build with one command:
+
+```sh
+android/build.sh
+```
+
+The script prints the APK path and size. Release signing uses a local keystore and password file in `~/.config/antenna-android/` by default (`release.keystore` and `release.keystore.password`, key alias `antenna`). Override their paths with `ANTENNA_KEYSTORE` and `ANTENNA_KEYSTORE_PASSWORD_FILE`. If either file is missing, the build uses the debug key and prints a warning. Keep the same signing key for future updates.
+
+Enable Developer options and **USB debugging** on the tablet, connect it by USB, and accept the debugging authorization prompt. Install from the repository root:
+
+```sh
+adb install -r android/app/build/outputs/apk/release/antenna-release.apk
+```
+
+### Region routing
+
+Open the **Settings gear → Region routing**. Choose **NordVPN** and enter your **SERVICE credentials** from Nord Account's manual setup page, or choose **Custom proxies** and add a country, host, port, and optional credentials for an `http`, `https`, or `socks5` proxy. Enable **Route blocked channels**.
+
+Routing is stream-only: only Antenna's video traffic uses the proxy. Credentials are stored encrypted on the tablet and never leave it.
+
+### Tests
+
+With JDK 17 and the Android SDK configured:
+
+```sh
+cd android
+./gradlew --no-daemon testReleaseUnitTest
+./gradlew --no-daemon connectedReleaseAndroidTest
+```
+
+The connected tests require a running Android emulator or an authorized test device. Instrumentation can uninstall the app afterward; reinstall the release APK before using it again.
 
 ## What it plays
 
