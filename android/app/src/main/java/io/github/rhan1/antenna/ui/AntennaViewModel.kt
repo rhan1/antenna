@@ -40,7 +40,8 @@ class AntennaViewModel(application: Application) : AndroidViewModel(application)
         if (configured) return
         configured = true
         forceMuted = muted
-        launchId = channelId ?: prefs.lastChannelId ?: Seed.FIRST_LAUNCH_CHANNEL_ID
+        // A first launch can play immediately, before the remote catalog exists.
+        launchId = channelId ?: prefs.lastChannelId ?: Seed.channels.first().id
         player.setMuted(muted || prefs.muted)
         viewModelScope.launch {
             combine(repository.cachedLoaded, repository.loading, repository.catalog) { cached, loading, _ ->

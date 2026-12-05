@@ -29,7 +29,7 @@ Country folding uses Unicode NFD and the root locale. Name ordering uses a case-
 ## UI decisions
 
 - The activity retains one session in an Android ViewModel and reuses `repository.prefs`, so there is only one preferences facade. Stop retains the selected channel separately because the player clears its state on stop.
-- `cachedLoaded` is an additive repository state flow: launch playback can resolve the cached catalog without waiting for refresh. `programs(channel, fromMillis, toMillis)` is an additive query for the three-hour guide; existing public signatures remain unchanged.
-- The first-launch identifier refers to a catalog-only Bloomberg Plus feed. If refresh fails and that feed is absent, launch falls back to the first bundled Bloomberg seed, rather than leaving the player idle.
+- `cachedLoaded` allows seed playback immediately; cached rows and then refreshed rows replace the seed catalog without waiting for network refresh. `programs(channel, fromMillis, toMillis)` is an additive query for the three-hour guide; existing public signatures remain unchanged.
+- A first launch without an explicit channel or saved selection starts the first bundled seed immediately. Saved catalog-only selections resolve when the cached or refreshed catalog arrives; failed refresh falls back to a bundled seed.
 - Country codes retain the directory spelling; row semantics expose the effective directory country. Country selection clears subdivision. Region selection clears country and subdivision. Favorites retain insertion order.
 - Guide work is limited to visible rows and the playing channel. The time axis spans the next three hours; missing guide data leaves the program area empty.
