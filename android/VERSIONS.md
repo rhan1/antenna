@@ -52,8 +52,8 @@ pinned in `gradle/libs.versions.toml` (Gradle itself is pinned in the wrapper).
 
 - AGP 9 built-in Kotlin is used; the Android Kotlin plugin is not applied.
   Compose compiler and serialization compiler plugins share Kotlin 2.5.0.
-- Release minification is disabled for reliable initial builds. Release is explicitly
-  non-debuggable. Both app and instrumentation APKs use the release signing config.
+- Release uses R8 minification and resource shrinking, with application serialization
+  models preserved and library consumer rules applied. Release is explicitly non-debuggable. Both app and instrumentation APKs use the release signing config.
 - Instrumentation targets `release` and uses `createAndroidComposeRule<MainActivity>()`;
   the activity supplies the manifest entry, so `ui-test-manifest` is unnecessary.
   The smoke test is compiled here; execution and visual verification belong to a later lane.
