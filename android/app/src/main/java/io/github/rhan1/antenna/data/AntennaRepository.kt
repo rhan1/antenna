@@ -25,6 +25,8 @@ class AntennaRepository(context: Context) {
     val directory: StateFlow<DirectoryData> = mutableDirectory
     private val mutableIndex = MutableStateFlow(DirectoryIndex.build(Seed.channels, DirectoryData(), emptyList()))
     val index: StateFlow<DirectoryIndex> = mutableIndex
+    private val mutableCachedLoaded = MutableStateFlow(false)
+    val cachedLoaded: StateFlow<Boolean> = mutableCachedLoaded
     private val mutableLoading = MutableStateFlow(false)
     val loading: StateFlow<Boolean> = mutableLoading
     private fun setSnapshot(snapshot: CatalogStore.Snapshot) {
@@ -35,6 +37,7 @@ class AntennaRepository(context: Context) {
         mutableLoading.value = true
         try {
             setSnapshot(withContext(Dispatchers.IO) { store.loadCached() })
+            mutableCachedLoaded.value = true
             if (store.needsRefresh()) runCatching { store.refresh() }.onSuccess(::setSnapshot)
         } finally { mutableLoading.value = false }
     }
@@ -47,6 +50,14 @@ class AntennaRepository(context: Context) {
             if (current != null || next != null) return NowNext(current, next)
         }
         return null
+    }
+    suspend fun programs(channel: Channel, fromMillis: Long, toMillis: Long): List<GuideProgram> {
+        for (row in guideMap.matchingRows(channel)) {
+            val programs = guides.programs(row.source, row.sourceChannel)
+                .filter { it.stopMillis > fromMillis && it.startMillis < toMillis }
+            if (programs.isNotEmpty()) return programs
+        }
+        return emptyList()
     }
     fun filtered(filter: GuideFilterState, favorites: List<String>, routingActive: Boolean): List<Channel> {
         val channels = DirectoryFilter.apply(catalog.value.channels, filter, directory.value, index.value, favorites, ::hasGuide)
