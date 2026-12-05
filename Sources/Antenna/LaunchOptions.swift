@@ -64,6 +64,7 @@ struct LaunchOptions {
     var castStopAfter: Double?
     var castEndpoint: String?
     var castMenuAt: Double?
+    var buttonStyle: String?
 
     var isSelfTest: Bool { selfTestSeconds != nil }
     var allowsPrimaryDisplayForProof: Bool { isSelfTest && muted && allowPrimaryDisplay }
@@ -87,6 +88,7 @@ struct LaunchOptions {
             case "--cast-endpoint": o.castEndpoint = value()
             case "--cast-menu-at": o.castMenuAt = value().flatMap(Double.init)
             case "--settings-preview": o.settingsPreview = value()
+            case "--button-style": o.buttonStyle = value()
             case "--settings-credentials-phase": o.settingsCredentialsPhase = value()
             case "--credentials-file": o.credentialsFile = value()
             case "--region-always-channel": o.regionAlwaysChannel = value()

@@ -58,9 +58,7 @@ struct BatmanButton: View {
                     BatShape().fill().frame(width: 24.2, height: 11)
                     Text("Batman")
                 }
-                .font(.system(size: 13, weight: .medium))
-                .padding(.horizontal, 12).padding(.vertical, 6)
-                .background(Capsule().fill(.white.opacity(0.1)))
+                .chrome(.header)
             } else {
                 BatShape().fill()
                     .frame(width: 22 * scale, height: 10 * scale)
@@ -68,7 +66,7 @@ struct BatmanButton: View {
                     .contentShape(Rectangle())
             }
         }
-        .buttonStyle(.plain)
+        .chromeButton(showsTitle ? .header : .icon)
         .fixedSize()
         .help("Batman Mode (⌘B)")
         .accessibilityLabel("Batman Mode")

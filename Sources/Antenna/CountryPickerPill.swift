@@ -17,15 +17,12 @@ struct CountryPickerPill: View {
 
     var body: some View {
         Button { query = ""; highlighted = 0; open.toggle() } label: {
-            Text((title.count > 24 ? String(title.prefix(23)) + "…" : title) + " ▾")
-                .font(.system(size: 12.5, weight: .medium))
+            ChromeMenuLabel(title: title.count > 24 ? String(title.prefix(23)) + "…" : title, isMenu: false)
                 .lineLimit(1)
                 .truncationMode(.tail)
-                .padding(.horizontal, 12).padding(.vertical, 6)
-                .foregroundStyle(guide.filter.country != nil ? Color.black : Color.white)
-                .background(Capsule().fill(guide.filter.country != nil ? teal : .white.opacity(0.1)))
+                .chrome(.filter, active: guide.filter.country != nil)
         }
-        .buttonStyle(.plain)
+        .chromeButton(.filter, active: guide.filter.country != nil)
         .fixedSize()
         .popover(isPresented: $open, arrowEdge: .bottom) { panel }
     }
@@ -87,10 +84,7 @@ struct CountryPickerPill: View {
                 Spacer()
                 if selected { Image(systemName: "checkmark").foregroundStyle(teal) }
             }
-            .font(.system(size: 13))
-            .padding(.horizontal, 8).padding(.vertical, 5)
-            .contentShape(Rectangle())
-            .background(RoundedRectangle(cornerRadius: 5).fill(highlighted ? teal.opacity(0.25) : .clear))
+            .chrome(.row, active: highlighted)
         }
         .buttonStyle(.plain)
     }

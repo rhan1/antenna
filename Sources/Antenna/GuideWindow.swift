@@ -296,26 +296,20 @@ struct GuideHeaderView: View {
     }
 
     private func buttons(for c: Channel) -> some View {
-        HStack(spacing: 10) {
+        ChromeGroup(spacing: 10) {
             let fav = app.isFavorite(c.id)
             Button { app.toggleFavorite(c.id) } label: {
                 Label(fav ? "Favorited" : "Favorite", systemImage: fav ? "star.fill" : "star")
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(fav ? teal : .white)
-                    .padding(.horizontal, 12).padding(.vertical, 6)
-                    .background(Capsule().fill(.white.opacity(0.1)))
+                    .chrome(.header, active: fav)
             }
-            .buttonStyle(.plain)
+            .chromeButton(.header, active: fav)
             Button(action: popOut) {
                 Text("Pop out player")
-                    .font(.system(size: 13, weight: .medium))
-                    .padding(.horizontal, 12).padding(.vertical, 6)
-                    .background(Capsule().fill(.white.opacity(0.1)))
+                    .chrome(.header)
             }
-            .buttonStyle(.plain)
+            .chromeButton(.header)
             CastButton(session: app.casting, showsTitle: true, isSelfTest: app.isSelfTest)
-                .frame(width: 64, height: 28)
-                .background(Capsule().fill(.white.opacity(0.1)))
+                .chromeCastSlot()
             BatmanButton(action: toggleBatman, showsTitle: true)
         }
     }
@@ -424,9 +418,7 @@ struct GuideFilterBar: View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 8) {
                 search
-                toggles
-                menus
-                hideUnavailable
+                ChromeGroup { toggles; menus; hideUnavailable }
                 Spacer(minLength: 6)
                 count
             }
@@ -435,13 +427,12 @@ struct GuideFilterBar: View {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 8) {
                     search
-                    toggles
+                    ChromeGroup { toggles }
                     Spacer(minLength: 6)
                     count
                 }
                 HStack(spacing: 8) {
-                    menus
-                    hideUnavailable
+                    ChromeGroup { menus; hideUnavailable }
                     Spacer(minLength: 0)
                 }
             }
@@ -517,14 +508,11 @@ struct GuideFilterBar: View {
     private func pill(_ title: String, active: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title)
-                .font(.system(size: 12.5, weight: .medium))
                 .lineLimit(1)
                 .fixedSize()
-                .padding(.horizontal, 12).padding(.vertical, 6)
-                .foregroundStyle(active ? Color.black : Color.white)
-                .background(Capsule().fill(active ? teal : .white.opacity(0.1)))
+                .chrome(.filter, active: active)
         }
-        .buttonStyle(.plain)
+        .chromeButton(.filter, active: active)
     }
 
     private func menuPill<Content: View>(title: String, active: Bool, @ViewBuilder content: () -> Content) -> some View {
@@ -532,17 +520,12 @@ struct GuideFilterBar: View {
             content()
         } label: {
             // Pills size to their text; long selections are shortened so the row fits at the 980 pt minimum width.
-            Text((title.count > 24 ? String(title.prefix(23)) + "…" : title) + " ▾")
-                .font(.system(size: 12.5, weight: .medium))
+            ChromeMenuLabel(title: title.count > 24 ? String(title.prefix(23)) + "…" : title)
                 .lineLimit(1)
                 .truncationMode(.tail)
-                .padding(.horizontal, 12).padding(.vertical, 6)
-                .foregroundStyle(active ? Color.black : Color.white)
-                .background(Capsule().fill(active ? teal : .white.opacity(0.1)))
+                .chrome(.filter, active: active)
         }
-        .menuStyle(.button)
-        .buttonStyle(.plain)
-        .menuIndicator(.hidden)
+        .chromeMenu(active: active)
         .fixedSize()
     }
 }

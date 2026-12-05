@@ -524,12 +524,9 @@ struct HoverBarView: View {
             .layoutPriority(1)
             Button(action: openGuide) {
                 Text("Guide")
-                    .font(.system(size: 10.5 * scale, weight: .semibold))
-                    .padding(.horizontal, 8 * scale)
-                    .padding(.vertical, 2 * scale)
-                    .background(Capsule().strokeBorder(.white.opacity(0.5), lineWidth: 1))
+                    .chrome(.hoverGuide, scale: scale)
             }
-            .buttonStyle(.plain)
+            .chromeButton(.hoverGuide, scale: scale)
             .fixedSize()
             .help("Program guide (⌘G)")
             .layoutPriority(3)
@@ -561,18 +558,15 @@ struct HoverBarView: View {
     }
 
     private func pills(_ channels: [Channel], _ labels: [String], _ n: Int) -> some View {
-        HStack(spacing: 4 * scale) {
+        ChromeGroup(spacing: 4 * scale, scale: scale) {
             ForEach(Array(channels.prefix(n).enumerated()), id: \.element.id) { i, ch in
                 Button { model.play(ch) } label: {
                     Text(labels[i])
-                        .font(.system(size: 10.5 * scale, weight: .medium))
                         .lineLimit(1)
                         .fixedSize()
-                        .padding(.horizontal, 7 * scale)
-                        .padding(.vertical, 2 * scale)
-                        .background(Capsule().fill(.white.opacity(0.14)))
+                        .chrome(.hoverPill, scale: scale)
                 }
-                .buttonStyle(.plain)
+                .chromeButton(.hoverPill, scale: scale)
                 .help(ch.name)
             }
         }
