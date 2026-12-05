@@ -85,6 +85,7 @@ final class PlayerRootView: NSView {
     var onOpenGuide: () -> Void = {}
     var onQuickSwitch: () -> Void = {}
     var onToggleFullScreen: () -> Void = {}
+    var onToggleBatman: () -> Void = {}
     var isPlayerFullScreen = false {
         didSet {
             overlayState.isFullScreen = isPlayerFullScreen
@@ -111,7 +112,7 @@ final class PlayerRootView: NSView {
         self.model = model
         videoView = VideoView(controller: model.playerController)
         muteButton = MuteButtonView()
-        barHost = PassThroughHostingView(rootView: HoverBarView(model: model, overlay: overlayState, openGuide: {}, quickSwitch: {}, toggleFullScreen: {}))
+        barHost = PassThroughHostingView(rootView: HoverBarView(model: model, overlay: overlayState, openGuide: {}, quickSwitch: {}, toggleFullScreen: {}, toggleBatman: {}))
         unavailableHost = PassThroughHostingView(rootView: RegionStatusView(controller: model.playerController, retry: {}))
         castHost = PassThroughHostingView(rootView: CastStatusView(session: model.casting))
         super.init(frame: .zero)
@@ -122,7 +123,8 @@ final class PlayerRootView: NSView {
 
         barHost.rootView = HoverBarView(model: model, overlay: overlayState, openGuide: { [weak self] in self?.onOpenGuide() },
                                         quickSwitch: { [weak self] in self?.onQuickSwitch() },
-                                        toggleFullScreen: { [weak self] in self?.onToggleFullScreen() })
+                                        toggleFullScreen: { [weak self] in self?.onToggleFullScreen() },
+                                        toggleBatman: { [weak self] in self?.onToggleBatman() })
         unavailableHost.rootView = RegionStatusView(controller: model.playerController, retry: { [weak model] in model?.playerController.retry() })
         muteButton.onToggle = { [weak model] in model?.toggleMute() }
 
@@ -483,6 +485,7 @@ struct HoverBarView: View {
     var openGuide: () -> Void
     var quickSwitch: () -> Void
     var toggleFullScreen: () -> Void
+    var toggleBatman: () -> Void
     private var scale: CGFloat { overlay.isFullScreen ? 1.5 : 1 }
 
     var body: some View {
@@ -542,6 +545,8 @@ struct HoverBarView: View {
                 .help(fav ? "Remove from Favorites (⌘D)" : "Add to Favorites (⌘D)")
                 .layoutPriority(3)
             }
+            BatmanButton(action: toggleBatman, scale: scale)
+                .layoutPriority(4)
             CastButton(session: model.casting, isSelfTest: model.isSelfTest, scale: scale)
                 .frame(width: 24 * scale, height: 22 * scale)
                 .fixedSize()
