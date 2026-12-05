@@ -54,6 +54,7 @@ cat > "$app/Contents/Info.plist" <<PLIST
   <key>LSMinimumSystemVersion</key><string>26.0</string>
   <key>LSApplicationCategoryType</key><string>public.app-category.entertainment</string>
   <key>NSHighResolutionCapable</key><true/>
+  <key>NSSpeechRecognitionUsageDescription</key><string>Antenna can show live captions for news channels that have none.</string>
   <key>NSLocalNetworkUsageDescription</key><string>Antenna finds TVs on your network and sends them the channel you choose.</string>
   <key>NSBonjourServices</key><array>
     <string>_googlecast._tcp</string>

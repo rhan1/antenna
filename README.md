@@ -13,6 +13,7 @@ Swift, SwiftUI + AppKit + AVFoundation. macOS 26. When mpv is installed, a secon
 - **Program guide** that docks the live picture above a TV-style grid, with filters by region, country, category and language. The country filter is type-to-search: type a few letters (or a code like UK or USA) and press Return.
 - **Quick switch** (Cmd-K): type a few letters, press Return.
 - **Plays channels blocked in your country through your VPN.** Pick NordVPN or any proxy service in Settings, and Antenna sends only that channel's stream through a server in the channel's country, switching country automatically per channel. The rest of your Mac's connection is untouched. See [Blocked channels and VPNs](#blocked-channels-and-vpns).
+- **Batman mode** (Cmd-B): a wall of live news channels from around the world covering the whole screen, with optional captions. See [Batman mode](#batman-mode).
 - **Cast to a TV** with AirPlay or Chromecast / Google TV: the TV plays the channel and your Mac becomes the remote. See [Cast to a TV](#cast-to-a-tv).
 - **4K** streams when mpv is installed.
 - **Hide unavailable** channels that are offline or blocked from your network.
@@ -108,6 +109,19 @@ For 4K and non-HLS streams: `brew install mpv`, then `scripts/build.sh`.
 - **Popular channels:** favorites stay in your order; recent viewing and a curated list of well-known channels raise useful results. Search balances name relevance and popularity.
 - **Availability:** Hide unavailable is on by default. Unknown channels stay visible. Turn it off to see dimmed rows labeled Offline or Not available in your region. Results reflect this Mac’s network; background checks prioritize favorites and visible rows, pause ten minutes after the guide closes, and confirm failures before hiding a channel.
 - Closing the floating player stops playback; click the Dock icon to bring it back.
+
+## Batman mode
+
+Press **Cmd-B** (or **View > Batman Mode**, also in the Dock menu) to cover the whole display the player is on with live news channels, edge to edge: as many tiles as the screen allows (up to 25), touching each other and the screen edges. Each tile fills its space, trimming a sliver of the picture instead of showing black bars. The default lineup takes the main news channel of each region in turn (United States, United Kingdom, France, the Middle East, Africa, Germany, Europe, East Asia, India, Southeast Asia, Canada, Oceania, Latin America, Turkey) before adding second channels. A channel that does not answer is replaced by the next one from the same region.
+
+- **Sound:** every tile starts muted. Click a tile to hear it (a thin teal border marks it); click it again to mute it. Up/Down change its volume.
+- **Enlarge:** double-click a tile to fill the screen with it at full quality; double-click again or press Esc to return to the wall.
+- **Channel names:** move the pointer over a tile to see its flag and name.
+- **Change a tile:** right-click it and choose **Replace Channel...** (Quick Switch picks the replacement, and Antenna remembers it). **Reset Lineup** returns to the default channels.
+- **Captions:** off by default. Press **C**, choose **View > Show Captions**, or right-click a tile. Channels that broadcast captions or subtitles show them on their tiles. The tile you are listening to, if its channel has no captions, gets live captions transcribed on your Mac by Apple's speech recognition (macOS asks for Speech Recognition permission the first time); the audio never leaves your Mac. Languages Apple's on-device recognition does not support show no live captions.
+- **Quality** adjusts to your network: each tile asks for no more than its size on screen, and when tiles start to stall Antenna lowers the bitrate of tiles you have not listened to recently, then raises it again after a minute without stalls.
+- Press **Esc** or **Cmd-B** to leave. The floating player returns exactly as it was: same place, size and channel.
+- Tiles play directly; region routing for blocked channels applies to the floating player only.
 
 ## Cast to a TV
 
