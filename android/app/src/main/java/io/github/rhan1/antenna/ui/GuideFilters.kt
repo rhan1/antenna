@@ -17,9 +17,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.*
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
+import androidx.compose.ui.window.PopupPositionProvider
 import io.github.rhan1.antenna.core.GuideFilterState
 import io.github.rhan1.antenna.data.AntennaRepository
 import io.github.rhan1.antenna.data.FilterOption
@@ -76,15 +77,25 @@ private fun OptionPill(label: String, selected: String?, selectedName: String?, 
     val rows = if (open) options() else emptyList()
     Box {
         Pill(shortLabel(if (selected == null) label else "$label: ${selectedName ?: selected}") + " ▾", selected != null, { open = true })
-        if (open) Popup(alignment = Alignment.TopStart, onDismissRequest = { open = false }, properties = PopupProperties(focusable = true)) {
+        if (open) Popup(popupPositionProvider = FilterMenuPosition, onDismissRequest = { open = false }, properties = PopupProperties(focusable = true)) {
             Surface(shape = MaterialTheme.shapes.medium, shadowElevation = 8.dp) {
                 LazyColumn(Modifier.width(280.dp).heightIn(max = 340.dp).background(MaterialTheme.colorScheme.surfaceContainer)) {
-                    item { DropdownMenuItem(text = { Text("All ${if (label == "Category") "categories" else label.lowercase() + "s"}") }, onClick = { onSelect(null); open = false }) }
+                    item { DropdownMenuItem(text = { Text("All ${if (label == "Category") "Categories" else label + "s"}") }, onClick = { onSelect(null); open = false }) }
                     items(rows, key = { it.code }) { option ->
                         DropdownMenuItem(text = { Text("${option.name} (${option.count})") }, onClick = { onSelect(option.code); open = false })
                     }
                 }
             }
         }
+    }
+}
+
+/** Keep counted menus inside the window even when their pills were scrolled to an edge. */
+private object FilterMenuPosition : PopupPositionProvider {
+    override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection, popupContentSize: IntSize): IntOffset {
+        val x = anchorBounds.left.coerceIn(0, (windowSize.width - popupContentSize.width).coerceAtLeast(0))
+        val y = if (anchorBounds.bottom + popupContentSize.height <= windowSize.height) anchorBounds.bottom
+            else (anchorBounds.top - popupContentSize.height).coerceAtLeast(0)
+        return IntOffset(x, y)
     }
 }
