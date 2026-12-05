@@ -1,0 +1,43 @@
+package io.github.rhan1.antenna.routing
+
+import kotlinx.coroutines.runBlocking
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import org.junit.Assert.*
+import org.junit.Test
+import java.nio.file.Files
+
+class NordDirectoryTest {
+    @Test fun cacheFallbackAndExpiry() = runBlocking {
+        val server = MockWebServer(); server.start()
+        val dir = Files.createTempDirectory("nord-test").toFile()
+        var now = System.currentTimeMillis()
+        val countries = javaClass.getResource("/routing/nord-countries.json")!!.readText()
+        val servers = javaClass.getResource("/routing/nord-recommendations.json")!!.readText()
+        server.enqueue(MockResponse().setBody(countries)); server.enqueue(MockResponse().setBody(servers))
+        val directory = NordProxyDirectory(dir, baseUrl = server.url("/").toString(), clock = { now }, connectCheck = { host, _ -> host.startsWith("us40") })
+        val proxy = directory.proxyFor("UK", "user-example", "pass-example")
+        assertEquals("us40.proxy.nordvpn.com", proxy.host); assertEquals(89, proxy.port); assertEquals(ProxyScheme.HTTPS, proxy.scheme)
+        assertTrue(server.takeRequest().path!!.contains("countries")); assertTrue(server.takeRequest().path!!.contains("country_id%5D=222"))
+        directory.proxyFor("GB", "user-example", "pass-example"); assertEquals(2, server.requestCount)
+        now += 31 * 60 * 1000; server.enqueue(MockResponse().setBody(servers)); directory.proxyFor("GB", "user-example", "pass-example"); assertEquals(3, server.requestCount)
+        now += 8L * 24 * 60 * 60 * 1000; server.enqueue(MockResponse().setBody(countries)); server.enqueue(MockResponse().setBody(servers)); directory.proxyFor("GB", "user-example", "pass-example"); assertEquals(5, server.requestCount)
+        server.shutdown(); dir.deleteRecursively(); Unit
+    }
+    @Test fun choosesLowestLoad() = runBlocking {
+        val server = MockWebServer(); server.start(); val dir = Files.createTempDirectory("nord-test").toFile()
+        server.enqueue(MockResponse().setBody(javaClass.getResource("/routing/nord-countries.json")!!.readText()))
+        server.enqueue(MockResponse().setBody(javaClass.getResource("/routing/nord-recommendations.json")!!.readText()))
+        val directory = NordProxyDirectory(dir, baseUrl = server.url("/").toString(), connectCheck = { _, _ -> true })
+        assertEquals("us12948.proxy.nordvpn.com", directory.proxyFor("US", "user-example", "pass-example").host)
+        server.shutdown(); dir.deleteRecursively(); Unit
+    }
+    @Test fun missingCredentialsAndUnreachableFail() = runBlocking {
+        val server = MockWebServer(); server.start(); val dir = Files.createTempDirectory("nord-test").toFile()
+        val directory = NordProxyDirectory(dir, baseUrl = server.url("/").toString(), connectCheck = { _, _ -> false })
+        assertTrue(runCatching { directory.proxyFor("US", null, null) }.isFailure)
+        server.enqueue(MockResponse().setBody(javaClass.getResource("/routing/nord-countries.json")!!.readText())); server.enqueue(MockResponse().setBody(javaClass.getResource("/routing/nord-recommendations.json")!!.readText()))
+        assertTrue(runCatching { directory.proxyFor("US", "user-example", "pass-example") }.isFailure)
+        server.shutdown(); dir.deleteRecursively(); Unit
+    }
+}
