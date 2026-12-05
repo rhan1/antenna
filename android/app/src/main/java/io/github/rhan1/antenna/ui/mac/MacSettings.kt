@@ -112,7 +112,7 @@ internal fun MacSettings(spec: MacSpec, router: AppStreamRouter, onClose: () -> 
 @Composable
 private fun FormRow(spec: MacSpec, label: String, content: @Composable () -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(label, Modifier.width(spec.d(170f)), fontSize = spec.t(13f), color = Color.White)
+        Text(label, Modifier.width(spec.d(170f) + (spec.typeDelta * 14f).dp), fontSize = spec.t(13f), color = Color.White)
         content()
     }
 }

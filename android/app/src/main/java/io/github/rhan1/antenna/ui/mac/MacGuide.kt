@@ -190,6 +190,7 @@ private fun AppleBackdrop(current: Channel?, modifier: Modifier) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun MacHeader(spec: MacSpec, repository: AntennaRepository, current: Channel?, now: GuideProgram?, programs: Map<String, List<GuideProgram>>,
     clock: Long, isFavorite: Boolean, onFavorite: () -> Unit, onFullScreen: () -> Unit, modifier: Modifier) {
@@ -208,7 +209,7 @@ private fun MacHeader(spec: MacSpec, repository: AntennaRepository, current: Cha
                     }
                     val facts = factsLine(repository, current)
                     if (facts.isNotEmpty()) Text(facts, color = Color.White.copy(alpha = .85f), fontSize = spec.t(13f), maxLines = 2)
-                    Row(Modifier.padding(top = spec.d(4f)), horizontalArrangement = Arrangement.spacedBy(spec.d(10f)), verticalAlignment = Alignment.CenterVertically) {
+                    FlowRow(Modifier.padding(top = spec.d(4f)), horizontalArrangement = Arrangement.spacedBy(spec.d(10f)), verticalArrangement = Arrangement.spacedBy(spec.d(8f))) {
                         HeaderButton(spec, if (isFavorite) "Favorited" else "Favorite", onFavorite) {
                             Icon(if (isFavorite) Icons.Filled.Star else Icons.Filled.StarBorder, null, tint = if (isFavorite) MacColors.teal else Color.White, modifier = Modifier.size(spec.d(14f)))
                         }
