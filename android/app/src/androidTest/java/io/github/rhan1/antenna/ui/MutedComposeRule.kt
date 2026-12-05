@@ -1,0 +1,19 @@
+package io.github.rhan1.antenna.ui
+
+import android.content.Intent
+import androidx.compose.ui.test.junit4.AndroidComposeTestRule
+import androidx.test.ext.junit.rules.ActivityScenarioRule
+import androidx.test.platform.app.InstrumentationRegistry
+import io.github.rhan1.antenna.MainActivity
+
+/** Equivalent to createAndroidComposeRule, with the session mute extra set before launch. */
+internal fun mutedComposeRule(): AndroidComposeTestRule<ActivityScenarioRule<MainActivity>, MainActivity> {
+    val intent = Intent(InstrumentationRegistry.getInstrumentation().targetContext, MainActivity::class.java)
+        .putExtra("muted", true)
+    val scenario = ActivityScenarioRule<MainActivity>(intent)
+    return AndroidComposeTestRule(scenario) { rule ->
+        var activity: MainActivity? = null
+        rule.scenario.onActivity { activity = it }
+        checkNotNull(activity)
+    }
+}

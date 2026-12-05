@@ -1,0 +1,72 @@
+[
+  {
+    "channel": "Station1.us",
+    "url": "https://example.org/1.m3u8",
+    "quality": "720p"
+  },
+  {
+    "channel": "Station2.us",
+    "url": "https://example.org/2.m3u8",
+    "quality": "720p"
+  },
+  {
+    "channel": "Station3.us",
+    "url": "https://example.org/3.m3u8",
+    "quality": "720p"
+  },
+  {
+    "channel": "Station4.us",
+    "url": "https://example.org/4.m3u8",
+    "quality": "720p"
+  },
+  {
+    "channel": "Station5.us",
+    "url": "https://example.org/5.m3u8",
+    "quality": "720p"
+  },
+  {
+    "channel": "Station6.us",
+    "url": "https://example.org/6.m3u8",
+    "quality": "720p"
+  },
+  {
+    "channel": "Station7.us",
+    "url": "https://example.org/7.m3u8",
+    "quality": "720p"
+  },
+  {
+    "channel": "Station8.us",
+    "url": "https://example.org/8.m3u8",
+    "quality": "720p"
+  },
+  {
+    "channel": "Station1.us",
+    "url": "https://example.org/1-high.m3u8",
+    "quality": "1080p"
+  },
+  {
+    "channel": "Station1.us",
+    "feed": "extra",
+    "url": "https://example.org/extra.m3u8",
+    "title": "Extra Feed"
+  },
+  {
+    "channel": "Adult.us",
+    "url": "https://example.org/adult.m3u8"
+  },
+  {
+    "channel": "Closed.us",
+    "url": "https://example.org/closed.m3u8"
+  },
+  {
+    "channel": "Station2.us",
+    "url": "http://192.0.2.2/test.m3u8"
+  },
+  {
+    "channel": "Station2.us",
+    "url": "https://example.org/test.mp4"
+  },
+  {
+    "url": 12
+  }
+]

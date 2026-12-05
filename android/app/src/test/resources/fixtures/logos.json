@@ -1,0 +1,15 @@
+[
+  {
+    "channel": "Station1.us",
+    "url": "https://example.org/default.png",
+    "width": 2000,
+    "in_use": true
+  },
+  {
+    "channel": "Station1.us",
+    "feed": "main",
+    "url": "https://example.org/feed.png",
+    "width": 20,
+    "in_use": false
+  }
+]

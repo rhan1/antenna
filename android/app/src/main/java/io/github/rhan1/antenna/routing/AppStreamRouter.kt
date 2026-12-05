@@ -1,0 +1,115 @@
+package io.github.rhan1.antenna.routing
+
+import android.content.Context
+import io.github.rhan1.antenna.core.Channel
+import io.github.rhan1.antenna.core.StreamAvailability
+import io.github.rhan1.antenna.core.StreamStatus
+import kotlinx.coroutines.*
+import okhttp3.Credentials
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.net.*
+import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
+import javax.net.SocketFactory
+import javax.net.ssl.SSLSocket
+import javax.net.ssl.SSLSocketFactory
+
+class AppStreamRouter(context: Context, val store: RoutingSettingsStore, private val directory: NordProxyDirectory = NordProxyDirectory(context.cacheDir), private val directClient: OkHttpClient = OkHttpClient(), private val countryUrl: String = "https://ipinfo.io/country", private val tlsFactory: SSLSocketFactory = SSLSocketFactory.getDefault() as SSLSocketFactory) : StreamRouter {
+    @Volatile private var currentCountry: String? = null
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    init { scope.launch { while (isActive) { runCatching { directClient.newCall(Request.Builder().url(countryUrl).build()).execute().use { if (it.isSuccessful) currentCountry = it.body.string().trim().takeIf { c -> c.matches(Regex("[A-Za-z]{2}")) } } }; delay(10 * 60 * 1000L) } } }
+    override fun decide(channel: Channel, availability: List<StreamAvailability>, directFailureStatus: Int?): RouteDecision {
+        return routingDecision(store.settings.value, channel.country, availability, directFailureStatus, currentCountry)
+    }
+
+    override suspend fun proxyFor(countryCode: String): ProxyConfig? {
+        val s = store.settings.value
+        return when (s.provider) {
+            ProviderKind.NONE -> null
+            ProviderKind.NORD -> directory.proxyFor(countryCode, s.nordUsername, s.nordPassword)
+            ProviderKind.CUSTOM -> s.customRows.firstOrNull { validate(it) == null && normalizedCountryCode(it.country) == normalizedCountryCode(countryCode) }?.let { ProxyConfig(it.host, it.port, it.scheme, it.username, it.password) }
+        }
+    }
+    override fun invalidate(countryCode: String) = directory.invalidate(countryCode)
+    override fun httpClientFor(proxy: ProxyConfig): OkHttpClient = proxyClient(proxy, tlsFactory)
+    suspend fun test(countryCode: String): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            val proxy = proxyFor(countryCode) ?: error("No proxy available for ${normalizedCountryCode(countryCode)}")
+            val code = httpClientFor(proxy).newCall(Request.Builder().url(countryUrl).build()).execute().use { check(it.isSuccessful) { "Proxy check failed (HTTP ${it.code})" }; it.body.string().trim().uppercase() }
+            check(code.matches(Regex("[A-Z]{2}"))) { "Proxy check returned an invalid country" }
+            "Works — ${Locale("", code).getDisplayCountry(Locale.US).ifEmpty { code }} (exit $code)"
+        }.recoverCatching { throw IllegalStateException("Proxy check failed; check settings and connectivity") }
+    }
+}
+
+internal fun routingDecision(s: RoutingSettings, country: String?, availability: List<StreamAvailability>, directFailureStatus: Int?, currentCountry: String?): RouteDecision {
+    fun direct(reason: String) = RouteDecision(Route.Direct, reason)
+    if (!s.routeBlocked || !s.hasProvider) return direct("Region routing is off")
+    val raw = country?.trim()?.takeIf { it.isNotEmpty() } ?: return direct("Channel has no country")
+    val target = normalizedCountryCode(raw)
+    val name = Locale("", target).getDisplayCountry(Locale.US).ifEmpty { target }
+    if (currentCountry?.let { normalizedCountryCode(it) } == target) return direct("Already in $name")
+    fun via(reason: String) = RouteDecision(Route.ViaProxy(target), "$reason; playing via $name")
+    if (directFailureStatus in listOf(401, 403, 451)) return via("Blocked here (HTTP $directFailureStatus)")
+    if (availability.any { it.status == StreamStatus.OK }) return direct("Plays from here")
+    if (availability.any { it.status == StreamStatus.BLOCKED }) return via("Blocked here")
+    if (availability.any { a -> a.labels.any { it.contains("geo-blocked", true) || it.contains("geo blocked", true) } }) return via("Geo-blocked")
+    return direct("Not blocked")
+}
+
+// Decision: use a per-client TLS-wrapping socket factory for HTTPS proxies; SOCKS authentication requires a process-wide JVM authenticator, scoped to registered proxy endpoints.
+fun proxyClient(proxy: ProxyConfig, tlsFactory: SSLSocketFactory = SSLSocketFactory.getDefault() as SSLSocketFactory): OkHttpClient {
+    val type = if (proxy.scheme == ProxyScheme.SOCKS5) Proxy.Type.SOCKS else Proxy.Type.HTTP
+    val builder = OkHttpClient.Builder().proxy(Proxy(type, InetSocketAddress.createUnresolved(proxy.host, proxy.port))).connectTimeout(15, TimeUnit.SECONDS).readTimeout(20, TimeUnit.SECONDS)
+    if (proxy.scheme == ProxyScheme.HTTPS) builder.socketFactory(ProxyTlsSocketFactory(proxy.host, tlsFactory))
+    if (proxy.scheme == ProxyScheme.SOCKS5 && !proxy.username.isNullOrEmpty() && !proxy.password.isNullOrEmpty()) SocksAuthentication.register(proxy)
+    if (type == Proxy.Type.HTTP && !proxy.username.isNullOrEmpty() && !proxy.password.isNullOrEmpty()) builder.proxyAuthenticator { _, response ->
+        if (response.request.header("Proxy-Authorization") != null) null else response.request.newBuilder().header("Proxy-Authorization", Credentials.basic(proxy.username, proxy.password)).build()
+    }
+    return builder.build()
+}
+private object SocksAuthentication {
+    private val credentials = ConcurrentHashMap<String, PasswordAuthentication>()
+    @Synchronized fun register(p: ProxyConfig) {
+        credentials["${p.host.lowercase()}:${p.port}"] = PasswordAuthentication(p.username, p.password!!.toCharArray())
+        java.net.Authenticator.setDefault(object : java.net.Authenticator() {
+            override fun getPasswordAuthentication(): PasswordAuthentication? = if (requestorType == RequestorType.PROXY && requestingProtocol.equals("SOCKS5", true)) credentials["${requestingHost?.lowercase()}:$requestingPort"] else null
+        })
+    }
+}
+private class ProxyTlsSocketFactory(private val host: String, private val factory: SSLSocketFactory) : SocketFactory() {
+    override fun createSocket(): Socket = ProxyTlsSocket(host, factory)
+    override fun createSocket(host: String, port: Int): Socket = createSocket().apply { connect(InetSocketAddress(host, port)) }
+    override fun createSocket(host: String, port: Int, localHost: InetAddress, localPort: Int): Socket = createSocket().apply { bind(InetSocketAddress(localHost, localPort)); connect(InetSocketAddress(host, port)) }
+    override fun createSocket(host: InetAddress, port: Int): Socket = createSocket().apply { connect(InetSocketAddress(host, port)) }
+    override fun createSocket(address: InetAddress, port: Int, localAddress: InetAddress, localPort: Int): Socket = createSocket().apply { bind(InetSocketAddress(localAddress, localPort)); connect(InetSocketAddress(address, port)) }
+}
+private class ProxyTlsSocket(private val host: String, private val factory: SSLSocketFactory) : Socket() {
+    private val raw = Socket()
+    private var socket: Socket = raw
+    override fun connect(endpoint: SocketAddress, timeout: Int) {
+        raw.connect(endpoint, timeout)
+        try {
+            val tls = factory.createSocket(raw, host, (endpoint as InetSocketAddress).port, true) as SSLSocket
+            tls.sslParameters = tls.sslParameters.apply { endpointIdentificationAlgorithm = "HTTPS"; serverNames = listOf(javax.net.ssl.SNIHostName(host)) }
+            tls.soTimeout = timeout; tls.startHandshake(); socket = tls
+        } catch (e: Exception) { raw.close(); throw e }
+    }
+    override fun connect(endpoint: SocketAddress) = connect(endpoint, 0)
+    override fun bind(bindpoint: SocketAddress) = raw.bind(bindpoint)
+    override fun getInputStream() = socket.getInputStream()
+    override fun getOutputStream() = socket.getOutputStream()
+    override fun close() = socket.close()
+    override fun setSoTimeout(timeout: Int) { socket.soTimeout = timeout }
+    override fun getSoTimeout() = socket.soTimeout
+    override fun setTcpNoDelay(on: Boolean) { socket.tcpNoDelay = on }
+    override fun getTcpNoDelay() = socket.tcpNoDelay
+    override fun isConnected() = socket.isConnected
+    override fun isClosed() = socket.isClosed
+    override fun getRemoteSocketAddress() = socket.remoteSocketAddress
+    override fun getLocalSocketAddress() = socket.localSocketAddress
+    override fun shutdownInput() = socket.shutdownInput()
+    override fun shutdownOutput() = socket.shutdownOutput()
+}

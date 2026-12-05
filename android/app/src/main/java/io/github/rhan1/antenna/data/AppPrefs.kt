@@ -1,0 +1,34 @@
+package io.github.rhan1.antenna.data
+
+import android.content.Context
+import io.github.rhan1.antenna.core.GuideFilterState
+import io.github.rhan1.antenna.core.PopularityHistoryStore
+import io.github.rhan1.antenna.core.PopularityKeyValue
+import io.github.rhan1.antenna.core.Seed
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+
+class AppPrefs(context: Context) {
+    private val prefs = context.getSharedPreferences("antenna", Context.MODE_PRIVATE)
+    private val json = Json { ignoreUnknownKeys = true }
+    private val mutableFavorites = MutableStateFlow(prefs.getString("favorites", null)?.let { runCatching { json.decodeFromString<List<String>>(it) }.getOrNull() } ?: Seed.favoriteIDs)
+    val favorites: StateFlow<List<String>> = mutableFavorites
+    private val mutableFilter = MutableStateFlow(prefs.getString("filter", null)?.let { runCatching { json.decodeFromString<GuideFilterState>(it) }.getOrNull() } ?: GuideFilterState())
+    val filter: StateFlow<GuideFilterState> = mutableFilter
+    var lastChannelId: String?
+        get() = prefs.getString("lastChannelId", null)
+        set(value) { prefs.edit().putString("lastChannelId", value).apply() }
+    var muted: Boolean
+        get() = prefs.getBoolean("muted", false)
+        set(value) { prefs.edit().putBoolean("muted", value).apply() }
+    val history = PopularityHistoryStore(object : PopularityKeyValue {
+        override fun get(key: String) = prefs.getString(key, null)
+        override fun put(key: String, value: String) { prefs.edit().putString(key, value).apply() }
+        override fun remove(key: String) { prefs.edit().remove(key).apply() }
+    })
+    fun setFavorites(value: List<String>) { mutableFavorites.value = value; prefs.edit().putString("favorites", json.encodeToString(value)).apply() }
+    fun setFilter(value: GuideFilterState) { mutableFilter.value = value; prefs.edit().putString("filter", json.encodeToString(value)).apply() }
+    fun noteWatched(id: String) = history.noteWatched(id)
+}

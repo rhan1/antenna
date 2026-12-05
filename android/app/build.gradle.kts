@@ -1,0 +1,115 @@
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+
+plugins {
+    alias(libs.plugins.android.application)
+    alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.kotlin.serialization)
+}
+
+val homeDirectory = System.getProperty("user.home")
+val releaseKeystore = file(
+    System.getenv("ANTENNA_KEYSTORE") ?: "$homeDirectory/.config/antenna-android/release.keystore"
+)
+val releasePasswordFile = file(
+    System.getenv("ANTENNA_KEYSTORE_PASSWORD_FILE")
+        ?: "$homeDirectory/.config/antenna-android/release.keystore.password"
+)
+val hasReleaseSigning = releaseKeystore.isFile && releasePasswordFile.isFile
+if (!hasReleaseSigning) {
+    logger.warn("WARNING: release keystore not found, signing with the debug key")
+}
+
+val copyAntennaAssets by tasks.registering(Copy::class) {
+    from(rootProject.layout.projectDirectory.dir("../Resources")) {
+        include("guide-map.json", "popular.json")
+    }
+    into(layout.buildDirectory.dir("generated/antennaAssets"))
+}
+
+tasks.configureEach {
+    if (name.startsWith("assemble") || name.startsWith("test") || name.contains("lint", ignoreCase = true) || name.startsWith("merge") && name.endsWith("Assets")) {
+        dependsOn(copyAntennaAssets)
+    }
+}
+
+android {
+    sourceSets.getByName("main").assets.srcDir(file("$buildDir/generated/antennaAssets"))
+    namespace = "io.github.rhan1.antenna"
+    compileSdk = 36
+    buildToolsVersion = "36.0.0"
+
+    defaultConfig {
+        applicationId = "io.github.rhan1.antenna"
+        minSdk = 29
+        targetSdk = 36
+        versionCode = 1
+        versionName = "1.0.0"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        testProguardFiles("test-proguard-rules.pro")
+    }
+
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = releaseKeystore
+                storePassword = releasePasswordFile.readText().trim()
+                keyAlias = "antenna"
+                keyPassword = storePassword
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            isDebuggable = false
+            signingConfig = signingConfigs.getByName(if (hasReleaseSigning) "release" else "debug")
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+        }
+    }
+    testBuildType = "release"
+    buildFeatures { compose = true }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    packaging {
+        resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
+    }
+}
+
+kotlin {
+    compilerOptions { jvmTarget.set(JvmTarget.JVM_17) }
+}
+
+dependencies {
+    implementation(platform(libs.compose.bom))
+    implementation(libs.compose.ui)
+    implementation(libs.compose.ui.graphics)
+    implementation(libs.compose.ui.tooling.preview)
+    implementation(libs.compose.material3)
+    implementation(libs.compose.material.icons.extended)
+    implementation(libs.activity.compose)
+    implementation(libs.lifecycle.runtime.compose)
+    implementation(libs.lifecycle.viewmodel.compose)
+    implementation(libs.media3.exoplayer)
+    implementation(libs.media3.exoplayer.hls)
+    implementation(libs.media3.datasource.okhttp)
+    implementation(libs.media3.ui)
+    implementation(libs.okhttp)
+    implementation(libs.serialization.json)
+    implementation(libs.coroutines.android)
+    implementation(libs.coil.compose)
+    implementation(libs.coil.network.okhttp)
+
+    testImplementation(libs.junit)
+    testImplementation(libs.coroutines.test)
+    testImplementation(libs.okhttp.mockwebserver)
+    testImplementation(libs.okhttp.tls)
+
+    androidTestImplementation(platform(libs.compose.bom))
+    androidTestImplementation(libs.test.runner)
+    androidTestImplementation(libs.test.ext.junit)
+    androidTestImplementation(libs.compose.ui.test.junit4)
+}
