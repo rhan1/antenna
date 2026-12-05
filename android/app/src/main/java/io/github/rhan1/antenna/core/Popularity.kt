@@ -53,7 +53,10 @@ class GuideMap(val rows: List<Row> = emptyList()) {
 data class PopularityContext(val favorites: List<String> = emptyList(), val watched: Map<String, PopularityWatchRecord> = emptyMap(), val popular: PopularityCatalog = PopularityCatalog(), val guideChannelIDs: Set<String> = emptySet(), val unavailableChannelIDs: Set<String> = emptySet(), val nowMillis: Long = System.currentTimeMillis())
 object PopularityRanking {
     enum class MatchTier { EXACT, PREFIX, WORD_PREFIX, CONTAINS, METADATA }
-    private fun fold(s: String) = Normalizer.normalize(s, Normalizer.Form.NFD).replace(Regex("\\p{Mn}"), "").lowercase(Locale.ROOT)
+    private val combiningMarks = Regex("\\p{Mn}")
+    private val whitespace = Regex("\\s+")
+    private val wordSeparators = Regex("[^\\p{L}\\p{N}]+")
+    private fun fold(s: String) = Normalizer.normalize(s, Normalizer.Form.NFD).replace(combiningMarks, "").lowercase(Locale.ROOT)
     fun score(channel: Channel, context: PopularityContext): Double {
         var result = if (channel.id in context.favorites) 1_000_000.0 else 0.0
         val count = context.watched[channel.id]?.decayedCount(context.nowMillis) ?: 0.0
@@ -65,12 +68,12 @@ object PopularityRanking {
         return result
     }
     fun matchTier(channel: Channel, query: String, additionalFields: List<String> = emptyList()): MatchTier? {
-        val q = fold(query).trim().split(Regex("\\s+")).joinToString(" ")
+        val q = fold(query).trim().split(whitespace).joinToString(" ")
         if (q.isEmpty()) return MatchTier.EXACT
         val name = fold(channel.name)
         if (name == q) return MatchTier.EXACT
         if (name.startsWith(q)) return MatchTier.PREFIX
-        val tokens = q.split(' '); val words = name.split(Regex("[^\\p{L}\\p{N}]+"))
+        val tokens = q.split(' '); val words = name.split(wordSeparators)
         if (tokens.all { t -> words.any { it.startsWith(t) } }) return MatchTier.WORD_PREFIX
         if (tokens.all { name.contains(it) }) return MatchTier.CONTAINS
         val other = (channel.altNames + listOf(channel.country ?: "") + channel.categories + additionalFields).map(::fold)

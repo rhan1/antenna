@@ -4,9 +4,11 @@ import java.text.Normalizer
 import java.util.Locale
 
 object DirectoryFilter {
+    private val combiningMarks = Regex("\\p{Mn}")
+    private val whitespace = Regex("\\s+")
     fun apply(channels: List<Channel>, filter: GuideFilterState, data: DirectoryData, index: DirectoryIndex, favorites: List<String>, hasGuide: (Channel) -> Boolean): List<Channel> {
-        fun fold(s: String) = Normalizer.normalize(s, Normalizer.Form.NFD).replace(Regex("\\p{Mn}"), "").lowercase(Locale.ROOT)
-        val tokens = filter.searchText.split(Regex("\\s+")).filter { it.isNotEmpty() }.map(::fold)
+        fun fold(s: String) = Normalizer.normalize(s, Normalizer.Form.NFD).replace(combiningMarks, "").lowercase(Locale.ROOT)
+        val tokens = filter.searchText.split(whitespace).filter { it.isNotEmpty() }.map(::fold)
         val favoriteOrder = favorites.withIndex().reversed().associate { it.value to it.index }
         val regionCountries = filter.region?.let { r -> index.countriesInRegion(r).map { it.code }.toSet() }
         val countryNames = index.regions.flatMap { it.countries }.associate { it.code to it.name }

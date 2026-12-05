@@ -8,9 +8,10 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.decodeFromString
 
 /** Case-insensitive natural ordering approximates Swift's localizedStandardCompare. */
+private val naturalNameParts = Regex("\\d+|\\D+")
 internal val naturalNameComparator = Comparator<String> { a, b ->
-    val x = Regex("\\d+|\\D+").findAll(a).map { it.value }.toList()
-    val y = Regex("\\d+|\\D+").findAll(b).map { it.value }.toList()
+    val x = naturalNameParts.findAll(a).map { it.value }.toList()
+    val y = naturalNameParts.findAll(b).map { it.value }.toList()
     var result = 0
     for (i in 0 until minOf(x.size, y.size)) {
         val left = x[i]; val right = y[i]
