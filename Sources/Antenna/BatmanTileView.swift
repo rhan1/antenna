@@ -1,0 +1,402 @@
+import AVFoundation
+import AntennaCore
+import AppKit
+
+/// Overlay labels never consume a tile's click or contextual menu.
+private final class BatmanOverlay: NSView {
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+}
+
+/// One independent AVPlayer, including fallback, legible output and view-local diagnostics.
+@MainActor
+final class BatmanTileView: NSView, AVPlayerItemLegibleOutputPushDelegate {
+    let index: Int
+    let player = AVPlayer()
+    private let video = AVPlayerLayer()
+    private let focusBorder = CALayer()
+    private let hoverPill = BatmanOverlay()
+    private let hoverLabel = NSTextField(labelWithString: "")
+    private let muteButton = MuteButtonView()
+    private let captionPill = BatmanOverlay()
+    private let captionLabel = NSTextField(wrappingLabelWithString: "")
+    private let unavailableLabel = NSTextField(labelWithString: "Unavailable")
+    private var tracking: NSTrackingArea?
+    private var pointerInside = false
+    var forcedHover = false { didSet { updateHover() } }
+    var audible = false { didSet { focusBorder.isHidden = !audible; muteButton.muted = !audible } }
+    var enlarged = false { didSet { applyQuality() } }
+    var peakBitrate: Double = 0 { didSet { applyQuality() } }
+    private(set) var channel: Channel?
+    private(set) var language = ""
+    private(set) var unavailable = false
+    private(set) var hasLegibleGroup = false
+    private(set) var legibleResolved = false
+    private(set) var receivedCaption = false
+    private(set) var stallCount = 0
+    private(set) var playbackErrors: [String] = []
+    private var firstPlayingMediaTime: Double?
+    private var hadPlayed = false
+    private var lastStall: Date?
+    private var streams: [StreamSource] = []
+    private var streamIndex = 0
+    private var stopped = false
+    private var captionsEnabled = false
+    private var legibleGroup: AVMediaSelectionGroup?
+    private var legibleOutput: AVPlayerItemLegibleOutput?
+    private var captionTask: Task<Void, Never>?
+    private var startupTimer: Timer?
+    private var retryTimer: Timer?
+    private var statusObserver: NSKeyValueObservation?
+    private var timeObserver: NSKeyValueObservation?
+    private var notifications: [NSObjectProtocol] = []
+    var onClick: ((Int, Int) -> Void)?
+    var onStall: ((Int) -> Void)?
+    var onCaptionAvailabilityChanged: ((Int) -> Void)?
+    var contextMenu: (() -> NSMenu)?
+
+    override var isFlipped: Bool { true }
+    override var acceptsFirstResponder: Bool { true }
+    override var mouseDownCanMoveWindow: Bool { false }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    init(index: Int, frame: NSRect) {
+        self.index = index
+        super.init(frame: frame)
+        wantsLayer = true
+        layer?.backgroundColor = NSColor.black.cgColor
+        layer?.masksToBounds = true
+        player.isMuted = true
+        player.volume = 0
+        player.automaticallyWaitsToMinimizeStalling = true
+        player.preventsDisplaySleepDuringVideoPlayback = true
+        video.player = player
+        video.videoGravity = .resizeAspectFill
+        video.masksToBounds = true
+        layer?.addSublayer(video)
+        focusBorder.borderWidth = 2
+        focusBorder.borderColor = NSColor(srgbRed: 46/255, green: 184/255, blue: 176/255, alpha: 1).cgColor
+        focusBorder.isHidden = true
+        layer?.addSublayer(focusBorder)
+        configurePill(hoverPill, opacity: 0.55)
+        hoverLabel.font = .systemFont(ofSize: 12, weight: .medium)
+        hoverLabel.textColor = .white
+        hoverLabel.lineBreakMode = .byTruncatingTail
+        hoverPill.addSubview(hoverLabel)
+        addSubview(hoverPill)
+        muteButton.muted = true
+        muteButton.onToggle = { [weak self] in
+            guard let self else { return }
+            self.onClick?(self.index, 1)
+        }
+        addSubview(muteButton)
+        configurePill(captionPill, opacity: 0.6)
+        captionLabel.alignment = .center
+        captionLabel.textColor = .white
+        captionLabel.maximumNumberOfLines = 2
+        captionLabel.lineBreakMode = .byWordWrapping
+        captionPill.addSubview(captionLabel)
+        addSubview(captionPill)
+        captionPill.isHidden = true
+        unavailableLabel.font = .systemFont(ofSize: 13)
+        unavailableLabel.textColor = NSColor.white.withAlphaComponent(0.45)
+        unavailableLabel.alignment = .center
+        addSubview(unavailableLabel)
+        unavailableLabel.isHidden = true
+        updateHover()
+        timeObserver = player.observe(\.timeControlStatus, options: [.new]) { [weak self] p, _ in
+            let item = p.currentItem
+            let status = p.timeControlStatus
+            Task { @MainActor in
+                guard let self, !self.stopped, let item, self.player.currentItem === item else { return }
+                if status == .playing {
+                    self.hadPlayed = true
+                    if self.firstPlayingMediaTime == nil {
+                        let time = self.player.currentTime().seconds
+                        if time.isFinite { self.firstPlayingMediaTime = time }
+                    }
+                    self.startupTimer?.invalidate()
+                    self.startupTimer = nil
+                } else if status == .waitingToPlayAtSpecifiedRate, self.hadPlayed { self.noteStall() }
+            }
+        }
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    private func configurePill(_ view: NSView, opacity: CGFloat) {
+        view.wantsLayer = true
+        view.layer?.backgroundColor = NSColor.black.withAlphaComponent(opacity).cgColor
+        view.layer?.cornerRadius = 5
+    }
+
+    override func layout() {
+        super.layout()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        video.frame = bounds
+        focusBorder.frame = bounds.insetBy(dx: 1, dy: 1)
+        CATransaction.commit()
+        let pillWidth = min(max(0, bounds.width - 16), hoverLabel.intrinsicContentSize.width + 14)
+        hoverPill.frame = NSRect(x: 8, y: 8, width: pillWidth, height: 25)
+        hoverLabel.frame = NSRect(x: 7, y: 4, width: max(0, pillWidth - 14), height: 17)
+        muteButton.frame = NSRect(x: bounds.width - 36, y: bounds.height - 36, width: 28, height: 28)
+        unavailableLabel.frame = NSRect(x: 0, y: (bounds.height - 20)/2, width: bounds.width, height: 20)
+        layoutCaption()
+        applyQuality()
+    }
+
+    private func layoutCaption() {
+        let font = NSFont.systemFont(ofSize: max(12, min(20, bounds.height * 0.075)), weight: .semibold)
+        captionLabel.font = font
+        let maxWidth = max(1, bounds.width - 32)
+        let measured = (captionLabel.stringValue as NSString).boundingRect(
+            with: NSSize(width: maxWidth, height: .greatestFiniteMagnitude), options: [.usesLineFragmentOrigin, .usesFontLeading],
+            attributes: [.font: font])
+        let width = min(maxWidth, ceil(measured.width))
+        let height = min(ceil(font.ascender - font.descender + font.leading) * 2, ceil(measured.height))
+        captionPill.frame = NSRect(x: (bounds.width - width - 16)/2, y: bounds.height - height - 16,
+                                   width: width + 16, height: height + 10)
+        captionLabel.frame = NSRect(x: 8, y: 5, width: width, height: height)
+    }
+
+    override func viewDidChangeBackingProperties() { super.viewDidChangeBackingProperties(); applyQuality() }
+
+    private func applyQuality() {
+        let scale = window?.backingScaleFactor ?? 1
+        player.currentItem?.preferredMaximumResolution = enlarged ? .zero : NSSize(width: bounds.width * scale, height: bounds.height * scale)
+        player.currentItem?.preferredPeakBitRate = enlarged ? 0 : peakBitrate
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let tracking { removeTrackingArea(tracking) }
+        let area = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self)
+        addTrackingArea(area)
+        tracking = area
+    }
+    override func mouseEntered(with event: NSEvent) { pointerInside = true; updateHover() }
+    override func mouseExited(with event: NSEvent) { pointerInside = false; updateHover() }
+    private func updateHover() {
+        hoverPill.isHidden = !(pointerInside || forcedHover) || channel == nil
+        muteButton.isHidden = !(pointerInside || forcedHover) || channel == nil
+    }
+    override func mouseDown(with event: NSEvent) { window?.makeFirstResponder(superview) }
+    override func mouseUp(with event: NSEvent) {
+        guard bounds.contains(convert(event.locationInWindow, from: nil)), event.clickCount == 1 || event.clickCount == 2 else { return }
+        onClick?(index, event.clickCount)
+    }
+    override func menu(for event: NSEvent) -> NSMenu? { contextMenu?() }
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        let local = convert(point, from: superview)
+        guard bounds.contains(local) else { return nil }
+        if !muteButton.isHidden, muteButton.frame.contains(local) { return muteButton }
+        return self
+    }
+
+    func load(_ channel: Channel, language: String, flag: String, captions: Bool) {
+        stop()
+        stopped = false
+        video.player = player
+        self.channel = channel
+        self.language = language
+        captionsEnabled = captions
+        receivedCaption = false
+        stallCount = 0
+        lastStall = nil
+        playbackErrors = []
+        hoverLabel.stringValue = [flag, channel.name].filter { !$0.isEmpty }.joined(separator: " ")
+        streams = MPVEnginePolicy.streams(for: channel, mpvAvailable: false)
+        streamIndex = 0
+        updateHover()
+        needsLayout = true
+        loadStream()
+    }
+
+    private func detachItem() {
+        startupTimer?.invalidate(); startupTimer = nil
+        captionTask?.cancel(); captionTask = nil
+        statusObserver = nil
+        notifications.forEach { NotificationCenter.default.removeObserver($0) }
+        notifications = []
+        if let output = legibleOutput { player.currentItem?.remove(output) }
+        legibleOutput = nil
+        legibleGroup = nil
+        hasLegibleGroup = false
+        legibleResolved = false
+        hadPlayed = false
+        firstPlayingMediaTime = nil
+        showCaption("")
+        player.pause()
+        player.replaceCurrentItem(with: nil)
+    }
+
+    private func loadStream() {
+        guard !stopped else { return }
+        detachItem()
+        guard streams.indices.contains(streamIndex) else { markUnavailable(); return }
+        unavailable = false
+        unavailableLabel.isHidden = true
+        let stream = streams[streamIndex]
+        var options: [String: Any] = [:]
+        if let ua = stream.userAgent, !ua.isEmpty { options[AVURLAssetHTTPUserAgentKey] = ua }
+        if !stream.httpHeaders.isEmpty { options["AVURLAssetHTTPHeaderFieldsKey"] = stream.httpHeaders }
+        let asset = AVURLAsset(url: stream.url, options: options)
+        let item = AVPlayerItem(asset: asset)
+        statusObserver = item.observe(\.status, options: [.new]) { [weak self] item, _ in
+            guard item.status == .failed else { return }
+            Task { @MainActor in
+                guard let self, self.player.currentItem === item else { return }
+                self.fail(item.error.map(Self.describe) ?? "player item failed")
+            }
+        }
+        let nc = NotificationCenter.default
+        notifications.append(nc.addObserver(forName: AVPlayerItem.failedToPlayToEndTimeNotification, object: item, queue: .main) { [weak self] n in
+            let error = n.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? Error
+            MainActor.assumeIsolated {
+                guard let self, self.player.currentItem === item else { return }
+                self.fail(error.map(Self.describe) ?? "failed to play")
+            }
+        })
+        notifications.append(nc.addObserver(forName: AVPlayerItem.playbackStalledNotification, object: item, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.player.currentItem === item else { return }
+                self.noteStall()
+            }
+        })
+        notifications.append(nc.addObserver(forName: AVPlayerItem.didPlayToEndTimeNotification, object: item, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.player.currentItem === item else { return }
+                self.fail("stream ended")
+            }
+        })
+        player.replaceCurrentItem(with: item)
+        applyQuality()
+        onCaptionAvailabilityChanged?(index) // invalidates any transcriber attached to the preceding item
+        let timeout = Timer(timeInterval: 20, repeats: false) { [weak self, weak item] _ in
+            MainActor.assumeIsolated {
+                guard let self, let item, self.player.currentItem === item, !self.hadPlayed else { return }
+                self.fail("not playing within 20 s")
+            }
+        }
+        startupTimer = timeout
+        RunLoop.main.add(timeout, forMode: .common)
+        captionTask = Task { [weak self, weak item] in
+            do {
+                let group = try await asset.loadMediaSelectionGroup(for: .legible)
+                guard !Task.isCancelled, let self, let item, self.player.currentItem === item else { return }
+                self.legibleGroup = group
+                self.hasLegibleGroup = group != nil
+                self.legibleResolved = true
+                self.configureCaptions()
+                self.onCaptionAvailabilityChanged?(self.index)
+            } catch {
+                guard !Task.isCancelled, let self, let item, self.player.currentItem === item else { return }
+                self.legibleResolved = true
+                self.onCaptionAvailabilityChanged?(self.index)
+            }
+        }
+        player.play()
+    }
+
+    private func fail(_ message: String) {
+        guard !stopped else { return }
+        playbackErrors.append("\(channel?.id ?? ""): \(message)")
+        streamIndex += 1
+        loadStream()
+    }
+
+    func markUnavailable() {
+        detachItem()
+        unavailable = true
+        unavailableLabel.isHidden = false
+        onCaptionAvailabilityChanged?(index)
+        retryTimer?.invalidate()
+        guard !streams.isEmpty, !stopped else { return }
+        let timer = Timer(timeInterval: 120, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, !self.stopped else { return }
+                self.streamIndex = 0
+                self.loadStream()
+            }
+        }
+        retryTimer = timer
+        RunLoop.main.add(timer, forMode: .common)
+    }
+
+    private func noteStall() {
+        let now = Date()
+        // AVFoundation commonly sends KVO and a notification for the same stall.
+        guard lastStall.map({ now.timeIntervalSince($0) > 0.5 }) ?? true else { return }
+        lastStall = now
+        stallCount += 1
+        onStall?(index)
+    }
+
+    var secondsAdvanced: Double {
+        let time = player.currentTime().seconds
+        guard let firstPlayingMediaTime, time.isFinite else { return 0 }
+        return max(0, time - firstPlayingMediaTime)
+    }
+    var isPlaying: Bool { player.timeControlStatus == .playing && secondsAdvanced > 0 }
+    var observedBitrate: Int { BatmanProof.bitrate(player.currentItem?.accessLog()?.events.last?.observedBitrate ?? 0) }
+    var indicatedBitrate: Int { BatmanProof.bitrate(player.currentItem?.accessLog()?.events.last?.indicatedBitrate ?? 0) }
+
+    func setCaptions(_ enabled: Bool) {
+        captionsEnabled = enabled
+        configureCaptions()
+    }
+
+    private func configureCaptions() {
+        guard let item = player.currentItem else { return }
+        if let output = legibleOutput { item.remove(output) }
+        legibleOutput = nil
+        showCaption("")
+        guard let group = legibleGroup else { return }
+        guard captionsEnabled else { item.select(nil, in: group); return }
+        let closedCaption = group.options.first { $0.mediaType == .closedCaption }
+        let preferred = group.options.first {
+            let tag = $0.extendedLanguageTag ?? $0.locale?.identifier ?? ""
+            return !language.isEmpty && tag.replacingOccurrences(of: "_", with: "-").split(separator: "-").first?.lowercased() == language.lowercased()
+        }
+        let fallback = group.options.first { !$0.hasMediaCharacteristic(.containsOnlyForcedSubtitles) }
+        let output = AVPlayerItemLegibleOutput()
+        output.suppressesPlayerRendering = true
+        output.advanceIntervalForDelegateInvocation = 0
+        output.setDelegate(self, queue: .main)
+        item.add(output)
+        legibleOutput = output
+        item.select(closedCaption ?? preferred ?? fallback, in: group)
+    }
+
+    nonisolated func legibleOutput(_ output: AVPlayerItemLegibleOutput, didOutputAttributedStrings strings: [NSAttributedString],
+                       nativeSampleBuffers: [Any], forItemTime itemTime: CMTime) {
+        MainActor.assumeIsolated {
+            guard output === legibleOutput, captionsEnabled else { return }
+            showCaption(strings.map(\.string).joined(separator: "\n"))
+        }
+    }
+
+    func showCaption(_ text: String) {
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        captionLabel.stringValue = captionsEnabled ? text : ""
+        captionPill.isHidden = !captionsEnabled || text.isEmpty
+        if captionsEnabled && !text.isEmpty { receivedCaption = true }
+        needsLayout = true
+    }
+
+    func stop() {
+        stopped = true
+        retryTimer?.invalidate(); retryTimer = nil
+        detachItem()
+        video.player = nil
+        player.isMuted = true
+        player.volume = 0
+    }
+
+    nonisolated private static func describe(_ error: Error) -> String {
+        let e = error as NSError
+        var message = "\(e.domain) \(e.code): \(e.localizedDescription)"
+        if let underlying = e.userInfo[NSUnderlyingErrorKey] as? NSError { message += " (\(underlying.domain) \(underlying.code))" }
+        return message
+    }
+}
