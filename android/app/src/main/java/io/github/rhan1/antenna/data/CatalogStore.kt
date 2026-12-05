@@ -16,9 +16,9 @@ import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
 import okhttp3.Request
 
-class CatalogStore(context: Context, private val client: OkHttpClient = Http.client) {
+class CatalogStore internal constructor(private val dir: File, private val client: OkHttpClient = Http.client) {
+    constructor(context: Context, client: OkHttpClient = Http.client) : this(File(context.filesDir, "catalog"), client)
     data class Snapshot(val catalog: Catalog, val directory: DirectoryData)
-    private val dir = File(context.filesDir, "catalog")
     private val json = Json { ignoreUnknownKeys = true }
     private val mutex = Mutex()
     private val catalogFile = File(dir, "catalog.json"); private val directoryFile = File(dir, "directory.json"); private val attemptFile = File(dir, "last-attempt")
@@ -30,7 +30,9 @@ class CatalogStore(context: Context, private val client: OkHttpClient = Http.cli
     fun needsRefresh(): Boolean = !catalogFile.isFile || !directoryFile.isFile || System.currentTimeMillis() - catalogFile.lastModified() >= REFRESH_MILLIS
     suspend fun refresh(force: Boolean = false): Snapshot = mutex.withLock {
         withContext(Dispatchers.IO) {
-            if (!force && (!needsRefresh() || (attemptFile.isFile && System.currentTimeMillis() - attemptFile.lastModified() < REFRESH_MILLIS))) return@withContext loadCached()
+            // A failed first download must not leave an empty catalog stuck behind the daily backoff.
+            val hasCache = catalogFile.isFile && directoryFile.isFile
+            if (!force && (!needsRefresh() || (hasCache && attemptFile.isFile && System.currentTimeMillis() - attemptFile.lastModified() < REFRESH_MILLIS))) return@withContext loadCached()
             dir.mkdirs()
             attemptFile.writeText("")
             val files = listOf("channels", "feeds", "streams", "logos", "categories", "countries", "regions", "subdivisions", "languages", "timezones", "guides").associateWith { name ->
