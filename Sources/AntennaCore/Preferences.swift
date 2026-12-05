@@ -52,6 +52,24 @@ public final class Preferences: @unchecked Sendable {
         set { defaults.set(newValue, forKey: Key.muted) }
     }
 
+    public var batmanOverrides: [Int: String] {
+        get {
+            let values = defaults.dictionary(forKey: "batmanLineupOverrides") as? [String: String] ?? [:]
+            return values.reduce(into: [:]) { result, pair in
+                if let key = Int(pair.key) { result[key] = pair.value }
+            }
+        }
+        set {
+            if newValue.isEmpty { defaults.removeObject(forKey: "batmanLineupOverrides") }
+            else { defaults.set(Dictionary(uniqueKeysWithValues: newValue.map { (String($0.key), $0.value) }), forKey: "batmanLineupOverrides") }
+        }
+    }
+
+    public var batmanCaptions: Bool {
+        get { defaults.bool(forKey: "batmanCaptions") }
+        set { defaults.set(newValue, forKey: "batmanCaptions") }
+    }
+
     /// 0...1, defaults to 1.
     public var volume: Float {
         get { defaults.object(forKey: Key.volume) == nil ? 1 : min(1, max(0, defaults.float(forKey: Key.volume))) }
