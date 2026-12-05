@@ -33,7 +33,7 @@ class AntennaRepository(context: Context) {
     private val mutableLoading = MutableStateFlow(false)
     val loading: StateFlow<Boolean> = mutableLoading
     private suspend fun setSnapshot(snapshot: CatalogStore.Snapshot) = withContext(Dispatchers.Default) {
-        val index = DirectoryIndex.build(snapshot.catalog.channels, snapshot.directory, snapshot.catalog.countries)
+        val index = snapshot.index
         mutableDirectory.value = snapshot.directory
         mutableIndex.value = index
         mutableCatalog.value = snapshot.catalog
@@ -48,15 +48,21 @@ class AntennaRepository(context: Context) {
                 guideMap = runCatching { GuideMap.parse(appContext.assets.open("guide-map.json").bufferedReader().use { it.readText() }) }.getOrDefault(GuideMap())
                 popular = runCatching { PopularityCatalog.parse(appContext.assets.open("popular.json").bufferedReader().use { it.readText() }) }.getOrDefault(PopularityCatalog())
             }
-            setSnapshot(withContext(Dispatchers.IO) { store.loadCached() })
-            mutableReady.value = catalog.value.fetchedAtMillis != null
-            mutableCachedLoaded.value = true
-            if (withContext(Dispatchers.IO) { store.needsRefresh() }) {
-                try { setSnapshot(store.refresh()); mutableReady.value = true }
-                catch (e: kotlinx.coroutines.CancellationException) { throw e }
-                catch (_: Exception) { AntennaLog.event("catalog refresh failed"); mutableReady.value = true; return }
+            val cached = withContext(Dispatchers.IO) { store.loadCached() }
+            if (cached != null) {
+                setSnapshot(cached)
+                mutableReady.value = true
+                AntennaLog.event("catalog ready channels=${catalog.value.channels.size} ms=${(System.nanoTime() - startedAt) / 1_000_000} source=cache")
             }
-            AntennaLog.event("catalog ready channels=${catalog.value.channels.size} ms=${(System.nanoTime() - startedAt) / 1_000_000}")
+            if (withContext(Dispatchers.IO) { store.needsRefresh() }) {
+                try {
+                    setSnapshot(store.refresh())
+                    mutableReady.value = true
+                    AntennaLog.event("catalog ready channels=${catalog.value.channels.size} ms=${(System.nanoTime() - startedAt) / 1_000_000} source=refresh")
+                }
+                catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                catch (_: Exception) { AntennaLog.event("catalog refresh failed") }
+            }
         } finally { mutableLoading.value = false }
     }
     fun hasGuide(channel: Channel): Boolean = guideMap.hasMatch(channel)

@@ -1,9 +1,11 @@
 package io.github.rhan1.antenna.core
 
-data class DirectoryIndex(val regions: List<RegionNode>, val international: CountryNode, private val countriesByCode: Map<String, CountryNode>) {
-    data class SubdivisionNode(val code: String, val name: String, val count: Int)
-    data class CountryNode(val code: String, val name: String, val flag: String, val count: Int, val subdivisions: List<SubdivisionNode>)
-    data class RegionNode(val code: String, val name: String, val count: Int, val countries: List<CountryNode>)
+import kotlinx.serialization.Serializable
+
+@Serializable data class DirectoryIndex(val regions: List<RegionNode>, val international: CountryNode, private val countriesByCode: Map<String, CountryNode>) {
+    @Serializable data class SubdivisionNode(val code: String, val name: String, val count: Int)
+    @Serializable data class CountryNode(val code: String, val name: String, val flag: String, val count: Int, val subdivisions: List<SubdivisionNode>)
+    @Serializable data class RegionNode(val code: String, val name: String, val count: Int, val countries: List<CountryNode>)
     fun countryCount(code: String) = countriesByCode[code]?.count ?: 0
     fun region(code: String) = regions.firstOrNull { it.code == code }
     fun countriesInRegion(code: String) = region(code)?.countries.orEmpty()
