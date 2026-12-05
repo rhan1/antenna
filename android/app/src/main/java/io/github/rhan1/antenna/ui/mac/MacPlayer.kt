@@ -122,9 +122,9 @@ internal fun MacHoverBar(
     Row(modifier.background(if (spec.apple) Color(0xB31C1C1E) else MacColors.bar).padding(horizontal = (10f * s).dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy((8f * s).dp)) {
         Text(current?.name.orEmpty(), color = Color.White, fontSize = ts(12f), fontWeight = FontWeight.SemiBold, maxLines = 1)
-        if (nowNextText != null) Text(nowNextText, Modifier.widthIn(min = (150f * s).dp).weight(1f, fill = true), color = Color.White.copy(alpha = .75f),
+        if (nowNextText != null) Text(nowNextText, Modifier.widthIn(min = (150f * s).dp).weight(1f), color = Color.White.copy(alpha = .75f),
             fontSize = ts(11f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-        else Spacer(Modifier.weight(1f))
+        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy((8f * s).dp, Alignment.End), verticalAlignment = Alignment.CenterVertically) {
         // Whole trailing pills drop when they do not fit, as on the Mac.
         FittingPills(channels.zip(labels), Modifier.weight(1f, fill = false)) { (channel, label) ->
             Box(Modifier.heightIn(min = target).clickable { onPlay(channel) }, contentAlignment = Alignment.Center) {
@@ -147,6 +147,7 @@ internal fun MacHoverBar(
         BarIcon(Icons.Filled.Cast, "Cast", Color.White, s, target) { }
         BarIcon(if (fullScreen) Icons.Filled.CloseFullscreen else Icons.Filled.OpenInFull, if (fullScreen) "Exit full screen" else "Full screen",
             Color.White, s, target, onToggleFullScreen)
+        }
     }
 }
 

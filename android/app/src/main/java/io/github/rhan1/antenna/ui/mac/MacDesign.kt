@@ -30,14 +30,14 @@ enum class Design {
 
 enum class PickerStyle { Popover, BottomSheet, Panel }
 
-/** Every size an option changes. Values are in Mac points; [d] and [t] convert them for the option. */
-data class MacSpec(
+// Every size an option changes. Values are in Mac points; d() and t() convert them for the option.
+// scale: geometry multiplier for every Mac point value. typeDelta: sp added to every Mac font size.
+// minTarget: smallest touch target (0 = none, as on the Mac). fullScreenBarScale: hover-bar multiplier in full
+// screen (the Mac uses 1.5). apple: option D's Apple design language (colors, shapes, type) on the Mac layout.
+class MacSpec(
     val design: Design,
-    /** Geometry multiplier applied to every Mac point value. */
     val scale: Float,
-    /** Added to every Mac font size, in sp. */
     val typeDelta: Float,
-    /** Smallest touch target, in dp (0 = none, as on the Mac). */
     val minTarget: Dp,
     val pictureWidth: Dp,
     val pictureHeight: Dp,
@@ -50,9 +50,7 @@ data class MacSpec(
     val picker: PickerStyle,
     val swipeHint: Boolean,
     val focusRings: Boolean,
-    /** Hover-bar multiplier in full screen (the Mac uses 1.5 there). */
     val fullScreenBarScale: Float,
-    /** Apple design language (option D): swaps colors, shapes and type, keeps the Mac layout. */
     val apple: Boolean = false,
 ) {
     fun d(points: Float): Dp = (points * scale).dp
