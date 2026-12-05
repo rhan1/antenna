@@ -90,6 +90,8 @@ final class AppModel: ObservableObject {
             guard let self else { return }
             if succeeded && !self.watchRecorded, let id = self.current?.id {
                 self.watchRecorded = true
+                self.prefs.noteWatched(id)
+                self.recents = self.prefs.recents
                 try? self.popularityHistory.noteWatched(id)
                 self.popularityRevision += 1
             }
@@ -116,6 +118,11 @@ final class AppModel: ObservableObject {
 
     var favoriteChannels: [Channel] { favorites.compactMap { channel(id: $0) } }
     var recentChannels: [Channel] { recents.compactMap { channel(id: $0) } }
+    var hoverBarChannels: [Channel] {
+        RecentChannels.barItems(recents: recentChannels.map(\.id), favorites: favoriteChannels.map(\.id),
+                                current: current?.id, limit: RecentChannels.capacity)
+            .compactMap { channel(id: $0) }
+    }
 
     private(set) var catalogRefreshTask: Task<Void, Never>?
     private var launchTask: Task<Void, Never>?
@@ -158,8 +165,6 @@ final class AppModel: ObservableObject {
         channel.streams = MPVEnginePolicy.streams(for: channel, mpvAvailable: MPVEngine.isAvailable)
         current = channel
         watchRecorded = false
-        prefs.noteWatched(channel.id)
-        recents = prefs.recents
         nowNext = (nil, nil)
         if casting.isActive { casting.load(channel) }
         else { playerController.play(channel) }
@@ -305,7 +310,7 @@ final class AppModel: ObservableObject {
         return f
     }()
 
-    /// Short pill labels: drop the leading words every favorite shares ("Bloomberg TV US" -> "TV US").
+    /// Short pill labels: drop the leading words every channel shares ("Bloomberg TV US" -> "TV US").
     static func pillLabels(for names: [String]) -> [String] {
         let words = names.map { $0.split(separator: " ").map(String.init) }
         guard names.count > 1, let first = words.first else { return names }

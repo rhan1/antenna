@@ -4,8 +4,7 @@ import Foundation
 /// User settings, backed by an injectable UserDefaults suite (self-test and unit tests use a temporary suite).
 public final class Preferences: @unchecked Sendable {
     public let defaults: UserDefaults
-    public static let maxRecents = 20
-    public static let maxBarFavorites = 6
+    public static let maxRecents = RecentChannels.capacity
 
     private enum Key {
         static let favorites = "favorites"
@@ -60,8 +59,8 @@ public final class Preferences: @unchecked Sendable {
     }
 
     public var recents: [String] {
-        get { defaults.stringArray(forKey: Key.recents) ?? [] }
-        set { defaults.set(Array(Self.dedup(newValue).prefix(Self.maxRecents)), forKey: Key.recents) }
+        get { RecentChannels.normalized(defaults.stringArray(forKey: Key.recents) ?? []) }
+        set { defaults.set(RecentChannels.normalized(newValue), forKey: Key.recents) }
     }
 
     /// Saved player frame in global top-left-origin coordinates.
@@ -101,10 +100,7 @@ public final class Preferences: @unchecked Sendable {
     /// Called every time a channel starts: it becomes the launch channel and the top recent.
     public func noteWatched(_ id: String) {
         lastChannelID = id
-        var r = recents
-        r.removeAll { $0 == id }
-        r.insert(id, at: 0)
-        recents = r
+        recents = RecentChannels.noteWatched(id, recents: recents)
     }
 
     /// Launch rule: the last channel watched when the catalog still has it; on the very first launch, or when

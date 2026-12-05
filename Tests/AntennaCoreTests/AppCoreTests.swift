@@ -153,7 +153,7 @@ final class AppCoreTests: XCTestCase {
         let again = Preferences(defaults: UserDefaults(suiteName: name)!)
         XCTAssertTrue(again.muted)
         XCTAssertEqual(again.volume, 0.35, accuracy: 0.001)
-        for i in 0..<25 { again.noteWatched("c\(i)") }
+        for i in 0..<(Preferences.maxRecents + 5) { again.noteWatched("c\(i)") }
         again.noteWatched("c3")
         XCTAssertEqual(again.recents.count, Preferences.maxRecents)
         XCTAssertEqual(again.recents.first, "c3")

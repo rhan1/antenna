@@ -80,6 +80,7 @@ struct CastButton: NSViewRepresentable {
     @ObservedObject var session: CastSession
     var showsTitle = false
     var isSelfTest = false
+    var scale: CGFloat = 1
     func makeCoordinator() -> Coordinator { Coordinator(session: session) }
     func makeNSView(context: Context) -> NSButton {
         let button = NSButton(title: "", target: context.coordinator, action: #selector(Coordinator.show(_:)))
@@ -95,6 +96,8 @@ struct CastButton: NSViewRepresentable {
     }
     func updateNSView(_ button: NSButton, context: Context) {
         button.title = showsTitle ? "Cast" : ""
+        button.font = .systemFont(ofSize: 12 * scale, weight: .semibold)
+        button.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 12 * scale, weight: .semibold)
         context.coordinator.isSelfTest = isSelfTest
     }
     @MainActor final class Coordinator: NSObject {

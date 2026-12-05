@@ -9,6 +9,8 @@ struct LaunchOptions {
     var channel: String?
     var channelName: String?
     var fullScreenCycles: Int?
+    var fullScreenAt: Double?
+    var seedRecents: [String]?
     var frame: CGRect?
     var frameUsesAppKitCoordinates = false
     var out: String?
@@ -88,6 +90,8 @@ struct LaunchOptions {
             case "--channel": o.channel = value()
             case "--channel-name": o.channelName = value()
             case "--fullscreen-cycle": o.fullScreenCycles = value().flatMap(Int.init) ?? 0
+            case "--full-screen-at": o.fullScreenAt = value().flatMap(Double.init)
+            case "--seed-recents": o.seedRecents = value()?.split(separator: ",").map(String.init)
             case "--appkit-frame": o.frameUsesAppKitCoordinates = true
             case "--frame":
                 if let v = value() {
@@ -155,6 +159,10 @@ struct LaunchOptions {
             default: break // Finder may pass -psn_… and similar; ignore anything unknown.
             }
             i += 1
+        }
+        if !o.isSelfTest {
+            o.fullScreenAt = nil
+            o.seedRecents = nil
         }
         return o
     }
