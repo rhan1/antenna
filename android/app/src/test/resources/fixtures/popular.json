@@ -1,0 +1,11 @@
+[
+  {
+    "iptvChannel": "Station2.us",
+    "tier": 1
+  },
+  {
+    "iptvChannel": "Station1.us",
+    "tier": 2,
+    "preferredFeed": "extra"
+  }
+]
