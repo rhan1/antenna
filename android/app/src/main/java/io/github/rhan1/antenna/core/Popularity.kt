@@ -82,14 +82,14 @@ object PopularityRanking {
     fun rank(channels: List<Channel>, query: String = "", context: PopularityContext, additionalSearchFields: Map<String, List<String>> = emptyMap(), limit: Int? = null): List<Channel> {
         if (limit != null && limit <= 0) return emptyList()
         val fav = context.favorites.withIndex().reversed().associate { it.value to it.index }
-        data class Candidate(val channel: Channel, val tier: MatchTier, val score: Double)
-        return channels.mapNotNull { c -> matchTier(c, query, additionalSearchFields[c.id].orEmpty())?.let { Candidate(c, it, score(c, context)) } }.sortedWith { a, b ->
+        data class Candidate(val channel: Channel, val tier: MatchTier, val score: Double, val foldedName: String)
+        return channels.mapNotNull { c -> matchTier(c, query, additionalSearchFields[c.id].orEmpty())?.let { Candidate(c, it, score(c, context), fold(c.name)) } }.sortedWith { a, b ->
             compareValues(a.channel.id in context.unavailableChannelIDs, b.channel.id in context.unavailableChannelIDs).takeIf { it != 0 }
                 ?: (if (query.isBlank()) compareValues(fav[a.channel.id] ?: Int.MAX_VALUE, fav[b.channel.id] ?: Int.MAX_VALUE) else 0).takeIf { it != 0 }
                 ?: compareValues(if (a.tier.ordinal <= 2) 0 else a.tier.ordinal, if (b.tier.ordinal <= 2) 0 else b.tier.ordinal).takeIf { it != 0 }
                 ?: compareValues(b.score, a.score).takeIf { it != 0 }
                 ?: compareValues(a.tier.ordinal, b.tier.ordinal).takeIf { it != 0 }
-                ?: naturalNameComparator.compare(fold(a.channel.name), fold(b.channel.name)).takeIf { it != 0 }
+                ?: naturalNameComparator.compare(a.foldedName, b.foldedName).takeIf { it != 0 }
                 ?: a.channel.id.compareTo(b.channel.id)
         }.let { if (limit == null) it else it.take(limit) }.map { it.channel }
     }

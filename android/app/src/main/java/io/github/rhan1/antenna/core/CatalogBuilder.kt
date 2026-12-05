@@ -5,20 +5,42 @@ import java.io.InputStream
 import kotlinx.serialization.Serializable
 
 /** Case-insensitive natural ordering approximates Swift's localizedStandardCompare. */
-private val naturalNameParts = Regex("\\d+|\\D+")
-internal val naturalNameComparator = Comparator<String> { a, b ->
-    val x = naturalNameParts.findAll(a).map { it.value }.toList()
-    val y = naturalNameParts.findAll(b).map { it.value }.toList()
-    var result = 0
-    for (i in 0 until minOf(x.size, y.size)) {
-        val left = x[i]; val right = y[i]
-        result = if (left.all(Char::isDigit) && right.all(Char::isDigit)) {
-            val l = left.trimStart('0').ifEmpty { "0" }; val r = right.trimStart('0').ifEmpty { "0" }
-            compareValues(l.length, r.length).takeIf { it != 0 } ?: l.compareTo(r)
-        } else left.compareTo(right, ignoreCase = true)
-        if (result != 0) break
+internal val naturalNameComparator = Comparator<String> { a, b -> compareNaturalNames(a, b) }
+
+/** Compare digit/non-digit runs without allocating regex matches or substring lists. */
+private fun compareNaturalNames(a: String, b: String): Int {
+    var ai = 0
+    var bi = 0
+    while (ai < a.length && bi < b.length) {
+        val ad = a[ai].isDigit()
+        val bd = b[bi].isDigit()
+        var ae = ai + 1
+        var be = bi + 1
+        while (ae < a.length && a[ae].isDigit() == ad) ae++
+        while (be < b.length && b[be].isDigit() == bd) be++
+        if (ad && bd) {
+            while (ai < ae - 1 && a[ai] == '0') ai++
+            while (bi < be - 1 && b[bi] == '0') bi++
+            val lengthOrder = (ae - ai).compareTo(be - bi)
+            if (lengthOrder != 0) return lengthOrder
+        }
+        var offset = 0
+        while (ai + offset < ae && bi + offset < be) {
+            val left = a[ai + offset]
+            val right = b[bi + offset]
+            val order = if (ad && bd || left == right) left.compareTo(right) else {
+                val upperLeft = left.uppercaseChar(); val upperRight = right.uppercaseChar()
+                if (upperLeft == upperRight) 0 else upperLeft.lowercaseChar().compareTo(upperRight.lowercaseChar())
+            }
+            if (order != 0) return order
+            offset++
+        }
+        val lengthOrder = (ae - ai).compareTo(be - bi)
+        if (lengthOrder != 0) return lengthOrder
+        ai = ae
+        bi = be
     }
-    if (result == 0) compareValues(x.size, y.size) else result
+    return (if (ai < a.length) 1 else 0).compareTo(if (bi < b.length) 1 else 0)
 }
 
 object CatalogBuilder {
@@ -43,13 +65,14 @@ object CatalogBuilder {
         build(channels.byteInputStream(), feeds.byteInputStream(), streams.byteInputStream(), logos.byteInputStream(), categories.byteInputStream(), countries.byteInputStream(), fetchedAtMillis, includeNonHLS)
 
     fun build(channels: InputStream, feeds: InputStream, streams: InputStream, logos: InputStream, categories: InputStream, countries: InputStream, fetchedAtMillis: Long? = null, includeNonHLS: Boolean = false): Catalog {
-        val stations = rows<Station>(channels).distinctBy { it.id }.associateBy { it.id }
-        val feedRows = rows<Feed>(feeds).groupBy { it.channel }
-        val logoRows = rows<Logo>(logos).groupBy { it.channel }
+        val playableStreams = rows<Stream>(streams).filter { isListableStreamURL(it.url, includeNonHLS) }.toList()
+        val stationIds = playableStreams.mapNotNull { it.channel }.toHashSet()
+        val stations = rowsForIds<Station>(channels, "id", stationIds).distinctBy { it.id }.associateBy { it.id }
+        val feedRows = rowsForIds<Feed>(feeds, "channel", stationIds).groupBy { it.channel }
+        val logoRows = rowsForIds<Logo>(logos, "channel", stationIds).groupBy { it.channel }
         val groups = linkedMapOf<Pair<String, String>, MutableList<StreamSource>>()
         val result = mutableListOf<Channel>()
-        for (row in rows<Stream>(streams)) {
-            if (!isListableStreamURL(row.url, includeNonHLS)) continue
+        for (row in playableStreams) {
             val source = StreamSource(row.url, row.user_agent, row.referrer, row.quality, row.title, row.labels ?: emptyList())
             if (row.channel == null) {
                 var hash = 14695981039346656037uL
