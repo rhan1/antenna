@@ -9,6 +9,7 @@ struct LaunchOptions {
     var batmanFocus: Int?
     var batmanEnlarge: Int?
     var batmanHover: Int?
+    var batmanViaButton = false
     var selfTestSeconds: Double?
     var muted = false
     var allowPrimaryDisplay = false
@@ -96,6 +97,7 @@ struct LaunchOptions {
             case "--batman-focus": o.batmanFocus = value().flatMap(Int.init)
             case "--batman-enlarge": o.batmanEnlarge = value().flatMap(Int.init)
             case "--batman-hover": o.batmanHover = value().flatMap(Int.init)
+            case "--batman-via-button": o.batmanViaButton = true
             case "--self-test": o.selfTestSeconds = value().flatMap(Double.init)
             case "--muted": o.muted = true
             case "--allow-primary-display": o.allowPrimaryDisplay = true
@@ -179,6 +181,7 @@ struct LaunchOptions {
             o.batmanFocus = nil
             o.batmanEnlarge = nil
             o.batmanHover = nil
+            o.batmanViaButton = false
             o.fullScreenAt = nil
             o.seedRecents = nil
         }

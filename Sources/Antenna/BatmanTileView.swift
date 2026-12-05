@@ -134,7 +134,7 @@ final class BatmanTileView: NSView, AVPlayerItemLegibleOutputPushDelegate {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         video.frame = bounds
-        focusBorder.frame = bounds.insetBy(dx: 1, dy: 1)
+        focusBorder.frame = bounds
         CATransaction.commit()
         let pillWidth = min(max(0, bounds.width - 16), hoverLabel.intrinsicContentSize.width + 14)
         hoverPill.frame = NSRect(x: 8, y: 8, width: pillWidth, height: 25)

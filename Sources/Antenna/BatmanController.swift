@@ -497,7 +497,7 @@ final class BatmanController: NSObject {
                 action(self)
             }
         }
-        if let seconds = options.batmanSeconds { schedule(seconds) { $0.exit() } }
+        if let seconds = options.batmanSeconds, !options.batmanViaButton { schedule(seconds) { $0.exit() } }
         if let index = options.batmanFocus { schedule(8) { $0.focus(index) } }
         if let index = options.batmanEnlarge { schedule(10) { $0.toggleEnlarge(index) } }
     }

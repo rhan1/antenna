@@ -195,6 +195,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             root.onOpenGuide = { [weak self] in self?.openGuide(nil) }
             root.onQuickSwitch = { [weak self] in self?.openQuickSwitch(nil) }
             root.onToggleFullScreen = { [weak self] in self?.togglePlayerFullScreen(nil) }
+            root.onToggleBatman = { [weak self] in self?.toggleBatmanMode(nil) }
             w.contentView = root
             w.delegate = self
             w.setFrame(frame, display: false)
@@ -256,6 +257,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let gm = GuideModel(app: model, dataDir: dataDir, offline: options.offlineCatalog, guideStore: guideStore)
         let g = GuideWindowController(guide: gm)
         g.onPopOut = { [weak self] in self?.popOutPlayer() }
+        g.onToggleBatman = { [weak self] in self?.toggleBatmanMode(nil) }
         guideModel = gm
         guideController = g
         return g
@@ -582,7 +584,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         if options.batman {
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
                 guard let self, !self.finishingSelfTest else { return }
-                self.toggleBatmanMode(nil)
+                // --batman-via-button drives the hover bar button's own action closure (no synthesized clicks).
+                if self.options.batmanViaButton { self.rootView?.onToggleBatman() } else { self.toggleBatmanMode(nil) }
+            }
+            if options.batmanViaButton, let s = options.batmanSeconds, s.isFinite, s >= 0 {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2 + s) { [weak self] in
+                    guard let self, !self.finishingSelfTest, self.batmanController?.isActive == true else { return }
+                    self.rootView?.onToggleBatman()
+                }
             }
         }
         if let at = options.fullScreenAt, at.isFinite, at >= 0 {
