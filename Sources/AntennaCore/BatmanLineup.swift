@@ -17,6 +17,9 @@ public struct BatmanSlot: Equatable, Sendable {
     public let region: String
     public let language: String
     public let isOverride: Bool
+    public init(index: Int, id: String, region: String, language: String, isOverride: Bool) {
+        self.index = index; self.id = id; self.region = region; self.language = language; self.isOverride = isOverride
+    }
 }
 
 public enum BatmanLineup {
@@ -45,6 +48,12 @@ public enum BatmanLineup {
 
     public static func sameChannel(_ a: String, _ b: String) -> Bool {
         a.split(separator: "@", maxSplits: 1, omittingEmptySubsequences: false).first == b.split(separator: "@", maxSplits: 1, omittingEmptySubsequences: false).first
+    }
+
+    /// Session replacements prefer the slot's region and never repeat an occupied/exhausted channel variant.
+    public static func replacementEntries(region: String, excluding: [String]) -> [BatmanLineupEntry] {
+        let ordered = defaultEntries.filter { $0.region == region } + defaultEntries.filter { $0.region != region }
+        return ordered.filter { entry in !excluding.contains { sameChannel($0, entry.id) } }
     }
 
     public static func resolve(count: Int, entries: [BatmanLineupEntry] = defaultEntries, overrides: [Int: String] = [:],

@@ -3,6 +3,20 @@ import XCTest
 @testable import AntennaCore
 
 final class BatmanTests: XCTestCase {
+    func testReplacementPrefersRegionAndExcludesChannelVariants() {
+        let entries = BatmanLineup.replacementEntries(region: "United Kingdom",
+            excluding: ["BBCNews.uk@NorthAmerica", "CNN.us@SD"])
+        XCTAssertEqual(entries.first?.id, "SkyNews.ie@SD")
+        XCTAssertEqual(entries.prefix(2).map(\.region), ["United Kingdom", "United Kingdom"])
+        XCTAssertFalse(entries.contains { BatmanLineup.sameChannel($0.id, "BBCNews.uk@UKHD") })
+        XCTAssertFalse(entries.contains { BatmanLineup.sameChannel($0.id, "CNN.us@Other") })
+        XCTAssertEqual(entries.dropFirst(2).first?.id, "ABCNewsLive1.us@SD")
+        // Positive controls: unused variants remain candidates until their channel is occupied/exhausted.
+        XCTAssertTrue(BatmanLineup.replacementEntries(region: "United Kingdom", excluding: []).contains { $0.id == "BBCNews.uk@UKHD" })
+        XCTAssertTrue(BatmanLineup.replacementEntries(region: "United Kingdom",
+            excluding: BatmanLineup.defaultEntries.map(\.id)).isEmpty)
+    }
+
     func testGrids() {
         for (width, height, columns, rows) in [(1800, 1169, 4, 5), (2220, 1386, 5, 5), (1512, 982, 3, 3), (3840, 2160, 5, 5)] {
             let size = CGSize(width: width, height: height)

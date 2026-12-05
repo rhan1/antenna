@@ -3,6 +3,9 @@ import Foundation
 
 /// Command-line options. Normal launches pass none; `--self-test` is for unattended proof runs.
 struct LaunchOptions {
+    var batmanLineup: [String]?
+    var batmanDeadTile: Int?
+    var regionAlwaysChannels: [String]?
     var batman = false
     var batmanSeconds: Double?
     var batmanCaptions = false
@@ -91,6 +94,9 @@ struct LaunchOptions {
             case "--credentials-file": o.credentialsFile = value()
             case "--region-always-channel": o.regionAlwaysChannel = value()
             case "--settings-roundtrip": o.settingsRoundTrip = true
+            case "--batman-lineup": o.batmanLineup = value()?.split(separator: ",").map(String.init)
+            case "--batman-dead-tile": o.batmanDeadTile = value().flatMap(Int.init)
+            case "--region-always-channels": o.regionAlwaysChannels = value()?.split(separator: ",").map(String.init)
             case "--batman": o.batman = true
             case "--batman-seconds": o.batmanSeconds = value().flatMap(Double.init)
             case "--batman-captions": o.batmanCaptions = true
@@ -175,6 +181,9 @@ struct LaunchOptions {
             i += 1
         }
         if !o.isSelfTest {
+            o.batmanLineup = nil
+            o.batmanDeadTile = nil
+            o.regionAlwaysChannels = nil
             o.batman = false
             o.batmanSeconds = nil
             o.batmanCaptions = false

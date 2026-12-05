@@ -116,6 +116,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         if options.isSelfTest, let id = options.regionAlwaysChannel {
             model.regionRouter.settings.channelOverrides[id] = .always
         }
+        if options.isSelfTest {
+            for id in options.regionAlwaysChannels ?? [] { model.regionRouter.settings.channelOverrides[id] = .always }
+        }
         if options.isSelfTest && options.settingsRoundTrip {
             Task {
                 let ok: Bool
