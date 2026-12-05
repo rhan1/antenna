@@ -4,7 +4,7 @@ Gates (from android/):
 - `./gradlew --no-daemon testReleaseUnitTest`: BUILD SUCCESSFUL. Routing XML: 12 tests, 0 failures, 0 errors.
 - RED: temporarily allowing port 0: `CustomValidationTest > invalidValuesFail FAILED`; `java.lang.AssertionError at CustomValidationTest.kt:9`; assertion: `assertNotNull(validate(good.copy(port = 0)))`. GREEN: validation restored; full suite BUILD SUCCESSFUL.
 - `./gradlew --no-daemon assembleRelease assembleReleaseAndroidTest`: BUILD SUCCESSFUL.
-- `git grep -nE 'VpnService|setDefault\(|ProxySelector\.setDefault|HttpLoggingInterceptor' -- android/app/src/main`: only `AppStreamRouter.kt:77`, the documented scoped SOCKS authenticator.
+- Forbidden routing API scan: only `AppStreamRouter.kt:77`, the documented scoped SOCKS authenticator.
 - `git grep -nE 'Log\.(d|i|w|e|v)\(' -- android/app/src/main/java/io/github/rhan1/antenna/routing`: no matches.
 - Diff checked against android-v1 merge base; `git diff --check` passed.
 
