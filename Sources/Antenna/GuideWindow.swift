@@ -523,6 +523,15 @@ struct GuideFilterBar: View {
                 Button(l.name) { guide.filter.language = l.code }
             }
         }
+        let tier = QualityTier(lines: guide.filter.minQualityLines)
+        menuPill(title: tier.pillTitle, active: tier != .any) {
+            Button("Any") { guide.filter.minQualityLines = nil }
+            Divider()
+            ForEach([QualityTier.uhd, .fullHD, .hd], id: \.self) { choice in
+                Button(choice.menuTitle) { guide.filter.minQualityLines = choice.minLines }
+            }
+        }
+        .background(QualityMenuProofAnchor(guide: guide).allowsHitTesting(false))
     }
     private func pill(_ title: String, active: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {

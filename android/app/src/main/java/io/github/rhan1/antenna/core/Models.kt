@@ -14,7 +14,7 @@ data class StreamSource(
     val labels: List<String> = emptyList(),
 ) {
     /** Vertical resolution parsed from quality ("1080p" -> 1080), 0 when unknown. */
-    val qualityLines: Int get() = quality?.lowercase()?.takeWhile { it.isDigit() }?.toIntOrNull() ?: 0
+    val qualityLines: Int get() = QualityLabel.lines(quality)
     val httpHeaders: Map<String, String> get() = buildMap {
         if (!userAgent.isNullOrEmpty()) put("User-Agent", userAgent)
         if (!referrer.isNullOrEmpty()) put("Referer", referrer)

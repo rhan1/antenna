@@ -21,8 +21,7 @@ public struct StreamSource: Codable, Hashable, Sendable {
 
     /// Vertical resolution parsed from `quality` ("1080p" -> 1080), 0 when unknown.
     public var qualityLines: Int {
-        guard let q = quality?.lowercased() else { return 0 }
-        return Int(q.prefix { $0.isNumber }) ?? 0
+        QualityLabel.lines(quality)
     }
 
     /// HTTP header fields AVURLAsset should send for this stream.

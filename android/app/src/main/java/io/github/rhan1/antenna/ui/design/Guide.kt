@@ -54,6 +54,9 @@ import androidx.compose.ui.window.PopupProperties
 import coil3.compose.AsyncImage
 import io.github.rhan1.antenna.core.Channel
 import io.github.rhan1.antenna.core.GuideFilterState
+import io.github.rhan1.antenna.core.QualityTier
+import io.github.rhan1.antenna.core.effectiveLines
+import io.github.rhan1.antenna.core.qualityEmptyText
 import io.github.rhan1.antenna.core.guide.GuideProgram
 import io.github.rhan1.antenna.core.guide.GuideSchedule
 import io.github.rhan1.antenna.data.AntennaRepository
@@ -127,6 +130,14 @@ fun AntennaApp(model: AntennaViewModel, activity: Activity) {
                 }
         } else visibleRows = emptyList()
     }
+    LaunchedEffect(filter, favorites, catalog, directory, index, routingActive, visibleRows) {
+        if (filter.minQualityLines != null && filter.minQualityLines != 0) {
+            delay(350)
+            val candidates = withContext(Dispatchers.Default) { repository.filtered(filter.copy(minQualityLines = null), favorites, routingActive) }
+            val ids = candidates.map { it.id }.toHashSet()
+            model.prioritizeQuality((visibleRows.filter { it.id in ids } + candidates).distinctBy { it.id }.filter { repository.availability.verifiedLines(it) == null })
+        } else model.prioritizeQuality(emptyList())
+    }
     LaunchedEffect(visibleRows, current, clock) {
         val requested = (listOfNotNull(current) + visibleRows).distinctBy { it.id }
         for (channel in requested) {
@@ -187,7 +198,11 @@ fun AntennaApp(model: AntennaViewModel, activity: Activity) {
                     Spacer(Modifier.height(12.dp))
                     FilterBar(spec, repository, filter, rows.size, model.prefs::setFilter) { settingsOpen = true }
                     Spacer(Modifier.height(8.dp))
-                    GuideGrid(spec, rows, current?.id, favorites, repository, routingActive, programs, clock, list, model::play, model::toggleFavorite, Modifier.weight(1f))
+                    if (rows.isEmpty() && QualityTier.fromLines(filter.minQualityLines) != QualityTier.ANY) {
+                        Box(Modifier.weight(1f).fillMaxWidth().background(spec.gridColor), contentAlignment = Alignment.Center) {
+                            Text(qualityEmptyText(QualityTier.fromLines(filter.minQualityLines), filter.category != null), Modifier.testTag("guide-empty"))
+                        }
+                    } else GuideGrid(spec, rows, current?.id, favorites, repository, routingActive, programs, clock, list, model::play, model::toggleFavorite, Modifier.weight(1f))
                 }
             }
         }
@@ -198,6 +213,7 @@ fun AntennaApp(model: AntennaViewModel, activity: Activity) {
 @Composable
 private fun GuideHeader(spec: Spec, repository: AntennaRepository, current: Channel?, now: GuideProgram?, programs: Map<String, List<GuideProgram>>,
     clock: Long, isFavorite: Boolean, onFavorite: () -> Unit, onFullScreen: () -> Unit, modifier: Modifier) {
+    val availabilityRevision by repository.availability.updates.collectAsState()
     BoxWithConstraints(modifier) {
         val upNextWidth = (maxWidth * .34f).coerceIn(spec.d(170f), spec.d(250f))
         Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(spec.d(20f))) {
@@ -211,7 +227,7 @@ private fun GuideHeader(spec: Spec, repository: AntennaRepository, current: Chan
                             Text(it, color = Color.White.copy(alpha = .7f), fontSize = spec.t(13f), maxLines = 2, overflow = TextOverflow.Ellipsis)
                         }
                     }
-                    val facts = factsLine(repository, current)
+                    val facts = remember(repository, current, availabilityRevision, repository.catalog.value, repository.directory.value) { factsLine(repository, current) }
                     if (facts.isNotEmpty()) Text(facts, color = Color.White.copy(alpha = .85f), fontSize = spec.t(13f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     FlowRow(Modifier.padding(top = spec.d(4f)), horizontalArrangement = Arrangement.spacedBy(spec.d(10f)), verticalArrangement = Arrangement.spacedBy(spec.d(8f))) {
                         HeaderButton(spec, if (isFavorite) "Favorited" else "Favorite", onFavorite, active = isFavorite) {
@@ -282,6 +298,12 @@ private fun FilterBar(spec: Spec, repository: AntennaRepository, filter: GuideFi
             MenuPill(spec, "Language", filter.language, directory.languages.firstOrNull { it.code == filter.language }?.name, "All Languages", { repository.languageOptions(filter) }) {
                 onChange(filter.copy(language = it))
             }
+            val tier = QualityTier.fromLines(filter.minQualityLines)
+            MenuPill(spec, "Quality", tier.minLines.takeIf { it > 0 }?.toString(), tier.tierWord, "Any",
+                { QualityTier.entries.filter { it != QualityTier.ANY }.map { FilterOption(it.menuTitle, it.minLines.toString(), 0) } },
+                modifier = Modifier.testTag("pill-quality"), optionTagPrefix = "quality-option-", showCounts = false) {
+                onChange(filter.copy(minQualityLines = it?.toIntOrNull()))
+            }
             NativeButton(spec, "Hide unavailable", filter.hideUnavailable) { onChange(filter.copy(hideUnavailable = !filter.hideUnavailable)) }
             Spacer(Modifier.width(spec.d(6f)))
             Text("${NumberFormat.getIntegerInstance(Locale.US).format(count)} channels", Modifier.testTag("channel-count"), color = Color.White.copy(alpha = .6f), fontSize = spec.t(12.5f), maxLines = 1)
@@ -311,24 +333,24 @@ internal fun NativeButton(spec: Spec, label: String, active: Boolean, modifier: 
 }
 
 @Composable
-private fun MenuPill(spec: Spec, label: String, selected: String?, selectedName: String?, allLabel: String, options: () -> List<FilterOption>, onSelect: (String?) -> Unit) {
+private fun MenuPill(spec: Spec, label: String, selected: String?, selectedName: String?, allLabel: String, options: () -> List<FilterOption>, modifier: Modifier = Modifier, optionTagPrefix: String? = null, showCounts: Boolean = true, onSelect: (String?) -> Unit) {
     var open by remember { mutableStateOf(false) }
     val rows = if (open) options() else emptyList()
     Box {
-        NativeButton(spec, menuTitle(if (selected == null) label else "$label: ${selectedName ?: selected}"), selected != null, chevron = true) { open = true }
+        NativeButton(spec, menuTitle(if (selected == null) label else "$label: ${selectedName ?: selected}"), selected != null, modifier, chevron = true) { open = true }
         if (open) Popup(offset = IntOffset(0, with(LocalDensity.current) { spec.d(34f).roundToPx() }), onDismissRequest = { open = false }, properties = PopupProperties(focusable = true)) {
             LazyColumn(Modifier.width(spec.d(260f)).heightIn(max = spec.d(380f)).clip(RoundedCornerShape(spec.d(8f))).background(spec.popoverColor)
                 .border(1.dp, Color.White.copy(alpha = .1f), RoundedCornerShape(spec.d(8f))).padding(vertical = spec.d(5f))) {
-                item { MenuRow(spec, allLabel, selected == null) { onSelect(null); open = false } }
-                itemsIndexed(rows, key = { _, o -> o.code }) { _, option -> MenuRow(spec, "${option.name} (${option.count})", selected == option.code) { onSelect(option.code); open = false } }
+                item { MenuRow(spec, allLabel, selected == null, optionTagPrefix?.let { Modifier.testTag(it + "0") } ?: Modifier) { onSelect(null); open = false } }
+                itemsIndexed(rows, key = { _, o -> o.code }) { _, option -> MenuRow(spec, if (showCounts) "${option.name} (${option.count})" else option.name, selected == option.code, optionTagPrefix?.let { Modifier.testTag(it + option.code) } ?: Modifier) { onSelect(option.code); open = false } }
             }
         }
     }
 }
 
 @Composable
-private fun MenuRow(spec: Spec, label: String, selected: Boolean, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(onClick = onClick).padding(horizontal = 12.dp),
+private fun MenuRow(spec: Spec, label: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Row(modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(onClick = onClick).padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(label, Modifier.weight(1f), fontSize = spec.t(13f), color = Color.White, maxLines = 1)
         if (selected) Icon(Icons.Filled.Check, "Selected", tint = AntennaColors.teal, modifier = Modifier.size(14.dp))
@@ -390,6 +412,7 @@ private fun GuideGrid(spec: Spec, rows: List<Channel>, playingId: String?, favor
 @Composable
 private fun ChannelCell(spec: Spec, channel: Channel, playing: Boolean, favorite: Boolean, repository: AntennaRepository, routingActive: Boolean,
     flag: String, category: String?, onFavorite: (String) -> Unit) {
+    val availabilityRevision by repository.availability.updates.collectAsState()
     val unavailable = repository.availability.isUnavailable(channel, routingActive)
     Box(Modifier.width(spec.channelColumnWidth).fillMaxHeight().background(spec.columnColor)
         .drawBehind {
@@ -406,9 +429,9 @@ private fun ChannelCell(spec: Spec, channel: Channel, playing: Boolean, favorite
             Column(Modifier.weight(1f).padding(start = spec.d(10f), end = spec.d(18f)), verticalArrangement = Arrangement.spacedBy(spec.d(2f))) {
                 Text(channel.name, color = if (unavailable) Color.White.copy(alpha = .6f) else Color.White, fontSize = if (unavailable) spec.t(11f) else spec.t(13f),
                     fontWeight = if (unavailable) FontWeight.Normal else FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                val quality = channel.streams.maxOfOrNull { it.qualityLines }?.takeIf { it > 0 }?.let { "${it}p" }
+                val quality = remember(channel, availabilityRevision) { effectiveLines(channel, repository.availability::verifiedLines).takeIf { it > 0 }?.let { "${it}p" } }
                 val sub = listOf(flag, if (unavailable) "Unavailable" else listOfNotNull(category, quality).joinToString(" · ")).filter { it.isNotEmpty() }.joinToString(" ")
-                Text(sub, color = spec.secondaryText, fontSize = spec.t(11f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(sub, Modifier.testTag("quality-text-${channel.id}"), color = spec.secondaryText, fontSize = spec.t(11f), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
         if (playing) Box(Modifier.align(Alignment.CenterEnd).padding(end = spec.d(8f)).size(spec.d(6f)).drawBehind { drawCircle(AntennaColors.teal) })
@@ -500,7 +523,7 @@ private fun factsLine(repository: AntennaRepository, c: Channel): String {
     if (country != null) parts += "${country.flag} ${country.name}".trim() else if (code != null) parts += code
     catalog.categories.firstOrNull { it.id == c.categories.firstOrNull() }?.name?.let { parts += it }
     details?.languages?.takeIf { it.isNotEmpty() }?.let { langs -> parts += langs.take(2).joinToString(", ") { it.name } }
-    c.streams.maxOfOrNull { it.qualityLines }?.takeIf { it > 0 }?.let { parts += "${it}p" }
+    effectiveLines(c, repository.availability::verifiedLines).takeIf { it > 0 }?.let { parts += "${it}p" }
     return parts.joinToString(" · ")
 }
 

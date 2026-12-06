@@ -48,6 +48,8 @@ struct LaunchOptions {
     var batmanMenu: Int?
     var batmanMenuShot: String?
     var batmanMenuAt: Double?
+    var qualityMenuShot: String?
+    var qualityMenuAt: Double?
     var shot: String?
     var shotAt: Double?
     var guideSize: CGSize?
@@ -59,6 +61,7 @@ struct LaunchOptions {
     var checkAvailability = false
     var clickRow: Int?
     var filterCategory: String?
+    var filterQuality: Int?
     var hideUnavailable: Bool?
     var settingsPreview: String?
     var settingsCredentialsPhase: String?
@@ -150,6 +153,8 @@ struct LaunchOptions {
             case "--batman-menu": o.batmanMenu = value().flatMap(Int.init)
             case "--batman-menu-shot": o.batmanMenuShot = value()
             case "--batman-menu-at": o.batmanMenuAt = value().flatMap(Double.init)
+            case "--quality-menu-shot": o.qualityMenuShot = value()
+            case "--quality-menu-at": o.qualityMenuAt = value().flatMap(Double.init)
             case "--shot": o.shot = value()
             case "--shot-at": o.shotAt = value().flatMap(Double.init)
             case "--guide-size":
@@ -169,6 +174,11 @@ struct LaunchOptions {
             case "--guide-cycles": o.guideCycles = value().flatMap(Int.init) ?? 0
             case "--check-availability": o.checkAvailability = true
             case "--click-row": o.clickRow = value().flatMap(Int.init)
+            case "--filter-quality":
+                if let raw = value()?.lowercased() {
+                    o.filterQuality = ["4k": 2160, "fullhd": 1080, "hd": 720][raw] ?? Int(raw)
+                    if ![2160, 1080, 720].contains(o.filterQuality ?? 0) { o.filterQuality = nil }
+                }
             case "--filter-category": o.filterCategory = value()
             case "--show-unavailable": o.hideUnavailable = false
             case "--hide-unavailable":

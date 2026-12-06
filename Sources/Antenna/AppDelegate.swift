@@ -345,7 +345,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 return
             }
         }
-        quickSwitchController?.show(on: screen)
+        let quality = guideController?.window.isKeyWindow == true ? guideController?.guide.filter.minQualityLines : nil
+        quickSwitchController?.show(on: screen, qualityMinimum: quality)
     }
 
     @objc func toggleFavoriteCurrent(_ sender: Any?) {

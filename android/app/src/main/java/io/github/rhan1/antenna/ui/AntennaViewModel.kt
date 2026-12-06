@@ -84,6 +84,8 @@ class AntennaViewModel(application: Application) : AndroidViewModel(application)
         if (started && !released) player.play(channel)
     }
 
+    fun prioritizeQuality(channels: List<Channel>) { repository.availability.prioritize(channels) }
+
     fun toggleMute() {
         val muted = !player.state.value.muted
         if (!forceMuted) prefs.muted = muted

@@ -200,6 +200,14 @@ enum WindowShot {
         if let at = options.popOutAt, at.isFinite {
             DispatchQueue.main.asyncAfter(deadline: .now() + max(0, at)) { guide?.popOutForTesting() }
         }
+        if options.openGuide, let path = options.qualityMenuShot {
+            let at = options.qualityMenuAt ?? ((options.selfTestSeconds ?? 30) - 2)
+            if at.isFinite {
+                DispatchQueue.main.asyncAfter(deadline: .now() + max(0, at)) {
+                    NotificationCenter.default.post(name: .qualityMenuProof, object: path)
+                }
+            }
+        }
         if let path = options.shot {
             let at = options.shotAt ?? ((options.selfTestSeconds ?? 30) - 2)
             if at.isFinite {

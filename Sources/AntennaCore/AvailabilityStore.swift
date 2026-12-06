@@ -15,11 +15,13 @@ public actor AvailabilityStore {
         var version = 1
         var records: [String: AvailabilityRecord] = [:]
         var hideUnavailable = true
+        var verifiedResolutions: [String: VerifiedResolution]?
     }
     private struct Completion: Sendable {
         let stream: AvailabilityStream
         let status: AvailabilityStatus?
         let revision: UInt64
+        let body: Data?
     }
 
     public nonisolated let checksEnabled: Bool
@@ -29,6 +31,10 @@ public actor AvailabilityStore {
     private var disk: DiskState
     private var streamsByChannel: [String: [AvailabilityStream]] = [:]
     private var orderedStreams: [AvailabilityStream] = []
+    private var qualityPriority: [String] = []
+    private var qualityStreams: [AvailabilityStream] = []
+    private var qualityAttempted = Set<String>()
+    private var validResolutionStreams: Set<String>?
     private var revisions: [String: UInt64] = [:]
     private var guideOpen = false
     private var guideClosedAt: Date
@@ -55,7 +61,7 @@ public actor AvailabilityStore {
 
     public func snapshot() -> AvailabilitySnapshot {
         AvailabilitySnapshot(records: disk.records, streamIDsByChannel: streamsByChannel.mapValues { $0.map(\.id) },
-                             hideUnavailable: disk.hideUnavailable)
+                             hideUnavailable: disk.hideUnavailable, verifiedResolutions: disk.verifiedResolutions ?? [:])
     }
 
     /// Initial snapshot plus changes; buffering keeps a busy grid from accumulating old snapshots.
@@ -81,6 +87,7 @@ public actor AvailabilityStore {
             byID[channel.id] = AvailabilityStream.streams(for: channel, details: directory?.details[channel.id])
         }
         streamsByChannel = byID
+        if validResolutionStreams != nil { validResolutionStreams = Set(byID.values.flatMap { $0.map(\.id) }) }
         var seenChannels = Set<String>(), seenStreams = Set<String>()
         var ordered: [AvailabilityStream] = []
         // Combine geo labels when an identical request occurs in more than one row.
@@ -93,6 +100,23 @@ public actor AvailabilityStore {
         orderedStreams = ordered
         publish()
     }
+
+    public func pruneResolutions(channels: [Channel], directory: DirectoryData? = nil) {
+        let valid = Set(channels.flatMap { AvailabilityStream.streams(for: $0, details: directory?.details[$0.id]).map(\.id) })
+        validResolutionStreams = valid
+        qualityAttempted.formIntersection(valid)
+        guard let existing = disk.verifiedResolutions else { return }
+        let kept = existing.filter { valid.contains($0.key) }
+        if kept.count != existing.count { disk.verifiedResolutions = kept; persistAndPublish() }
+    }
+
+    public func prioritize(channelIDs: [String]) {
+        guard checksEnabled else { return }
+        qualityStreams = channelIDs.flatMap { streamsByChannel[$0] ?? [] }
+        qualityPriority = qualityStreams.map(\.id)
+    }
+
+    public func verifiedLines(for channel: Channel) -> Int? { snapshot().verifiedLines(for: channel) }
 
     public func setGuideOpen(_ open: Bool) {
         if guideOpen && !open { guideClosedAt = now() }
@@ -158,12 +182,15 @@ public actor AvailabilityStore {
             while true {
                 while active < AvailabilityPolicy.maximumConcurrentRequests && !isPaused && !Task.isCancelled {
                     let date = now()
-                    guard let stream = orderedStreams.first(where: {
+                    let priority = Dictionary(qualityPriority.enumerated().map { ($0.element, $0.offset) }, uniquingKeysWith: { first, _ in first })
+                    let candidates = qualityStreams + orderedStreams
+                    guard let stream = candidates.first(where: {
                         let record = disk.records[$0.id] ?? AvailabilityRecord()
                         let attempts = attempted[$0.id, default: 0]
                         return (attempts == 0 || (attempts == 1 && record.firstFailureAt != nil)) &&
-                            !hosts.contains($0.host) && date >= AvailabilityPolicy.nextCheck(for: record)
+                            !hosts.contains($0.host) && (date >= AvailabilityPolicy.nextCheck(for: record) || (priority[$0.id] != nil && !qualityAttempted.contains($0.id)))
                     }) else { break }
+                    if priority[stream.id] != nil { qualityAttempted.insert(stream.id) }
                     attempted[stream.id, default: 0] += 1; hosts.insert(stream.host)
                     active += 1
                     peakConcurrentRequests = max(peakConcurrentRequests, active)
@@ -175,11 +202,11 @@ public actor AvailabilityStore {
                             try Task.checkCancellation()
                             return Completion(stream: stream,
                                               status: AvailabilityPolicy.classify(response, isGeoBlocked: stream.isGeoBlocked),
-                                              revision: revision)
+                                              revision: revision, body: AvailabilityPolicy.classify(response, isGeoBlocked: stream.isGeoBlocked) == .ok ? response.body : nil)
                         } catch {
                             return Completion(stream: stream,
                                               status: Task.isCancelled ? nil : AvailabilityPolicy.classify(nil, isGeoBlocked: stream.isGeoBlocked),
-                                              revision: revision)
+                                              revision: revision, body: nil)
                         }
                     }
                 }
@@ -188,6 +215,11 @@ public actor AvailabilityStore {
                 if let status = result.status {
                     completedRequests += 1
                     if revisions[result.stream.id, default: 0] == result.revision {
+                        if let body = result.body, validResolutionStreams?.contains(result.stream.id) != false {
+                            let resolution = PlaylistResolution.maxHeight(in: body)
+                            if disk.verifiedResolutions == nil { disk.verifiedResolutions = [:] }
+                            disk.verifiedResolutions?[result.stream.id] = resolution.map { VerifiedResolution(height: $0.height, width: $0.width, checkedAt: now()) }
+                        }
                         let old = disk.records[result.stream.id] ?? AvailabilityRecord()
                         disk.records[result.stream.id] = AvailabilityPolicy.recordingProbe(status, in: old, at: now())
                         persistAndPublish()

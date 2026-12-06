@@ -45,6 +45,10 @@ import Foundation
     var listedIDsForProof: [String] { get }
     var selectedIDForProof: String? { get }
     func closeForTesting(_ route: GuideCloseRoute)
+    var filterQualityForProof: Int { get }
+    var guideEmptyTextForProof: String { get }
+    var guideRowsQualityForProof: [[String: Any]] { get }
+    func applyQualityFilterForTesting(_ lines: Int)
     func applyCategoryFilterForTesting(_ category: String)
     func channelInfoForTesting(atRow index: Int) -> (id: String, name: String)?
     func clickRowForTesting(_ index: Int)
@@ -114,6 +118,11 @@ enum SelfTestProofV3 {
                 v3?.applyCategoryFilterForTesting(category)
             }
         }
+        if let quality = options.filterQuality {
+            DispatchQueue.main.asyncAfter(deadline: .now() + max(4, (options.guideOpenAt ?? 2) + 2)) {
+                v3?.applyQualityFilterForTesting(quality)
+            }
+        }
         if let hide = options.hideUnavailable {
             DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
                 v3?.availabilityProbe?.setHideUnavailableForTesting(hide)
@@ -163,6 +172,9 @@ enum SelfTestProofV3 {
         let engineName = engine?.activeEngineName ?? "av"
 
         var out: [String: Any] = [
+            "filterQuality": v3?.filterQualityForProof ?? 0,
+            "guideEmptyText": v3?.guideEmptyTextForProof ?? "",
+            "guideRowsQuality": v3?.guideRowsQualityForProof ?? [],
             "engine": engineName,
             "playbackTrace": playbackTrace,
             "playerSwitchCount": continuity.switchCount,

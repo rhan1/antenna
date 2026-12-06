@@ -21,6 +21,13 @@ extension AppDelegate: GuideSelfTestProbe {
 }
 
 extension AppDelegate: SelfTestProofV3Probe {
+    var filterQualityForProof: Int { guideController?.guide.filter.minQualityLines ?? 0 }
+    var guideEmptyTextForProof: String { guideController?.guide.emptyText ?? "" }
+    var guideRowsQualityForProof: [[String: Any]] {
+        guard let guide = guideController?.guide else { return [] }
+        return guide.rows.prefix(200).map { ["id": $0.id, "name": $0.name, "lines": guide.qualityLines($0), "verified": model.availability.verifiedLines(for: $0) != nil] }
+    }
+    func applyQualityFilterForTesting(_ lines: Int) { guideController?.guide.filter.minQualityLines = lines }
     var engineProbe: PlaybackEngineSelfTestProbe? { model.playerController }
     var availabilityProbe: AvailabilitySelfTestProbe? { self }
     var playerWindowForProof: NSWindow? { NSApp.windows.first { $0 is PlayerWindow } }

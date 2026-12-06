@@ -6,7 +6,7 @@ import java.util.Locale
 object DirectoryFilter {
     private val combiningMarks = Regex("\\p{Mn}")
     private val whitespace = Regex("\\s+")
-    fun apply(channels: List<Channel>, filter: GuideFilterState, data: DirectoryData, index: DirectoryIndex, favorites: List<String>, hasGuide: (Channel) -> Boolean): List<Channel> {
+    fun apply(channels: List<Channel>, filter: GuideFilterState, data: DirectoryData, index: DirectoryIndex, favorites: List<String>, verifiedLines: (Channel) -> Int? = { null }, hasGuide: (Channel) -> Boolean): List<Channel> {
         fun fold(s: String) = Normalizer.normalize(s, Normalizer.Form.NFD).replace(combiningMarks, "").lowercase(Locale.ROOT)
         val tokens = filter.searchText.split(whitespace).filter { it.isNotEmpty() }.map(::fold)
         val favoriteOrder = favorites.withIndex().reversed().associate { it.value to it.index }
@@ -20,7 +20,7 @@ object DirectoryFilter {
                 (filter.subdivision == null || detail?.subdivision == filter.subdivision) &&
                 (filter.category == null || filter.category in (detail?.categories ?: row.categories)) &&
                 (filter.language == null || detail?.languages?.any { it.code == filter.language } == true) &&
-                (filter.minQualityLines == null || row.streams.any { it.qualityLines > 0 && it.qualityLines >= filter.minQualityLines }) &&
+                (filter.minQualityLines == null || effectiveLines(row, verifiedLines) >= filter.minQualityLines) &&
                 (!filter.hasGuideOnly || hasGuide(row)) &&
                 tokens.all { token -> fold((listOf(row.name, country.orEmpty(), countryNames[country].orEmpty(), detail?.network.orEmpty(), detail?.city.orEmpty()) + row.altNames + row.categories + detail?.languages.orEmpty().map { it.name }).joinToString("\u0001")).contains(token) }
         }

@@ -14,7 +14,7 @@ public struct DirectoryFilter: Hashable, Sendable {
     public init(searchText: String = "", favoritesOnly: Bool = false, region: String? = nil, country: String? = nil, subdivision: String? = nil, category: String? = nil, language: String? = nil, minQualityLines: Int? = nil, hasGuideOnly: Bool = false) {
         self.searchText = searchText; self.favoritesOnly = favoritesOnly; self.region = region; self.country = country; self.subdivision = subdivision; self.category = category; self.language = language; self.minQualityLines = minQualityLines; self.hasGuideOnly = hasGuideOnly
     }
-    public func apply(to channels: [Channel], data: DirectoryData, index: DirectoryIndex, favorites: [String], hasGuide: (Channel) -> Bool, sort: DirectorySort) -> [Channel] {
+    public func apply(to channels: [Channel], data: DirectoryData, index: DirectoryIndex, favorites: [String], hasGuide: (Channel) -> Bool, sort: DirectorySort, verifiedLines: (Channel) -> Int? = { _ in nil }) -> [Channel] {
         var regionCountries: Set<String>?
         if let region {
             var codes = Set<String>()
@@ -45,7 +45,7 @@ public struct DirectoryFilter: Hashable, Sendable {
             if let subdivision, details?.subdivision != subdivision { continue }
             if let category, !(details?.categories ?? row.categories).contains(category) { continue }
             if let language, !(details?.languages.contains { $0.code == language } ?? false) { continue }
-            if let minQualityLines, !row.streams.contains(where: { $0.qualityLines > 0 && $0.qualityLines >= minQualityLines }) { continue }
+            if let minQualityLines, effectiveLines(row, verified: verifiedLines(row)) < minQualityLines { continue }
             let guide = (hasGuideOnly || sort == .hasGuideFirst) ? hasGuide(row) : false
             if hasGuideOnly && !guide { continue }
             if !tokens.isEmpty {

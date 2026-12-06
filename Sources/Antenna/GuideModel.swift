@@ -175,7 +175,7 @@ final class GuideModel: ObservableObject {
         let data = directory ?? DirectoryData()
         guard let index else { rows = []; return }
         rows = filter.apply(to: app.catalog.channels, data: data, index: index, favorites: app.favorites,
-                            hasGuide: { [guideStore] in guideStore?.hasGuide($0) ?? false }, sort: .name)
+                            hasGuide: { [guideStore] in guideStore?.hasGuide($0) ?? false }, sort: .name, verifiedLines: { [app] in app.availability.verifiedLines(for: $0) })
         if !filter.searchText.isEmpty {
             var extra: [String: [String]] = [:]
             for row in rows {
@@ -186,6 +186,18 @@ final class GuideModel: ObservableObject {
         } else {
             rows = PopularityRanking.rank(rows, context: app.popularityContext(includeUnavailable: false))
         }
+        if filter.minQualityLines != nil && app.availabilityStore.checksEnabled {
+            var other = filter
+            other.minQualityLines = nil
+            let candidates = other.apply(to: app.catalog.channels, data: data, index: index, favorites: app.favorites,
+                hasGuide: { [guideStore] in guideStore?.hasGuide($0) ?? false }, sort: .name)
+            qualityPending = app.visibleChannels(candidates).filter { app.availability.verifiedLines(for: $0) == nil }.map(\.id)
+            prioritizeVisibleQuality(app.visibleAvailabilityRows)
+        }
+        else {
+            qualityWork?.cancel()
+            Task { await app.availabilityStore.prioritize(channelIDs: []) }
+        }
         filteredRows = rows
         rows = app.visibleChannels(rows)
         if updateAvailability { app.updateAvailabilityPriorities(directory: directory, activeFilter: filteredRows.map(\.id)) }
@@ -193,6 +205,28 @@ final class GuideModel: ObservableObject {
         if let sel = selectedRowID, !rows.contains(where: { $0.id == sel }) { selectedRowID = nil; selectedProgram = nil }
         revision += 1
     }
+
+    private var qualityPending: [String] = []
+    func prioritizeVisibleQuality(_ ids: [String]) {
+        guard filter.minQualityLines != nil, app.availabilityStore.checksEnabled else { return }
+        let visible = Set(ids)
+        scheduleQualityPriority(qualityPending.filter { visible.contains($0) } + qualityPending.filter { !visible.contains($0) })
+    }
+    private var qualityWork: DispatchWorkItem?
+    private var lastQualityPriority = Date.distantPast
+    private func scheduleQualityPriority(_ ids: [String]) {
+        qualityWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.lastQualityPriority = Date()
+            Task { await self.app.availabilityStore.prioritize(channelIDs: ids) }
+        }
+        qualityWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + max(0, 1 - Date().timeIntervalSince(lastQualityPriority)), execute: work)
+    }
+    var emptyText: String { rows.isEmpty ? QualityTier(lines: filter.minQualityLines).emptyText(category: filter.category != nil) : "" }
+    func qualityLines(_ c: Channel) -> Int { effectiveLines(c, verified: app.availability.verifiedLines(for: c)) }
+    func qualityText(_ c: Channel) -> String? { let lines = qualityLines(c); return lines > 0 ? "\(lines)p" : nil }
 
     private(set) var filteredRows: [Channel] = []
     var hiddenCount: Int { app.availability.hideUnavailable ? filteredRows.filter { app.isChannelUnavailable($0) }.count : 0 }
@@ -248,7 +282,7 @@ final class GuideModel: ObservableObject {
     func rowSubtitle(_ c: Channel) -> String {
         var parts: [String] = []
         if let cat = c.categories.first { parts.append(categoryName(cat)) }
-        if let q = c.qualityLabel { parts.append(q) }
+        if let q = qualityText(c) { parts.append(q) }
         return parts.joined(separator: " · ")
     }
 
@@ -259,7 +293,7 @@ final class GuideModel: ObservableObject {
         else if let code = c.country { parts.append(code) }
         if let cat = c.categories.first { parts.append(categoryName(cat)) }
         if let langs = details(c)?.languages.map(\.name), !langs.isEmpty { parts.append(langs.prefix(2).joined(separator: ", ")) }
-        if let q = c.qualityLabel { parts.append(q) }
+        if let q = qualityText(c) { parts.append(q) }
         return parts.joined(separator: " · ")
     }
 

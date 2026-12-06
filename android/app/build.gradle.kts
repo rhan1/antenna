@@ -68,7 +68,8 @@ android {
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
-    testBuildType = "release"
+    // AGP creates tests for one build type per invocation.
+    testBuildType = if (gradle.startParameter.taskNames.any { it.substringAfterLast(':') == "testReleaseUnitTest" }) "release" else "debug"
     buildFeatures { compose = true }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

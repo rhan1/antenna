@@ -132,8 +132,8 @@ final class GuideGridView: NSView {
 
     private func updateScrollers() {
         let m = maxOffset
-        vScroller.isHidden = m.y <= 0
-        hScroller.isHidden = m.x <= 0
+        vScroller.isHidden = !guide.emptyText.isEmpty || m.y <= 0
+        hScroller.isHidden = !guide.emptyText.isEmpty || m.x <= 0
         if contentHeight > 0 { vScroller.knobProportion = min(1, viewportHeight / contentHeight) }
         vScroller.doubleValue = m.y > 0 ? Double(offset.y / m.y) : 0
         if contentWidth > 0 { hScroller.knobProportion = min(1, viewportWidth / contentWidth) }
@@ -204,7 +204,9 @@ final class GuideGridView: NSView {
     private func loadVisibleLogos() {
         let range = visibleRowRange
         guide.loadVisibleGuide(range.map { rows[$0] })
-        app.updateAvailabilityPriorities(onScreen: range.map { rows[$0].id })
+        let visibleIDs = range.map { rows[$0].id }
+        app.updateAvailabilityPriorities(onScreen: visibleIDs)
+        guide.prioritizeVisibleQuality(visibleIDs)
         for i in range {
             guard let url = rows[i].logoURL, app.logos.cached(url) == nil else { continue }
             Task { @MainActor [weak self] in
@@ -252,6 +254,14 @@ final class GuideGridView: NSView {
     static let separator = NSColor(white: 1, alpha: 0.07)
 
     override func draw(_ dirtyRect: NSRect) {
+        if !guide.emptyText.isEmpty {
+            Self.background.setFill(); bounds.fill()
+            let attrs: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 14), .foregroundColor: NSColor.secondaryLabelColor]
+            let text = guide.emptyText as NSString
+            let size = text.size(withAttributes: attrs)
+            text.draw(at: NSPoint(x: (bounds.width - size.width) / 2, y: (bounds.height - size.height) / 2), withAttributes: attrs)
+            return
+        }
         // AppKit can hand this view a dirty rect (and context) larger than its bounds; never paint outside them,
         // or the fill covers the sibling picture, header and filter row.
         NSBezierPath(rect: bounds).addClip()

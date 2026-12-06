@@ -151,9 +151,15 @@ public struct AvailabilitySnapshot: Sendable {
     public let records: [String: AvailabilityRecord]
     public let streamIDsByChannel: [String: [String]]
     public let hideUnavailable: Bool
+    public let verifiedResolutions: [String: VerifiedResolution]
+
+    public func verifiedLines(for channel: Channel) -> Int? {
+        (streamIDsByChannel[channel.id] ?? AvailabilityStream.streams(for: channel).map(\.id)).compactMap { verifiedResolutions[$0]?.height }.max()
+    }
 
     public init(records: [String: AvailabilityRecord] = [:], streamIDsByChannel: [String: [String]] = [:],
-                hideUnavailable: Bool = true) {
+                hideUnavailable: Bool = true, verifiedResolutions: [String: VerifiedResolution] = [:]) {
+        self.verifiedResolutions = verifiedResolutions
         self.records = records; self.streamIDsByChannel = streamIDsByChannel
         self.hideUnavailable = hideUnavailable
     }

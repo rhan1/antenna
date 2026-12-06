@@ -136,6 +136,8 @@ final class AppModel: ObservableObject {
             do {
                 let fresh = try await store.refresh(force: force)
                 self.catalog = Self.playbackCatalog(fresh)
+                let channels = self.catalog.channels, details = self.availabilityDetails
+                await self.availabilityStore.pruneResolutions(channels: channels, directory: details)
                 self.catalogStatus = ""
                 self.updateAvailabilityPriorities()
             } catch {
@@ -244,7 +246,7 @@ final class AppModel: ObservableObject {
     }
 
     var availabilityDetails: DirectoryData?
-    private var visibleAvailabilityRows: [String] = []
+    private(set) var visibleAvailabilityRows: [String] = []
     private var activeAvailabilityRows: [String] = []
 
     func updateAvailabilityPriorities(directory: DirectoryData? = nil, onScreen: [String]? = nil, activeFilter: [String]? = nil) {

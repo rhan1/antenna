@@ -33,6 +33,7 @@ class AntennaRepository(context: Context) {
     private val mutableLoading = MutableStateFlow(false)
     val loading: StateFlow<Boolean> = mutableLoading
     private suspend fun setSnapshot(snapshot: CatalogStore.Snapshot) = withContext(Dispatchers.Default) {
+        availability.retainChannels(snapshot.catalog.channels)
         val index = snapshot.index
         mutableDirectory.value = snapshot.directory
         mutableIndex.value = index
@@ -84,7 +85,7 @@ class AntennaRepository(context: Context) {
         return emptyList()
     }
     fun filtered(filter: GuideFilterState, favorites: List<String>, routingActive: Boolean): List<Channel> {
-        val channels = DirectoryFilter.apply(catalog.value.channels, filter, directory.value, index.value, favorites, ::hasGuide)
+        val channels = DirectoryFilter.apply(catalog.value.channels, filter, directory.value, index.value, favorites, availability::verifiedLines, ::hasGuide)
         val countryNames = catalog.value.countries.associate { it.code to it.name }
         val fields = channels.associate { row -> val detail = directory.value.details[row.id]; row.id to (listOf(countryNames[row.country].orEmpty(), detail?.network.orEmpty(), detail?.city.orEmpty()) + detail?.languages.orEmpty().map { it.name }) }
         val context = PopularityContext(favorites, prefs.history.snapshot(), popular, channels.filter(::hasGuide).map { it.id }.toSet())

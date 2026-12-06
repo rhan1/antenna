@@ -38,6 +38,7 @@ final class QuickSwitchController: NSObject, NSWindowDelegate, NSTextFieldDelega
     private let scroll = NSScrollView()
     private let rowsView = NSView()
     private var results: [Channel] = []
+    private var qualityMinimum: Int?
     private var selected = 0
     private var screen: NSScreen?
     private var cancellables: Set<AnyCancellable> = []
@@ -106,7 +107,8 @@ final class QuickSwitchController: NSObject, NSWindowDelegate, NSTextFieldDelega
     var panelLevelRawValue: Int { isOpen ? panel.level.rawValue : 0 }
     var resultNames: [String] { results.map(\.name) }
 
-    func show(on screen: NSScreen?, level: NSWindow.Level = .floating) {
+    func show(on screen: NSScreen?, level: NSWindow.Level = .floating, qualityMinimum: Int? = nil) {
+        self.qualityMinimum = qualityMinimum
         self.screen = screen ?? NSScreen.main ?? NSScreen.screens.first
         field.stringValue = ""
         results = []
@@ -135,7 +137,12 @@ final class QuickSwitchController: NSObject, NSWindowDelegate, NSTextFieldDelega
 
     private func refresh() {
         let previousID = results.indices.contains(selected) ? results[selected].id : nil
-        results = PopularityRanking.rank(model.catalog.channels, query: field.stringValue, context: model.popularityContext(), limit: 50)
+        // DECISION v8: Quick Switch applies the guide's Quality filter only when opened from the guide.
+        let candidates = model.catalog.channels.filter { channel in
+            guard let minimum = qualityMinimum else { return true }
+            return effectiveLines(channel, verified: model.availability.verifiedLines(for: channel)) >= minimum
+        }
+        results = PopularityRanking.rank(candidates, query: field.stringValue, context: model.popularityContext(), limit: 50)
         if let previousID, let index = results.firstIndex(where: { $0.id == previousID }) { selected = index }
         else { selected = min(selected, max(0, results.count - 1)) }
         render()
@@ -211,7 +218,8 @@ final class QuickSwitchController: NSObject, NSWindowDelegate, NSTextFieldDelega
         var details: [String] = []
         if let now = nowTitle(channel), !now.isEmpty { details.append("Now: \(now)") }
         if let category = channel.categories.first, !category.isEmpty { details.append(category.capitalized) }
-        if let quality = channel.qualityLabel { details.append(quality) }
+        let lines = effectiveLines(channel, verified: model.availability.verifiedLines(for: channel))
+        if lines > 0 { details.append("\(lines)p") }
         if !details.isEmpty {
             let subtitle = label(details.joined(separator: " · "), size: 11, color: .lightGray)
             subtitle.frame = NSRect(x: 52, y: 7, width: width - 110, height: 16)
