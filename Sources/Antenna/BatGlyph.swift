@@ -49,14 +49,15 @@ enum BatGlyph {
 struct BatmanButton: View {
     var action: () -> Void
     var scale: CGFloat = 1
-    var showsTitle = false
+    /// In the guide header the glyph sits on the same button shape, and at the same height, as its neighbors.
+    var inHeader = false
 
     var body: some View {
         Button(action: action) {
-            if showsTitle {
-                HStack(spacing: 5) {
+            if inHeader {
+                ZStack {
+                    Text("M").font(.system(size: 13, weight: .medium)).hidden() // the neighbors' text height
                     BatShape().fill().frame(width: 24.2, height: 11)
-                    Text("Batman")
                 }
                 .chrome(.header)
             } else {
@@ -66,7 +67,7 @@ struct BatmanButton: View {
                     .contentShape(Rectangle())
             }
         }
-        .chromeButton(showsTitle ? .header : .icon)
+        .buttonStyle(.plain)
         .fixedSize()
         .help("Batman Mode (⌘B)")
         .accessibilityLabel("Batman Mode")

@@ -631,6 +631,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 if let q = options.browserSearch { guideModel?.filter.searchText = q }
             }
         }
+        if let query = options.countryPicker {
+            let at = (options.guideOpenAt ?? 2) + 8
+            DispatchQueue.main.asyncAfter(deadline: .now() + at) { [self] in guideModel?.countryPickerTestQuery = query }
+        }
         if let path = options.capture {
             let at = options.captureAt ?? max(1, seconds - 2)
             DispatchQueue.main.asyncAfter(deadline: .now() + at) { [self] in
@@ -751,13 +755,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             return true
         }
         let frame = model.playerController.latestFrameImage()
+        let written: Bool
         if let root = rootView, root.window === w, let content = w.contentView {
             let video = content.convert(root.videoRectForShot, from: root)
             let fitted = GuideGridView.aspectFit(model.playerController.lastFrameSize, in: video)
-            return WindowShot.writeComposited(w, videoFrame: frame, videoRect: fitted,
+            written = WindowShot.writeComposited(w, videoFrame: frame, videoRect: fitted,
                 overlays: root.subviews.filter { !($0 is VideoView) }, cornerRadius: root.layer?.cornerRadius ?? 0, to: path)
+        } else {
+            written = WindowShot.write(w, to: path)
         }
-        return WindowShot.write(w, to: path)
+        guard written else { return false }
+        if options.countryPicker != nil, w === guideController?.window {
+            // The popover is a child window that cacheDisplay cannot draw. The window server captures a child window
+            // together with its parent, so capturing the popover gives the guide with the open picker.
+            // Only this process's windows are considered: the smallest one inside the guide other than the guide.
+            let guideRect = ScreenGeometry.topLeftRect(fromAppKit: w.frame)
+            let infos = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+            let popover = infos.compactMap { info -> (Int, CGFloat)? in
+                guard info[kCGWindowOwnerPID as String] as? Int == Int(getpid()),
+                      let number = info[kCGWindowNumber as String] as? Int, number != w.windowNumber,
+                      let bounds = info[kCGWindowBounds as String] as? [String: Any],
+                      let rect = CGRect(dictionaryRepresentation: bounds as CFDictionary),
+                      guideRect.contains(rect), rect.width < guideRect.width / 2 else { return nil }
+                return (number, rect.width * rect.height)
+            }.min { $0.1 < $1.1 }
+            if let (number, _) = popover { Self.captureWindow(number, to: path) }
+        }
+        return true
     }
 
     static func captureWindow(_ number: Int, to path: String) {

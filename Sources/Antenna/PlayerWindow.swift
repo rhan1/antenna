@@ -523,7 +523,7 @@ struct HoverBarView: View {
                 Text("Guide")
                     .chrome(.hoverGuide, scale: scale)
             }
-            .chromeButton(.hoverGuide, scale: scale)
+            .chromeButton()
             .fixedSize()
             .help("Program guide (⌘G)")
             .layoutPriority(3)
@@ -551,7 +551,9 @@ struct HoverBarView: View {
         .foregroundStyle(.white)
         .padding(.horizontal, 10 * scale)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color.black.opacity(0.55))
+        // Liquid Glass belongs to the control layer that floats over content (Apple HIG, Materials); the dark tint
+        // keeps white text legible over bright video.
+        .glassEffect(.regular.tint(.black.opacity(0.4)), in: Rectangle())
     }
 
     private func pill(_ ch: Channel, _ label: String) -> some View {
@@ -561,7 +563,7 @@ struct HoverBarView: View {
                 .fixedSize()
                 .chrome(.hoverPill, scale: scale)
         }
-        .chromeButton(.hoverPill, scale: scale)
+        .chromeButton()
         .help(ch.name)
     }
 }

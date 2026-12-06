@@ -98,6 +98,27 @@ private final class ItemChangeCounter: @unchecked Sendable {
 }
 
 enum WindowShot {
+    /// Draws one window capture over another; frames are in top-left screen points, images at any pixel scale.
+    @MainActor static func overlay(_ topPath: String, frame top: CGRect, onto basePath: String, frame base: CGRect) -> Bool {
+        guard let baseImage = NSImage(contentsOfFile: basePath), let topImage = NSImage(contentsOfFile: topPath),
+              let baseRep = baseImage.representations.first else { return false }
+        let scale = CGFloat(baseRep.pixelsWide) / base.width
+        guard let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: baseRep.pixelsWide, pixelsHigh: baseRep.pixelsHigh,
+                                            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                            colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
+              let context = NSGraphicsContext(bitmapImageRep: bitmap) else { return false }
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = context
+        let height = CGFloat(baseRep.pixelsHigh)
+        baseImage.draw(in: CGRect(x: 0, y: 0, width: CGFloat(baseRep.pixelsWide), height: height))
+        let rect = CGRect(x: (top.minX - base.minX) * scale, y: height - (top.maxY - base.minY) * scale,
+                          width: top.width * scale, height: top.height * scale)
+        topImage.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1)
+        NSGraphicsContext.restoreGraphicsState()
+        guard let data = bitmap.representation(using: .png, properties: [:]) else { return false }
+        return (try? data.write(to: URL(fileURLWithPath: basePath))) != nil
+    }
+
     @MainActor static func write(_ window: NSWindow, to path: String) -> Bool {
         writeComposited(window, videoFrame: nil, videoRect: .zero, to: path)
     }
@@ -160,7 +181,8 @@ enum WindowShot {
         if let size = options.guideSize {
             DispatchQueue.main.asyncAfter(deadline: .now() + 3) { guide?.setContentSizeForTesting(size) }
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
+        // Filters apply once the guide (and its model) exists.
+        DispatchQueue.main.asyncAfter(deadline: .now() + max(4, (options.guideOpenAt ?? 2) + 2)) {
             if let code = options.filterCountry { guide?.applyCountryFilterForTesting(code) }
             if options.favoritesOnly { guide?.setFavoritesOnlyForTesting(true) }
         }

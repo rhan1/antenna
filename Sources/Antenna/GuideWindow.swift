@@ -296,21 +296,22 @@ struct GuideHeaderView: View {
     }
 
     private func buttons(for c: Channel) -> some View {
-        ChromeGroup(spacing: 10) {
+        HStack(spacing: 10) {
             let fav = app.isFavorite(c.id)
             Button { app.toggleFavorite(c.id) } label: {
                 Label(fav ? "Favorited" : "Favorite", systemImage: fav ? "star.fill" : "star")
                     .chrome(.header, active: fav)
             }
-            .chromeButton(.header, active: fav)
+            .chromeButton()
             Button(action: popOut) {
                 Text("Pop out player")
                     .chrome(.header)
             }
-            .chromeButton(.header)
+            .chromeButton()
             CastButton(session: app.casting, showsTitle: true, isSelfTest: app.isSelfTest)
-                .chromeCastSlot()
-            BatmanButton(action: toggleBatman, showsTitle: true)
+                .frame(width: 64, height: 26)
+                .background(ChromeBackground(role: .header))
+            BatmanButton(action: toggleBatman, inHeader: true)
         }
     }
 
@@ -418,7 +419,7 @@ struct GuideFilterBar: View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 8) {
                 search
-                ChromeGroup { toggles; menus; hideUnavailable }
+                toggles; menus; hideUnavailable
                 Spacer(minLength: 6)
                 count
             }
@@ -427,12 +428,12 @@ struct GuideFilterBar: View {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 8) {
                     search
-                    ChromeGroup { toggles }
+                    toggles
                     Spacer(minLength: 6)
                     count
                 }
                 HStack(spacing: 8) {
-                    ChromeGroup { menus; hideUnavailable }
+                    menus; hideUnavailable
                     Spacer(minLength: 0)
                 }
             }
@@ -512,7 +513,7 @@ struct GuideFilterBar: View {
                 .fixedSize()
                 .chrome(.filter, active: active)
         }
-        .chromeButton(.filter, active: active)
+        .chromeButton()
     }
 
     private func menuPill<Content: View>(title: String, active: Bool, @ViewBuilder content: () -> Content) -> some View {
@@ -525,7 +526,7 @@ struct GuideFilterBar: View {
                 .truncationMode(.tail)
                 .chrome(.filter, active: active)
         }
-        .chromeMenu(active: active)
+        .chromeMenu()
         .fixedSize()
     }
 }

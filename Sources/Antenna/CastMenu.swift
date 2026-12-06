@@ -92,9 +92,6 @@ struct CastButton: NSViewRepresentable {
         button.contentTintColor = .white
         button.toolTip = "Cast to a TV"
         button.setAccessibilityLabel("Cast to a TV")
-        if showsTitle, ButtonStyleOption.current == .apple { // native push button for the apple preview
-            button.isBordered = true; button.bezelStyle = .push; button.controlSize = .large; button.borderShape = .capsule
-        }
         return button
     }
     func updateNSView(_ button: NSButton, context: Context) {

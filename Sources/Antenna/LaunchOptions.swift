@@ -42,6 +42,12 @@ struct LaunchOptions {
     var filterCountry: String?
     var selectRow: Int?
     var quickSwitch: String?
+    /// Self-test: open the guide's country picker with this text typed (shown in the guide `--shot`).
+    var countryPicker: String?
+    /// Self-test: open this Batman tile's menu and write the wall with the menu to `batmanMenuShot`.
+    var batmanMenu: Int?
+    var batmanMenuShot: String?
+    var batmanMenuAt: Double?
     var shot: String?
     var shotAt: Double?
     var guideSize: CGSize?
@@ -67,7 +73,6 @@ struct LaunchOptions {
     var castStopAfter: Double?
     var castEndpoint: String?
     var castMenuAt: Double?
-    var buttonStyle: String?
 
     var isSelfTest: Bool { selfTestSeconds != nil }
     var allowsPrimaryDisplayForProof: Bool { isSelfTest && muted && allowPrimaryDisplay }
@@ -91,7 +96,6 @@ struct LaunchOptions {
             case "--cast-endpoint": o.castEndpoint = value()
             case "--cast-menu-at": o.castMenuAt = value().flatMap(Double.init)
             case "--settings-preview": o.settingsPreview = value()
-            case "--button-style": o.buttonStyle = value()
             case "--settings-credentials-phase": o.settingsCredentialsPhase = value()
             case "--credentials-file": o.credentialsFile = value()
             case "--region-always-channel": o.regionAlwaysChannel = value()
@@ -142,6 +146,10 @@ struct LaunchOptions {
             case "--filter-country": o.filterCountry = value()
             case "--select-row": o.selectRow = value().flatMap(Int.init)
             case "--quick-switch": o.quickSwitch = value()
+            case "--country-picker": o.countryPicker = value()
+            case "--batman-menu": o.batmanMenu = value().flatMap(Int.init)
+            case "--batman-menu-shot": o.batmanMenuShot = value()
+            case "--batman-menu-at": o.batmanMenuAt = value().flatMap(Double.init)
             case "--shot": o.shot = value()
             case "--shot-at": o.shotAt = value().flatMap(Double.init)
             case "--guide-size":

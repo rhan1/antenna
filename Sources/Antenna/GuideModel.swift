@@ -24,6 +24,8 @@ final class GuideModel: ObservableObject {
     @Published private(set) var directory: DirectoryData?
     @Published private(set) var index: DirectoryIndex?
     @Published private(set) var snapshot: GuideSnapshot?
+    /// Self-test only: setting it opens the country picker with this text typed.
+    @Published var countryPickerTestQuery: String?
     @Published var filter = DirectoryFilter() { didSet { if filter != oldValue { recompute() } } }
     @Published private(set) var rows: [Channel] = []
     /// Selected row (channel id) and program in the grid; nil = nothing selected (header shows now playing).

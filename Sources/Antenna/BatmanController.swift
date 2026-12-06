@@ -703,6 +703,68 @@ final class BatmanController: NSObject {
         }
         if let index = options.batmanFocus { schedule(8) { $0.focus(index) } }
         if let index = options.batmanEnlarge { schedule(10) { $0.toggleEnlarge(index) } }
+        if let index = options.batmanMenu, let path = options.batmanMenuShot { scheduleMenuShot(index, to: path) }
+    }
+
+    /// Self-test: opens a tile's menu and writes the wall with the open menu (the menu is its own window).
+    /// Menu tracking runs its own run loop, so both steps use common-mode timers.
+    private func scheduleMenuShot(_ index: Int, to path: String) {
+        let generation = sessionGeneration
+        let open = Timer(timeInterval: max(1, options.batmanMenuAt ?? 30), repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.isActive, self.sessionGeneration == generation,
+                      self.tiles.indices.contains(index), let wall = self.window else { return }
+                let tile = self.tiles[index]
+                let menu = self.menu(for: index)
+                let capture = Timer(timeInterval: 1.5, repeats: false) { _ in
+                    MainActor.assumeIsolated {
+                        Self.writeMenuShot(wall: wall, to: path)
+                        menu.cancelTracking()
+                    }
+                }
+                RunLoop.main.add(capture, forMode: .common)
+                menu.popUp(positioning: nil, at: NSPoint(x: tile.bounds.midX, y: tile.bounds.midY), in: tile)
+            }
+        }
+        RunLoop.main.add(open, forMode: .common)
+    }
+
+    private static func writeMenuShot(wall: NSWindow, to path: String) {
+        let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+        let wallRect = ScreenGeometry.topLeftRect(fromAppKit: wall.frame)
+        // Only this process's pop-up menu over the wall (the smallest of its other windows there); never another app's window.
+        func area(_ info: [String: Any]) -> CGFloat {
+            guard let bounds = info[kCGWindowBounds as String] as? [String: Any],
+                  let rect = CGRect(dictionaryRepresentation: bounds as CFDictionary) else { return .infinity }
+            return rect.width * rect.height
+        }
+        guard let info = windows.filter({ info in
+            guard info[kCGWindowOwnerPID as String] as? Int == Int(getpid()),
+                  info[kCGWindowNumber as String] as? Int != wall.windowNumber,
+                  let level = info[kCGWindowLayer as String] as? Int, level >= NSWindow.Level.popUpMenu.rawValue,
+                  let bounds = info[kCGWindowBounds as String] as? [String: Any],
+                  let rect = CGRect(dictionaryRepresentation: bounds as CFDictionary) else { return false }
+            return rect.intersects(wallRect) && rect.width < wallRect.width / 2
+        }).min(by: { area($0) < area($1) }), let number = info[kCGWindowNumber as String] as? Int,
+              let bounds = info[kCGWindowBounds as String] as? [String: Any],
+              let menuRect = CGRect(dictionaryRepresentation: bounds as CFDictionary) else {
+            BatmanProof.event("tile menu shot: no menu window found")
+            return
+        }
+        try? FileManager.default.removeItem(atPath: path)
+        AppDelegate.captureWindow(wall.windowNumber, to: path)
+        let tmp = NSTemporaryDirectory() + "antenna-menu-\(getpid()).png"
+        // A menu window does not capture on its own (the window server returns its owner), so capture the menu's
+        // screen rectangle; the wall covers the whole screen beneath it, so nothing but Antenna is in that rectangle.
+        _ = number
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+        p.arguments = ["-x", "-R", "\(Int(menuRect.minX)),\(Int(menuRect.minY)),\(Int(menuRect.width)),\(Int(menuRect.height))", tmp]
+        try? p.run()
+        p.waitUntilExit()
+        defer { try? FileManager.default.removeItem(atPath: tmp) }
+        let ok = WindowShot.overlay(tmp, frame: menuRect, onto: path, frame: wallRect)
+        BatmanProof.event("tile menu shot \(ok ? "written" : "failed")")
     }
 
     private func captureProof() {

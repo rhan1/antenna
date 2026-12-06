@@ -17,14 +17,19 @@ struct CountryPickerPill: View {
 
     var body: some View {
         Button { query = ""; highlighted = 0; open.toggle() } label: {
-            ChromeMenuLabel(title: title.count > 24 ? String(title.prefix(23)) + "…" : title, isMenu: false)
+            ChromeMenuLabel(title: title.count > 24 ? String(title.prefix(23)) + "…" : title)
                 .lineLimit(1)
                 .truncationMode(.tail)
                 .chrome(.filter, active: guide.filter.country != nil)
         }
-        .chromeButton(.filter, active: guide.filter.country != nil)
+        .chromeButton()
         .fixedSize()
         .popover(isPresented: $open, arrowEdge: .bottom) { panel }
+        .onChange(of: guide.countryPickerTestQuery) { _, q in
+            guard let q else { return }
+            query = ""; highlighted = 0; open = true
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { query = q }
+        }
     }
 
     private var matches: [(code: String, name: String, flag: String, count: Int)] {
@@ -82,7 +87,7 @@ struct CountryPickerPill: View {
             HStack {
                 Text(label).lineLimit(1)
                 Spacer()
-                if selected { Image(systemName: "checkmark").foregroundStyle(teal) }
+                if selected { Image(systemName: "checkmark").foregroundStyle(highlighted ? .black : teal) }
             }
             .chrome(.row, active: highlighted)
         }

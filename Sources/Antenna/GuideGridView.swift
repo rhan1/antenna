@@ -13,7 +13,8 @@ final class GuideGridView: NSView {
     static let slotSeconds: TimeInterval = 1800
 
     static let teal = NSColor(srgbRed: 0x2E / 255.0, green: 0xB8 / 255.0, blue: 0xB0 / 255.0, alpha: 1)
-    static let red = NSColor(srgbRed: 1, green: 0x50 / 255.0, blue: 0x50 / 255.0, alpha: 1)
+    /// Apple's dark-mode system red (#FF453A), shared with the Android app.
+    static let red = NSColor(srgbRed: 1, green: 0x45 / 255.0, blue: 0x3A / 255.0, alpha: 1)
 
     private let guide: GuideModel
     private var app: AppModel { guide.app }

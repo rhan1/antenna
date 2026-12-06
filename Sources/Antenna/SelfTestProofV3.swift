@@ -110,7 +110,7 @@ enum SelfTestProofV3 {
         }
 
         if let category = options.filterCategory {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + max(4, (options.guideOpenAt ?? 2) + 2)) {
                 v3?.applyCategoryFilterForTesting(category)
             }
         }

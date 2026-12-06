@@ -238,14 +238,14 @@ private struct SettingsRegionsView: View {
                             Text("Provider")
                             Picker("Provider", selection: $model.configuration.provider) {
                                 ForEach(RegionSettingsStore.Provider.allCases, id: \.self) { Text($0.title).tag($0) }
-                            }.labelsHidden().frame(width: 240)
+                            }.labelsHidden().frame(width: 240, alignment: .leading)
                         }
                         GridRow {
                             Text("Mode")
                             Picker("Mode", selection: $model.configuration.routing.defaultMode) {
                                 Text("When a channel is blocked").tag(RoutingMode.whenBlocked)
                                 Text("Always").tag(RoutingMode.always)
-                            }.labelsHidden().frame(width: 240).disabled(model.configuration.provider == .off)
+                            }.labelsHidden().frame(width: 240, alignment: .leading).disabled(model.configuration.provider == .off)
                         }
                     }
                     .onChange(of: model.configuration.provider) { _, provider in
