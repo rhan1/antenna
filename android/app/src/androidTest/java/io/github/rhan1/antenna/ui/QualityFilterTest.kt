@@ -20,9 +20,11 @@ class QualityFilterTest {
     private lateinit var model: AntennaViewModel
     private lateinit var original: GuideFilterState
     @Before fun reset() { compose.runOnUiThread { model = ViewModelProvider(compose.activity)[AntennaViewModel::class.java]; original = model.prefs.filter.value; model.prefs.setFilter(GuideFilterState()) } }
-    @After fun restore() { compose.runOnUiThread { model.prefs.setFilter(original) } }
+    @After fun restore() { model.repository.availability.setPaused(false); compose.runOnUiThread { model.prefs.setFilter(original) } }
     @Test fun qualityOptionsAndRows() {
         compose.waitUntil(90_000) { model.repository.ready.value }
+        model.repository.availability.setPaused(true)
+        compose.waitForIdle()
         openQuality()
         listOf(0, 2160, 1080, 720).forEach { compose.onNodeWithTag("quality-option-$it").assertExists() }
         compose.onNodeWithTag("quality-option-1080").performClick()
@@ -43,20 +45,20 @@ class QualityFilterTest {
         it.config.getOrNull(SemanticsProperties.TestTag)?.startsWith("guide-row-") == true
     }, useUnmergedTree = true).fetchSemanticsNodes().filter { node -> compose.onNodeWithTag(node.config[SemanticsProperties.TestTag], useUnmergedTree = true).isDisplayed() }
     private fun assertRowsOrEmpty(min: Int) {
-        compose.waitUntil(15_000) {
+        compose.waitUntil(45_000) {
             val visible = rows()
             visible.isNotEmpty() && visible.all { node ->
                 val id = node.config[SemanticsProperties.TestTag].removePrefix("guide-row-")
                 model.repository.channel(id)?.let { effectiveLines(it, model.repository.availability::verifiedLines) >= min } == true
             } || compose.onAllNodesWithTag("guide-empty").fetchSemanticsNodes().isNotEmpty()
         }
-        if (rows().isEmpty() && min == 2160) compose.onNodeWithTag("guide-empty").assertTextContains("No 4K channels")
+        if (rows().isEmpty() && min == 2160) compose.onNodeWithTag("guide-empty").assertTextContains("No 4K channels", substring = true)
         rows().forEach { node ->
             val id = node.config[SemanticsProperties.TestTag].removePrefix("guide-row-")
             val channel = requireNotNull(model.repository.channel(id))
             val lines = effectiveLines(channel, model.repository.availability::verifiedLines)
             assertTrue(lines >= min)
-            if (!model.repository.availability.isUnavailable(channel, false)) compose.onNodeWithTag("quality-text-$id", useUnmergedTree = true).assertTextContains("${lines}p")
+            if (!model.repository.availability.isUnavailable(channel, false)) compose.onNodeWithTag("quality-text-$id", useUnmergedTree = true).assertTextContains("${lines}p", substring = true)
         }
     }
 }

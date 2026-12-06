@@ -32,6 +32,12 @@ class AvailabilityStore(filesDir: File, client: OkHttpClient = Http.client) {
     private val normal = LinkedHashMap<String, Task>()
     private val running = mutableSetOf<String>()
     private var workers = 0
+    @Volatile private var paused = false
+    /** Instrumented tests freeze background probing so the list they check does not change underneath them. */
+    fun setPaused(value: Boolean) {
+        synchronized(this) { paused = value }
+        if (!value) enqueue(emptyList(), false)
+    }
     private var validUrls: Map<String, String>? = null
     private fun key(channel: Channel, index: Int) = if (index == 0) channel.id else "${channel.id}|${channel.streams[index].url}"
     @Synchronized private fun persist() { runCatching { file.parentFile?.mkdirs(); file.writeText(json.encodeToString(records)) }; mutableUpdates.value++ }
@@ -60,14 +66,14 @@ class AvailabilityStore(filesDir: File, client: OkHttpClient = Http.client) {
                 if (priority) { normal.remove(id); high[id] = task } else if (id !in high) normal[id] = task
             }
         } }
-        while (workers < 4 && (high.isNotEmpty() || normal.isNotEmpty())) { workers++; scope.launch { work() } }
+        while (!paused && workers < 4 && (high.isNotEmpty() || normal.isNotEmpty())) { workers++; scope.launch { work() } }
     }
     private suspend fun work() {
         while (true) {
             val task = synchronized(this) {
                 val queue = if (high.isNotEmpty()) high else normal
                 val first = queue.entries.firstOrNull()
-                if (first == null) { workers--; null } else { queue.remove(first.key); running.add(first.key); first.value }
+                if (first == null || paused) { workers--; null } else { queue.remove(first.key); running.add(first.key); first.value }
             } ?: return
             val request = runCatching { Request.Builder().url(task.source.url).apply { task.source.httpHeaders.forEach { (name, value) -> header(name, value) } }.get().build() }.getOrNull()
             var resolution: Resolution? = null
