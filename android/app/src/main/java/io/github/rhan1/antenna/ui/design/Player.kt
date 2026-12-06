@@ -143,7 +143,7 @@ internal fun HoverBar(
         Text(current?.name.orEmpty(), Modifier.widthIn(max = if (fullScreen) 240.dp else 90.dp),
             color = Color.White, fontSize = spec.t(12f), fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
         HoverMiddle(spec, channels.zip(labels), nowNextText, fullScreen, onPlay, Modifier.weight(1f))
-        NativeButton(spec, "Guide", false, onClick = onGuide)
+        NativeButton(spec, "Guide", false, surfaceHeight = BAR_CONTROL_HEIGHT, onClick = onGuide)
         BarIcon(if (isFavorite) Icons.Filled.Star else Icons.Filled.StarBorder,
             if (isFavorite) "Remove from Favorites" else "Add to Favorites",
             if (isFavorite) AntennaColors.teal else Color.White, onToggleFavorite)
@@ -155,17 +155,24 @@ internal fun HoverBar(
 @Composable
 private fun RecentPill(spec: Spec, label: String, onClick: () -> Unit) {
     Box(Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
-        Text(label, Modifier.nativeSurface(strong = true).padding(horizontal = 7.dp, vertical = 6.dp),
-            color = Color.White, fontSize = spec.t(10.5f), fontWeight = FontWeight.Medium, maxLines = 1)
+        Box(Modifier.height(BAR_CONTROL_HEIGHT).nativeSurface(strong = true).padding(horizontal = 7.dp), contentAlignment = Alignment.Center) {
+            Text(label, color = Color.White, fontSize = spec.t(10.5f), fontWeight = FontWeight.Medium, maxLines = 1)
+        }
     }
 }
 
 @Composable
 private fun BarIcon(icon: ImageVector, label: String, tint: Color, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    Box(modifier.size(48.dp).nativeSurface().clickable(onClick = onClick), contentAlignment = Alignment.Center) {
-        Icon(icon, label, tint = tint, modifier = Modifier.size(18.dp))
+    // A square chip the pills' height; the 48 dp touch target is invisible padding around it.
+    Box(modifier.size(48.dp).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(BAR_CONTROL_HEIGHT).nativeSurface(), contentAlignment = Alignment.Center) {
+            Icon(icon, label, tint = tint, modifier = Modifier.size(18.dp))
+        }
     }
 }
+
+/** The visible height of every control on the player's bar (pills, Guide, icon chips, mute): one size, one center line. */
+private val BAR_CONTROL_HEIGHT = 32.dp
 
 /** Measures whole pills and the ideal text width, then applies the Mac allocation plan. */
 @Composable
