@@ -118,6 +118,8 @@ final class GuideGridView: NSView {
     }
 
     private func dataChanged() {
+        let hidden = guide.hiddenCount
+        headerTitle = Self.headerTitle(shown: guide.filteredRows.count - hidden, hidden: hidden)
         if let sel = guide.selectedRowID, let i = rows.firstIndex(where: { $0.id == sel }) { keyboardRow = i } else { keyboardRow = nil }
         clampOffset()
         needsDisplay = true
@@ -237,6 +239,16 @@ final class GuideGridView: NSView {
 
     private static let titleAttrs = attrs(13, .semibold, .white)
     private static let subAttrs = attrs(11, .regular, NSColor(white: 1, alpha: 0.6))
+    /// The grid header's left cell: "Today · 12,229 channels", plus "· 6 hidden" when Hide unavailable hides some.
+    /// The count lives here (not in the filter row); it is refreshed when the rows change, never per frame.
+    private var headerTitle = "Today"
+
+    static func headerTitle(shown: Int, hidden: Int) -> String {
+        var title = "Today · \(shown.formatted()) channels"
+        if hidden > 0 { title += " · \(hidden.formatted()) hidden" }
+        return title
+    }
+
     private static let headerAttrs = attrs(12, .medium, NSColor(white: 1, alpha: 0.7))
     private static let emptyAttrs = attrs(12, .regular, NSColor(white: 1, alpha: 0.46), italic: true)
     private static let monoAttrs = attrs(15, .bold, .white)
@@ -389,7 +401,7 @@ final class GuideGridView: NSView {
         let h = NSRect(x: 0, y: 0, width: bounds.width, height: Self.headerHeight)
         Self.axisBackground.setFill()
         h.fill()
-        ("Today" as NSString).draw(at: NSPoint(x: 16, y: 8), withAttributes: Self.headerAttrs)
+        (headerTitle as NSString).draw(in: NSRect(x: 16, y: 8, width: Self.channelColumnWidth - 24, height: 20), withAttributes: Self.headerAttrs)
         NSGraphicsContext.saveGraphicsState()
         NSRect(x: Self.channelColumnWidth, y: 0, width: viewportWidth, height: Self.headerHeight).clip()
         let cal = Calendar.current

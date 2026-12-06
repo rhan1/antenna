@@ -44,7 +44,8 @@ final class FullScreenController {
     }
 
     func enter() {
-        guard !isFullScreen, !root.isDocked, window.isVisible,
+        // A window outside every display is never "visible" to AppKit; under --offscreen that is expected.
+        guard !isFullScreen, !root.isDocked, window.isVisible || Offscreen.isOn,
               let screen = ScreenGeometry.display(containing: window.frame) ?? (Offscreen.isOn ? NSScreen.screens.first : nil),
               Offscreen.isOn || !selfTest || allowPrimaryDisplay || screen.frame.origin != .zero else { return }
         savedFrame = window.frame
@@ -91,11 +92,11 @@ final class FullScreenController {
     }
 
     private func fitDisplay() {
-        guard isFullScreen,
+        guard isFullScreen, !Offscreen.isOn,
               let screen = NSScreen.screens.first(where: {
                   ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber) == savedDisplay
               }) ?? ScreenGeometry.display(containing: window.frame),
-              Offscreen.isOn || !selfTest || allowPrimaryDisplay || screen.frame.origin != .zero else { return }
+              !selfTest || allowPrimaryDisplay || screen.frame.origin != .zero else { return }
         fit(screen)
     }
 

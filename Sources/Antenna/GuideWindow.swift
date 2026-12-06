@@ -440,17 +440,14 @@ struct GuideFilterBar: View {
     var onHeightChange: (CGFloat) -> Void
 
     var body: some View {
-        // ONE row, always (owner request 2026-12-07: no two-row bar, no stretched search field).
-        // Narrow window: the count drops first; narrower still, the row scrolls sideways.
+        // ONE row, always (owner request 2026-12-07: no two-row bar, no stretched search field); narrow window: it scrolls sideways.
+        // The channel count is in the grid's header ("Today · 12,229 channels"), not here (owner's pick, 2026-12-07).
         ViewThatFits(in: .horizontal) {
-            HStack(spacing: 8) { search; toggles; menus; hideUnavailable; Spacer(minLength: 6); count }
-                .fixedSize(horizontal: false, vertical: true)
-                .background(heightReader)
             HStack(spacing: 8) { search; toggles; menus; hideUnavailable; Spacer(minLength: 0) }
                 .fixedSize(horizontal: false, vertical: true)
                 .background(heightReader)
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) { search; toggles; menus; hideUnavailable; count }
+                HStack(spacing: 8) { search; toggles; menus; hideUnavailable }
             }
             .fixedSize(horizontal: false, vertical: true)
             .background(heightReader)
@@ -485,14 +482,6 @@ struct GuideFilterBar: View {
 
     private var hideUnavailable: some View {
         pill("Hide unavailable", active: guide.hideUnavailable) { guide.setHideUnavailable(!guide.hideUnavailable) }
-    }
-
-    private var count: some View {
-        Text(guide.countText)
-            .font(.system(size: 12.5).monospacedDigit())
-            .foregroundStyle(.white.opacity(0.6))
-            .lineLimit(1)
-            .fixedSize()
     }
 
     @ViewBuilder private var menus: some View {

@@ -346,6 +346,7 @@ final class VideoView: NSView {
     private weak var controller: PlayerController?
     private let frameLayer = CALayer()
     private var link: CADisplayLink?
+    private var offscreenTimer: Timer?
     private var engineObservation: AnyCancellable?
 
     init(controller: PlayerController) {
@@ -378,6 +379,8 @@ final class VideoView: NSView {
         super.viewDidMoveToWindow()
         link?.invalidate()
         link = nil
+        offscreenTimer?.invalidate()
+        offscreenTimer = nil
         synchronizeEngineView()
     }
 
@@ -397,10 +400,19 @@ final class VideoView: NSView {
             clear()
             link?.invalidate()
             link = nil
-        } else if window != nil, link == nil {
-            let display = displayLink(target: self, selector: #selector(tick(_:)))
-            display.add(to: .main, forMode: .common)
-            link = display
+            offscreenTimer?.invalidate()
+            offscreenTimer = nil
+        } else if window != nil, link == nil, offscreenTimer == nil {
+            if Offscreen.isOn {
+                // --offscreen: a window outside every display gets no display-link ticks; pull frames on a timer.
+                offscreenTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 30, repeats: true) { [weak self] _ in
+                    MainActor.assumeIsolated { self?.pullFrame() }
+                }
+            } else {
+                let display = displayLink(target: self, selector: #selector(tick(_:)))
+                display.add(to: .main, forMode: .common)
+                link = display
+            }
         }
     }
 
@@ -410,7 +422,9 @@ final class VideoView: NSView {
         frameLayer.contents = nil
     }
 
-    @objc private func tick(_ link: CADisplayLink) {
+    @objc private func tick(_ link: CADisplayLink) { pullFrame() }
+
+    private func pullFrame() {
         guard controller?.engineName != "mpv" else { return }
         guard let output = controller?.videoOutput else {
             if frameLayer.contents != nil { clear() }
@@ -557,7 +571,7 @@ struct HoverBarView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         // Liquid Glass belongs to the control layer that floats over content (Apple HIG, Materials); the dark tint
         // keeps white text legible over bright video.
-        .glassEffect(.regular.tint(.black.opacity(0.4)), in: Rectangle())
+        .modifier(HoverBarMaterial())
     }
 
     private func pill(_ ch: Channel, _ label: String) -> some View {
@@ -569,6 +583,18 @@ struct HoverBarView: View {
         }
         .chromeButton()
         .help(ch.name)
+    }
+}
+
+/// The bar's material: Liquid Glass, drawn by the window server. Under `--offscreen` (no window server compositing,
+/// so the glass and everything inside it would be missing from a capture) the same dark tint is drawn as a plain fill.
+struct HoverBarMaterial: ViewModifier {
+    func body(content: Content) -> some View {
+        if Offscreen.isOn {
+            content.background(Color.black.opacity(0.55))
+        } else {
+            content.glassEffect(.regular.tint(.black.opacity(0.4)), in: Rectangle())
+        }
     }
 }
 

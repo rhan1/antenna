@@ -140,7 +140,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             return
         }
         buildMainMenu()
-        showPlayerWindow(activate: !options.isSelfTest || options.allowsPrimaryDisplayForProof)
+        showPlayerWindow(activate: !options.offscreen && (!options.isSelfTest || options.allowsPrimaryDisplayForProof))
         if options.allowsPrimaryDisplayForProof && !options.offscreen {
             // Native menus and key panels need an active app on the explicitly
             // approved primary display. Other self-tests keep their background behavior.

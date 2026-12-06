@@ -47,6 +47,9 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
@@ -196,7 +199,7 @@ fun AntennaApp(model: AntennaViewModel, activity: Activity) {
                         }
                     }
                     Spacer(Modifier.height(12.dp))
-                    FilterBar(spec, repository, filter, rows.size, model.prefs::setFilter) { settingsOpen = true }
+                    FilterBar(spec, repository, filter, model.prefs::setFilter) { settingsOpen = true }
                     Spacer(Modifier.height(8.dp))
                     if (rows.isEmpty() && QualityTier.fromLines(filter.minQualityLines) != QualityTier.ANY) {
                         Box(Modifier.weight(1f).fillMaxWidth().background(spec.gridColor), contentAlignment = Alignment.Center) {
@@ -267,50 +270,62 @@ private fun HeaderButton(spec: Spec, label: String, onClick: () -> Unit, active:
 }
 
 @Composable
-private fun FilterBar(spec: Spec, repository: AntennaRepository, filter: GuideFilterState, count: Int, onChange: (GuideFilterState) -> Unit, onSettings: () -> Unit) {
+private fun FilterBar(spec: Spec, repository: AntennaRepository, filter: GuideFilterState, onChange: (GuideFilterState) -> Unit, onSettings: () -> Unit) {
     var countryOpen by remember { mutableStateOf(false) }
     val catalog by repository.catalog.collectAsState()
     val index by repository.index.collectAsState()
     val directory by repository.directory.collectAsState()
     val countries = remember(catalog, index, filter.region) { repository.countryOptions(filter) }
     val countryName = countries.firstOrNull { it.code == filter.country }?.name ?: catalog.countries.firstOrNull { it.code == filter.country }?.name ?: filter.country
-    Column(Modifier.fillMaxWidth().background(spec.stripColor)) {
-        Box(Modifier.fillMaxWidth().height(0.5.dp).background(AntennaColors.separator))
-        val rowModifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
-        Row(rowModifier.padding(horizontal = spec.d(20f), vertical = spec.d(8f)), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(spec.d(8f))) {
-            SearchField(spec, filter.searchText) { onChange(filter.copy(searchText = it)) }
-            NativeButton(spec, "Favorites", filter.favoritesOnly) { onChange(filter.copy(favoritesOnly = !filter.favoritesOnly)) }
-            NativeButton(spec, "Has guide", filter.hasGuideOnly) { onChange(filter.copy(hasGuideOnly = !filter.hasGuideOnly)) }
-            MenuPill(spec, "Region", filter.region, index.region(filter.region.orEmpty())?.name, "All Regions", { repository.regionOptions(filter) }) {
-                onChange(filter.copy(region = it, country = null, subdivision = null))
-            }
-            Box {
-                NativeButton(spec, menuTitle(countryName?.let { "Country: $it" } ?: "Country"), filter.country != null, Modifier.testTag("pill-country")
-                    .semantics { contentDescription = "Country filter" }, chevron = true) { countryOpen = true }
-                if (countryOpen) CountryPicker(spec, countries, filter.country, onPick = {
-                    onChange(filter.copy(country = it, subdivision = null)); countryOpen = false
-                }, onDismiss = { countryOpen = false })
-            }
-            MenuPill(spec, "Category", filter.category, catalog.categories.firstOrNull { it.id == filter.category }?.name, "All Categories", { repository.categoryOptions(filter) }) {
-                onChange(filter.copy(category = it))
-            }
-            MenuPill(spec, "Language", filter.language, directory.languages.firstOrNull { it.code == filter.language }?.name, "All Languages", { repository.languageOptions(filter) }) {
-                onChange(filter.copy(language = it))
-            }
-            val tier = QualityTier.fromLines(filter.minQualityLines)
-            MenuPill(spec, "Quality", tier.minLines.takeIf { it > 0 }?.toString(), tier.tierWord, "Any",
-                { QualityTier.entries.filter { it != QualityTier.ANY }.map { FilterOption(it.menuTitle, it.minLines.toString(), 0) } },
-                modifier = Modifier.testTag("pill-quality"), optionTagPrefix = "quality-option-", showCounts = false) {
-                onChange(filter.copy(minQualityLines = it?.toIntOrNull()))
-            }
-            NativeButton(spec, "Hide unavailable", filter.hideUnavailable) { onChange(filter.copy(hideUnavailable = !filter.hideUnavailable)) }
-            Spacer(Modifier.width(spec.d(6f)))
-            Text("${NumberFormat.getIntegerInstance(Locale.US).format(count)} channels", Modifier.testTag("channel-count"), color = Color.White.copy(alpha = .6f), fontSize = spec.t(12.5f), maxLines = 1)
-            Box(Modifier.sizeIn(minWidth = maxOf(spec.d(28f), spec.minTarget), minHeight = maxOf(spec.d(28f), spec.minTarget)).nativeSurface().clickable(onClick = onSettings)
-                .semantics { contentDescription = "Settings" }, contentAlignment = Alignment.Center) {
+    // ONE row, always (owner request 2026-12-07): search, buttons and gear draw the same UNIFORM_CONTROL_HEIGHT surface with the
+    // same 8 dp corners on one center line, each inside a 48 dp touch area; the search field has a fixed width.
+    // The channel count is in the grid's header ("Today · 12,229 channels"), not in this row (owner's pick, 2026-12-07).
+    val uniform: Dp = UNIFORM_CONTROL_HEIGHT
+    val buttons: @Composable () -> Unit = {
+        NativeButton(spec, "Favorites", filter.favoritesOnly, surfaceHeight = uniform) { onChange(filter.copy(favoritesOnly = !filter.favoritesOnly)) }
+        NativeButton(spec, "Has guide", filter.hasGuideOnly, surfaceHeight = uniform) { onChange(filter.copy(hasGuideOnly = !filter.hasGuideOnly)) }
+        MenuPill(spec, "Region", filter.region, index.region(filter.region.orEmpty())?.name, "All Regions", { repository.regionOptions(filter) }, uniform) {
+            onChange(filter.copy(region = it, country = null, subdivision = null))
+        }
+        Box {
+            NativeButton(spec, menuTitle(countryName?.let { "Country: $it" } ?: "Country"), filter.country != null, Modifier.testTag("pill-country")
+                .semantics { contentDescription = "Country filter" }, chevron = true, surfaceHeight = uniform) { countryOpen = true }
+            if (countryOpen) CountryPicker(spec, countries, filter.country, onPick = {
+                onChange(filter.copy(country = it, subdivision = null)); countryOpen = false
+            }, onDismiss = { countryOpen = false })
+        }
+        MenuPill(spec, "Category", filter.category, catalog.categories.firstOrNull { it.id == filter.category }?.name, "All Categories", { repository.categoryOptions(filter) }, uniform) {
+            onChange(filter.copy(category = it))
+        }
+        MenuPill(spec, "Language", filter.language, directory.languages.firstOrNull { it.code == filter.language }?.name, "All Languages", { repository.languageOptions(filter) }, uniform) {
+            onChange(filter.copy(language = it))
+        }
+        val tier = QualityTier.fromLines(filter.minQualityLines)
+        MenuPill(spec, "Quality", tier.minLines.takeIf { it > 0 }?.toString(), tier.tierWord, "Any",
+            { QualityTier.entries.filter { it != QualityTier.ANY }.map { FilterOption(it.menuTitle, it.minLines.toString(), 0) } },
+            surfaceHeight = uniform, modifier = Modifier.testTag("pill-quality"), optionTagPrefix = "quality-option-", showCounts = false) {
+            onChange(filter.copy(minQualityLines = it?.toIntOrNull()))
+        }
+        NativeButton(spec, "Hide unavailable", filter.hideUnavailable, surfaceHeight = uniform) { onChange(filter.copy(hideUnavailable = !filter.hideUnavailable)) }
+    }
+    val gear: @Composable () -> Unit = {
+        Box(Modifier.size(spec.minTarget).clickable(onClick = onSettings).semantics { contentDescription = "Settings" }, contentAlignment = Alignment.Center) {
+            Box(Modifier.size(uniform).nativeSurface().testTag("filter-gear-surface"), contentAlignment = Alignment.Center) {
                 Icon(Icons.Filled.Settings, null, tint = Color.White.copy(alpha = .7f), modifier = Modifier.size(spec.d(16f)))
             }
+        }
+    }
+    Column(Modifier.fillMaxWidth().background(spec.stripColor)) {
+        Box(Modifier.fillMaxWidth().height(0.5.dp).background(AntennaColors.separator))
+        Row(Modifier.fillMaxWidth().padding(start = spec.d(20f), end = spec.d(12f), top = spec.d(8f), bottom = spec.d(8f)),
+            verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(spec.d(8f))) {
+                UniformSearchField(spec, filter.searchText, Modifier.width(spec.d(200f))) { onChange(filter.copy(searchText = it)) }
+                buttons()
+            }
+            Spacer(Modifier.width(spec.d(8f)))
+            gear()
         }
         Box(Modifier.fillMaxWidth().height(0.5.dp).background(AntennaColors.separator))
     }
@@ -319,12 +334,12 @@ private fun FilterBar(spec: Spec, repository: AntennaRepository, filter: GuideFi
 private fun menuTitle(title: String) = (if (title.length > 24) title.take(23) + "…" else title)
 
 @Composable
-internal fun NativeButton(spec: Spec, label: String, active: Boolean, modifier: Modifier = Modifier, chevron: Boolean = false, onClick: () -> Unit) {
+internal fun NativeButton(spec: Spec, label: String, active: Boolean, modifier: Modifier = Modifier, chevron: Boolean = false, surfaceHeight: Dp? = null, onClick: () -> Unit) {
     val focus = remember { MutableInteractionSource() }
     Box(modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp).clickable(interactionSource = focus, indication = null, onClick = onClick), contentAlignment = Alignment.Center) {
-        Row(Modifier
+        Row((if (surfaceHeight != null) Modifier.height(surfaceHeight) else Modifier)
             .nativeSurface(active)
-            .padding(horizontal = spec.d(12f), vertical = spec.d(8f)), verticalAlignment = Alignment.CenterVertically,
+            .padding(horizontal = spec.d(12f), vertical = if (surfaceHeight != null) 0.dp else spec.d(8f)), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(spec.d(4f))) {
             Text(label, color = spec.buttonText(active), fontSize = spec.t(12.5f), fontWeight = FontWeight.Medium, maxLines = 1)
             if (chevron) Icon(Icons.Filled.UnfoldMore, null, tint = spec.buttonText(active), modifier = Modifier.size(spec.d(14f)))
@@ -333,11 +348,11 @@ internal fun NativeButton(spec: Spec, label: String, active: Boolean, modifier: 
 }
 
 @Composable
-private fun MenuPill(spec: Spec, label: String, selected: String?, selectedName: String?, allLabel: String, options: () -> List<FilterOption>, modifier: Modifier = Modifier, optionTagPrefix: String? = null, showCounts: Boolean = true, onSelect: (String?) -> Unit) {
+private fun MenuPill(spec: Spec, label: String, selected: String?, selectedName: String?, allLabel: String, options: () -> List<FilterOption>, surfaceHeight: Dp? = null, modifier: Modifier = Modifier, optionTagPrefix: String? = null, showCounts: Boolean = true, onSelect: (String?) -> Unit) {
     var open by remember { mutableStateOf(false) }
     val rows = if (open) options() else emptyList()
     Box {
-        NativeButton(spec, menuTitle(if (selected == null) label else "$label: ${selectedName ?: selected}"), selected != null, modifier, chevron = true) { open = true }
+        NativeButton(spec, menuTitle(if (selected == null) label else "$label: ${selectedName ?: selected}"), selected != null, modifier, chevron = true, surfaceHeight = surfaceHeight) { open = true }
         if (open) Popup(offset = IntOffset(0, with(LocalDensity.current) { spec.d(34f).roundToPx() }), onDismissRequest = { open = false }, properties = PopupProperties(focusable = true)) {
             LazyColumn(Modifier.width(spec.d(260f)).heightIn(max = spec.d(380f)).clip(RoundedCornerShape(spec.d(8f))).background(spec.popoverColor)
                 .border(1.dp, Color.White.copy(alpha = .1f), RoundedCornerShape(spec.d(8f))).padding(vertical = spec.d(5f))) {
@@ -357,15 +372,19 @@ private fun MenuRow(spec: Spec, label: String, selected: Boolean, modifier: Modi
     }
 }
 
+/** The visible height shared by the search field, the filter buttons and the gear. */
+private val UNIFORM_CONTROL_HEIGHT = 36.dp
+
 @Composable
-private fun SearchField(spec: Spec, text: String, onChange: (String) -> Unit) {
-    Row(Modifier.widthIn(min = spec.d(180f), max = spec.d(300f)).width(spec.d(300f)).heightIn(min = maxOf(spec.d(30f), spec.minTarget))
-        .clip(RoundedCornerShape(spec.d(10f))).background(AntennaColors.fill).padding(horizontal = spec.d(10f)),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(spec.d(6f))) {
-        Icon(Icons.Filled.Search, null, tint = Color.White.copy(alpha = .5f), modifier = Modifier.size(spec.d(15f)))
-        Box(Modifier.weight(1f)) {
+private fun UniformSearchField(spec: Spec, text: String, modifier: Modifier, onChange: (String) -> Unit) {
+    val focus = remember { FocusRequester() }
+    Box(modifier.defaultMinSize(minHeight = spec.minTarget).clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { focus.requestFocus() },
+        contentAlignment = Alignment.Center) {
+        Row(Modifier.fillMaxWidth().height(UNIFORM_CONTROL_HEIGHT).nativeSurface().testTag("filter-search-surface").padding(horizontal = spec.d(10f)),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(spec.d(6f))) {
+            Icon(Icons.Filled.Search, null, tint = Color.White.copy(alpha = .5f), modifier = Modifier.size(spec.d(15f)))
             BasicTextField(text, onChange, singleLine = true, textStyle = TextStyle(color = Color.White, fontSize = spec.t(13f)),
-                cursorBrush = SolidColor(AntennaColors.teal), modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).semantics { contentDescription = "Search channels" },
+                cursorBrush = SolidColor(AntennaColors.teal), modifier = Modifier.weight(1f).focusRequester(focus).semantics { contentDescription = "Search channels" },
                 decorationBox = { inner -> Box(contentAlignment = Alignment.CenterStart) {
                     if (text.isEmpty()) Text("Search channels", color = AntennaColors.tertiaryLabel, fontSize = spec.t(13f), maxLines = 1)
                     inner()
@@ -386,7 +405,7 @@ private fun GuideGrid(spec: Spec, rows: List<Channel>, playingId: String?, favor
     val catalog by repository.catalog.collectAsState()
     val directory by repository.directory.collectAsState()
     Column(modifier.fillMaxWidth().background(spec.gridColor).scrollable(hScroll, Orientation.Horizontal)) {
-        TimeAxis(spec, axisStart, clock, offsetX, slotPx)
+        TimeAxis(spec, axisStart, clock, offsetX, slotPx, rows.size)
         Box(Modifier.weight(1f)) {
             LazyColumn(Modifier.fillMaxSize().testTag("guide-list"), state = state) {
                 itemsIndexed(rows, key = { _, c -> c.id }) { _, channel ->
@@ -483,12 +502,13 @@ private fun ProgramStrip(spec: Spec, hasGuide: Boolean, programs: List<GuideProg
 }
 
 @Composable
-private fun TimeAxis(spec: Spec, axisStart: Long, clock: Long, offsetX: Float, slotPx: Float) {
+private fun TimeAxis(spec: Spec, axisStart: Long, clock: Long, offsetX: Float, slotPx: Float, count: Int) {
     val density = LocalDensity.current
     Row(Modifier.fillMaxWidth().height(spec.axisHeight).background(spec.axisColor)
         .drawBehind { drawRect(AntennaColors.separator, Offset(0f, size.height - .5.dp.toPx()), Size(size.width, .5.dp.toPx())) }) {
         Box(Modifier.width(spec.channelColumnWidth).fillMaxHeight()) {
-            Text("Today", Modifier.padding(start = spec.d(16f), top = spec.d(8f)), color = Color.White.copy(alpha = .7f), fontSize = spec.t(12f), fontWeight = FontWeight.Medium)
+            val today = "Today · ${NumberFormat.getIntegerInstance(Locale.US).format(count)} channels"
+            Text(today, Modifier.testTag("channel-count").padding(start = spec.d(16f), top = spec.d(8f)), color = Color.White.copy(alpha = .7f), fontSize = spec.t(12f), fontWeight = FontWeight.Medium)
         }
         BoxWithConstraints(Modifier.weight(1f).fillMaxHeight().clipToBounds()) {
             val widthPx = with(density) { maxWidth.toPx() }

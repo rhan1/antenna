@@ -2,6 +2,7 @@ import AppKit
 
 MainActor.assumeIsolated {
     let options = LaunchOptions.parse(CommandLine.arguments)
+    if let path = options.batSheet { exit(BatGlyph.writeSheet(to: path) ? 0 : 1) }
     if let result = CastCredentialAudit.runIfRequested(options: options, arguments: CommandLine.arguments) { exit(result) }
     if options.offscreen && (!options.isSelfTest || !options.muted) {
         let error = "--offscreen requires --self-test and --muted"
