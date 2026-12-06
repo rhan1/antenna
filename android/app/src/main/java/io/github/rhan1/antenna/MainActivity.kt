@@ -19,7 +19,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         model = ViewModelProvider(this)[AntennaViewModel::class.java]
-        FilterBarOption.style = intent.getStringExtra("filterbar")?.uppercase()?.firstOrNull()?.takeIf { it in "ABC" }
+        FilterBarOption.style = intent.getStringExtra("filterbar")?.uppercase()?.firstOrNull()?.takeIf { it in "AB" }
         Terminal.on = intent.getStringExtra("theme") == "terminal"
         model.configureLaunch(forceMuted, intent.getStringExtra("channel"))
         setContent { AntennaTheme { AntennaApp(model, this) } }
