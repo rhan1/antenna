@@ -7,9 +7,10 @@ import androidx.test.platform.app.InstrumentationRegistry
 import io.github.rhan1.antenna.MainActivity
 
 /** Equivalent to createAndroidComposeRule, with the session mute extra set before launch. */
-internal fun mutedComposeRule(): AndroidComposeTestRule<ActivityScenarioRule<MainActivity>, MainActivity> {
+internal fun mutedComposeRule(channel: String? = null): AndroidComposeTestRule<ActivityScenarioRule<MainActivity>, MainActivity> {
     val intent = Intent(InstrumentationRegistry.getInstrumentation().targetContext, MainActivity::class.java)
         .putExtra("muted", true)
+        .apply { if (channel != null) putExtra("channel", channel) }
     val scenario = ActivityScenarioRule<MainActivity>(intent)
     return AndroidComposeTestRule(scenario) { rule ->
         var activity: MainActivity? = null
