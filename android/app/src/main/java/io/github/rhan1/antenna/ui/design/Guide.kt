@@ -44,7 +44,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -163,8 +162,7 @@ fun AntennaApp(model: AntennaViewModel, activity: Activity) {
             onToggleFullScreen = { fullScreen = !fullScreen }, onToggleMute = model::toggleMute,
             onPrevious = { adjacent(-1) }, onNext = { adjacent(1) }, modifier = modifier, showSwipeHint = showSwipeHint)
     }
-    Surface(Modifier.fillMaxSize(), color = spec.windowColor, contentColor = AntennaColors.white) {
-    CompositionLocalProvider(LocalTextStyle provides LocalTextStyle.current.copy(fontFamily = if (Terminal.on) FontFamily.Monospace else LocalTextStyle.current.fontFamily)) {
+    Surface(Modifier.fillMaxSize(), color = spec.windowColor, contentColor = Color.White) {
         when {
             settingsOpen -> Settings(spec, model.router) { settingsOpen = false }
             fullScreen -> picture(Modifier.fillMaxSize(), false)
@@ -179,12 +177,12 @@ fun AntennaApp(model: AntennaViewModel, activity: Activity) {
                     if (stackHeader) {
                         Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 16.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            picture(Modifier.size(pictureWidth, pictureWidth * 9f / 16f).clip(cornerShape(12.dp)), true)
+                            picture(Modifier.size(pictureWidth, pictureWidth * 9f / 16f).clip(RoundedCornerShape(12.dp)), true)
                             header(Modifier.fillMaxWidth().height(spec.pictureHeight))
                         }
                     } else {
                         Row(Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp).height(spec.pictureHeight)) {
-                            picture(Modifier.size(spec.pictureWidth, spec.pictureHeight).clip(cornerShape(12.dp)), true)
+                            picture(Modifier.size(spec.pictureWidth, spec.pictureHeight).clip(RoundedCornerShape(12.dp)), true)
                             Spacer(Modifier.width(24.dp))
                             header(Modifier.weight(1f).fillMaxHeight())
                         }
@@ -196,7 +194,6 @@ fun AntennaApp(model: AntennaViewModel, activity: Activity) {
                 }
             }
         }
-    }
     }
 }
 
@@ -214,32 +211,32 @@ private fun GuideHeader(spec: Spec, repository: AntennaRepository, current: Chan
                         Text("${now.title} · ${timeLabel(now.startMillis)} – ${timeLabel(now.stopMillis)}", color = AntennaColors.teal,
                             fontSize = spec.t(15f), fontWeight = FontWeight.Medium, maxLines = 2)
                         now.description?.takeIf { it.isNotBlank() }?.let {
-                            Text(it, color = AntennaColors.white.copy(alpha = .7f), fontSize = spec.t(13f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Text(it, color = Color.White.copy(alpha = .7f), fontSize = spec.t(13f), maxLines = 2, overflow = TextOverflow.Ellipsis)
                         }
                     }
                     val facts = factsLine(repository, current)
-                    if (facts.isNotEmpty()) Text(facts, color = AntennaColors.white.copy(alpha = .85f), fontSize = spec.t(13f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (facts.isNotEmpty()) Text(facts, color = Color.White.copy(alpha = .85f), fontSize = spec.t(13f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     FlowRow(Modifier.padding(top = spec.d(4f)), horizontalArrangement = Arrangement.spacedBy(spec.d(10f)), verticalArrangement = Arrangement.spacedBy(spec.d(8f))) {
                         HeaderButton(spec, if (isFavorite) "Favorited" else "Favorite", onFavorite, active = isFavorite) {
-                            Icon(if (isFavorite) Icons.Filled.Star else Icons.Filled.StarBorder, null, tint = if (isFavorite) Color.Black else AntennaColors.white, modifier = Modifier.size(spec.d(14f)))
+                            Icon(if (isFavorite) Icons.Filled.Star else Icons.Filled.StarBorder, null, tint = if (isFavorite) Color.Black else Color.White, modifier = Modifier.size(spec.d(14f)))
                         }
-                        HeaderButton(spec, "Full screen", onFullScreen) { Icon(Icons.Filled.OpenInFull, null, tint = AntennaColors.white, modifier = Modifier.size(spec.d(13f))) }
+                        HeaderButton(spec, "Full screen", onFullScreen) { Icon(Icons.Filled.OpenInFull, null, tint = Color.White, modifier = Modifier.size(spec.d(13f))) }
                     }
-                } else Text("Nothing playing", color = AntennaColors.white.copy(alpha = .6f), fontSize = spec.t(20f), fontWeight = FontWeight.SemiBold)
+                } else Text("Nothing playing", color = Color.White.copy(alpha = .6f), fontSize = spec.t(20f), fontWeight = FontWeight.SemiBold)
             }
-            Column(Modifier.width(upNextWidth).fillMaxHeight().clip(cornerShape(spec.d(12f))).background(spec.panelColor).padding(spec.d(16f)),
+            Column(Modifier.width(upNextWidth).fillMaxHeight().clip(RoundedCornerShape(spec.d(12f))).background(spec.panelColor).padding(spec.d(16f)),
                 verticalArrangement = Arrangement.spacedBy(spec.d(8f))) {
-                Text("UP NEXT", color = AntennaColors.white.copy(alpha = .55f), fontSize = spec.t(12f), fontWeight = FontWeight.SemiBold)
+                Text("UP NEXT", color = Color.White.copy(alpha = .55f), fontSize = spec.t(12f), fontWeight = FontWeight.SemiBold)
                 if (current != null && repository.hasGuide(current)) {
                     val upcoming = programs[current.id].orEmpty().filter { it.startMillis > clock }.sortedBy { it.startMillis }.take(3)
-                    if (upcoming.isEmpty()) Text("No more programs listed", color = AntennaColors.white.copy(alpha = .5f), fontSize = spec.t(13f))
+                    if (upcoming.isEmpty()) Text("No more programs listed", color = Color.White.copy(alpha = .5f), fontSize = spec.t(13f))
                     upcoming.forEach { p ->
                         Row(horizontalArrangement = Arrangement.spacedBy(spec.d(8f))) {
-                            Text(timeLabel(p.startMillis), color = AntennaColors.white.copy(alpha = .85f), fontSize = spec.t(13f), fontWeight = FontWeight.Medium, maxLines = 1)
+                            Text(timeLabel(p.startMillis), color = Color.White.copy(alpha = .85f), fontSize = spec.t(13f), fontWeight = FontWeight.Medium, maxLines = 1)
                             Text(p.title, fontSize = spec.t(13f), maxLines = 2, overflow = TextOverflow.Ellipsis)
                         }
                     }
-                } else Text("No program guide for this channel", color = AntennaColors.white.copy(alpha = .5f), fontSize = spec.t(13f))
+                } else Text("No program guide for this channel", color = Color.White.copy(alpha = .5f), fontSize = spec.t(13f))
             }
         }
     }
@@ -251,7 +248,7 @@ private fun HeaderButton(spec: Spec, label: String, onClick: () -> Unit, active:
         Row(Modifier.nativeSurface(active).padding(horizontal = spec.d(12f), vertical = spec.d(8f)),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(spec.d(5f))) {
             icon()
-            Text(spec.label(label), color = spec.buttonText(active), fontSize = spec.t(13f), fontWeight = FontWeight.Medium, maxLines = 1)
+            Text(label, color = spec.buttonText(active), fontSize = spec.t(13f), fontWeight = FontWeight.Medium, maxLines = 1)
         }
     }
 }
@@ -264,11 +261,9 @@ private fun FilterBar(spec: Spec, repository: AntennaRepository, filter: GuideFi
     val directory by repository.directory.collectAsState()
     val countries = remember(catalog, index, filter.region) { repository.countryOptions(filter) }
     val countryName = countries.firstOrNull { it.code == filter.country }?.name ?: catalog.countries.firstOrNull { it.code == filter.country }?.name ?: filter.country
-    val option = FilterBarOption.style
-    val countText = "${NumberFormat.getIntegerInstance(Locale.US).format(count)} channels"
     // ONE row, always (owner request 2026-12-07): search, buttons and gear draw the same UNIFORM_CONTROL_HEIGHT surface with the
     // same 8 dp corners on one center line, each inside a 48 dp touch area; the search field has a fixed width.
-    // Review options (`--es filterbar A|B`) only move the count: A into the search placeholder, B into the grid header.
+    // The channel count is in the grid's header ("Today · 12,229 channels"), not in this row (owner's pick, 2026-12-07).
     val uniform: Dp = UNIFORM_CONTROL_HEIGHT
     val buttons: @Composable () -> Unit = {
         NativeButton(spec, "Favorites", filter.favoritesOnly, surfaceHeight = uniform) { onChange(filter.copy(favoritesOnly = !filter.favoritesOnly)) }
@@ -294,12 +289,9 @@ private fun FilterBar(spec: Spec, repository: AntennaRepository, filter: GuideFi
     val gear: @Composable () -> Unit = {
         Box(Modifier.size(spec.minTarget).clickable(onClick = onSettings).semantics { contentDescription = "Settings" }, contentAlignment = Alignment.Center) {
             Box(Modifier.size(uniform).nativeSurface().testTag("filter-gear-surface"), contentAlignment = Alignment.Center) {
-                Icon(Icons.Filled.Settings, null, tint = AntennaColors.white.copy(alpha = .7f), modifier = Modifier.size(spec.d(16f)))
+                Icon(Icons.Filled.Settings, null, tint = Color.White.copy(alpha = .7f), modifier = Modifier.size(spec.d(16f)))
             }
         }
-    }
-    val countLabel: @Composable () -> Unit = {
-        Text(countText, Modifier.testTag("channel-count"), color = AntennaColors.white.copy(alpha = .6f), fontSize = spec.t(12.5f), maxLines = 1)
     }
     Column(Modifier.fillMaxWidth().background(spec.stripColor)) {
         Box(Modifier.fillMaxWidth().height(0.5.dp).background(AntennaColors.separator))
@@ -307,13 +299,8 @@ private fun FilterBar(spec: Spec, repository: AntennaRepository, filter: GuideFi
             verticalAlignment = Alignment.CenterVertically) {
             Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(spec.d(8f))) {
-                UniformSearchField(spec, filter.searchText, if (option == 'A') "Search $countText" else "Search channels",
-                    if (option == 'A') countText else null, Modifier.width(spec.d(if (option == 'A') 250f else 200f))) { onChange(filter.copy(searchText = it)) }
+                UniformSearchField(spec, filter.searchText, Modifier.width(spec.d(200f))) { onChange(filter.copy(searchText = it)) }
                 buttons()
-            }
-            if (option == null) {
-                Spacer(Modifier.width(spec.d(12f)))
-                countLabel()
             }
             Spacer(Modifier.width(spec.d(8f)))
             gear()
@@ -332,7 +319,7 @@ internal fun NativeButton(spec: Spec, label: String, active: Boolean, modifier: 
             .nativeSurface(active)
             .padding(horizontal = spec.d(12f), vertical = if (surfaceHeight != null) 0.dp else spec.d(8f)), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(spec.d(4f))) {
-            Text(spec.label(label), color = spec.buttonText(active), fontSize = spec.t(12.5f), fontWeight = FontWeight.Medium, maxLines = 1)
+            Text(label, color = spec.buttonText(active), fontSize = spec.t(12.5f), fontWeight = FontWeight.Medium, maxLines = 1)
             if (chevron) Icon(Icons.Filled.UnfoldMore, null, tint = spec.buttonText(active), modifier = Modifier.size(spec.d(14f)))
         }
     }
@@ -345,8 +332,8 @@ private fun MenuPill(spec: Spec, label: String, selected: String?, selectedName:
     Box {
         NativeButton(spec, menuTitle(if (selected == null) label else "$label: ${selectedName ?: selected}"), selected != null, chevron = true, surfaceHeight = surfaceHeight) { open = true }
         if (open) Popup(offset = IntOffset(0, with(LocalDensity.current) { spec.d(34f).roundToPx() }), onDismissRequest = { open = false }, properties = PopupProperties(focusable = true)) {
-            LazyColumn(Modifier.width(spec.d(260f)).heightIn(max = spec.d(380f)).clip(cornerShape(spec.d(8f))).background(spec.popoverColor)
-                .border(1.dp, AntennaColors.white.copy(alpha = .1f), cornerShape(spec.d(8f))).padding(vertical = spec.d(5f))) {
+            LazyColumn(Modifier.width(spec.d(260f)).heightIn(max = spec.d(380f)).clip(RoundedCornerShape(spec.d(8f))).background(spec.popoverColor)
+                .border(1.dp, Color.White.copy(alpha = .1f), RoundedCornerShape(spec.d(8f))).padding(vertical = spec.d(5f))) {
                 item { MenuRow(spec, allLabel, selected == null) { onSelect(null); open = false } }
                 itemsIndexed(rows, key = { _, o -> o.code }) { _, option -> MenuRow(spec, "${option.name} (${option.count})", selected == option.code) { onSelect(option.code); open = false } }
             }
@@ -358,32 +345,28 @@ private fun MenuPill(spec: Spec, label: String, selected: String?, selectedName:
 private fun MenuRow(spec: Spec, label: String, selected: Boolean, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(onClick = onClick).padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(label, Modifier.weight(1f), fontSize = spec.t(13f), color = AntennaColors.white, maxLines = 1)
+        Text(label, Modifier.weight(1f), fontSize = spec.t(13f), color = Color.White, maxLines = 1)
         if (selected) Icon(Icons.Filled.Check, "Selected", tint = AntennaColors.teal, modifier = Modifier.size(14.dp))
     }
 }
-
-/** Review option for the filter row (`--es filterbar A|B`): where the count goes; null = at the end of the row. */
-internal object FilterBarOption { var style: Char? = null }
 
 /** The visible height shared by the search field, the filter buttons and the gear. */
 private val UNIFORM_CONTROL_HEIGHT = 36.dp
 
 @Composable
-private fun UniformSearchField(spec: Spec, text: String, placeholder: String, trailing: String?, modifier: Modifier, onChange: (String) -> Unit) {
+private fun UniformSearchField(spec: Spec, text: String, modifier: Modifier, onChange: (String) -> Unit) {
     val focus = remember { FocusRequester() }
     Box(modifier.defaultMinSize(minHeight = spec.minTarget).clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { focus.requestFocus() },
         contentAlignment = Alignment.Center) {
         Row(Modifier.fillMaxWidth().height(UNIFORM_CONTROL_HEIGHT).nativeSurface().testTag("filter-search-surface").padding(horizontal = spec.d(10f)),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(spec.d(6f))) {
-            Icon(Icons.Filled.Search, null, tint = AntennaColors.white.copy(alpha = .5f), modifier = Modifier.size(spec.d(15f)))
-            BasicTextField(text, onChange, singleLine = true, textStyle = TextStyle(color = AntennaColors.white, fontSize = spec.t(13f), fontFamily = if (Terminal.on) FontFamily.Monospace else null),
+            Icon(Icons.Filled.Search, null, tint = Color.White.copy(alpha = .5f), modifier = Modifier.size(spec.d(15f)))
+            BasicTextField(text, onChange, singleLine = true, textStyle = TextStyle(color = Color.White, fontSize = spec.t(13f)),
                 cursorBrush = SolidColor(AntennaColors.teal), modifier = Modifier.weight(1f).focusRequester(focus).semantics { contentDescription = "Search channels" },
                 decorationBox = { inner -> Box(contentAlignment = Alignment.CenterStart) {
-                    if (text.isEmpty()) Text(placeholder, color = AntennaColors.tertiaryLabel, fontSize = spec.t(13f), maxLines = 1)
+                    if (text.isEmpty()) Text("Search channels", color = AntennaColors.tertiaryLabel, fontSize = spec.t(13f), maxLines = 1)
                     inner()
                 } })
-            if (trailing != null && text.isNotEmpty()) Text(trailing, color = AntennaColors.tertiaryLabel, fontSize = spec.t(12f), maxLines = 1)
         }
     }
 }
@@ -436,11 +419,11 @@ private fun ChannelCell(spec: Spec, channel: Channel, playing: Boolean, favorite
             Box(Modifier.width(48.dp).fillMaxHeight().clickable { onFavorite(channel.id) }.semantics {
                 contentDescription = if (favorite) "Remove ${channel.name} from favorites" else "Add ${channel.name} to favorites"
             }, contentAlignment = Alignment.Center) {
-                Text(if (favorite) "★" else "☆", color = if (favorite) AntennaColors.teal else AntennaColors.white.copy(alpha = .6f), fontSize = spec.t(15f))
+                Text(if (favorite) "★" else "☆", color = if (favorite) AntennaColors.teal else Color.White.copy(alpha = .6f), fontSize = spec.t(15f))
             }
             ChannelLogo(spec, channel)
             Column(Modifier.weight(1f).padding(start = spec.d(10f), end = spec.d(18f)), verticalArrangement = Arrangement.spacedBy(spec.d(2f))) {
-                Text(channel.name, color = if (unavailable) AntennaColors.white.copy(alpha = .6f) else AntennaColors.white, fontSize = if (unavailable) spec.t(11f) else spec.t(13f),
+                Text(channel.name, color = if (unavailable) Color.White.copy(alpha = .6f) else Color.White, fontSize = if (unavailable) spec.t(11f) else spec.t(13f),
                     fontWeight = if (unavailable) FontWeight.Normal else FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 val quality = channel.streams.maxOfOrNull { it.qualityLines }?.takeIf { it > 0 }?.let { "${it}p" }
                 val sub = listOf(flag, if (unavailable) "Unavailable" else listOfNotNull(category, quality).joinToString(" · ")).filter { it.isNotEmpty() }.joinToString(" ")
@@ -451,25 +434,12 @@ private fun ChannelCell(spec: Spec, channel: Channel, playing: Boolean, favorite
     }
 }
 
-/** Three-letter call sign for the terminal look: the initials of the name's words, else its first letters. */
-internal fun callSign(name: String): String {
-    val words = name.split(' ', '-', '_').filter { w -> w.firstOrNull()?.isLetterOrDigit() == true }
-    val initials = words.joinToString("") { it.first().uppercase() }
-    return (if (initials.length >= 3) initials else name.filter { it.isLetterOrDigit() }.uppercase()).take(3)
-}
-
 @Composable
 private fun ChannelLogo(spec: Spec, channel: Channel) {
-    if (Terminal.on) {
-        Box(Modifier.size(spec.logoSize).border(1.dp, Terminal.dimGreen), contentAlignment = Alignment.Center) {
-            Text(callSign(channel.name), color = Terminal.green, fontSize = spec.t(10f), fontWeight = FontWeight.Bold, maxLines = 1)
-        }
-        return
-    }
     var loaded by remember(channel.logoUrl) { mutableStateOf(false) }
-    Box(Modifier.size(spec.logoSize).clip(cornerShape(spec.d(9f))).background(if (loaded) AntennaColors.white.copy(alpha = .92f) else AntennaColors.white.copy(alpha = .16f)),
+    Box(Modifier.size(spec.logoSize).clip(RoundedCornerShape(spec.d(9f))).background(if (loaded) Color.White.copy(alpha = .92f) else Color.White.copy(alpha = .16f)),
         contentAlignment = Alignment.Center) {
-        if (!loaded) Text(channel.name.firstOrNull()?.uppercaseChar()?.toString().orEmpty(), color = AntennaColors.white, fontSize = spec.t(15f), fontWeight = FontWeight.Bold)
+        if (!loaded) Text(channel.name.firstOrNull()?.uppercaseChar()?.toString().orEmpty(), color = Color.White, fontSize = spec.t(15f), fontWeight = FontWeight.Bold)
         AsyncImage(channel.logoUrl, null, Modifier.fillMaxSize().padding(spec.d(3f)), contentScale = ContentScale.Fit, onSuccess = { loaded = true }, onError = { loaded = false })
     }
 }
@@ -484,8 +454,8 @@ private fun ProgramStrip(spec: Spec, hasGuide: Boolean, programs: List<GuideProg
         fun x(t: Long) = (t - axisStart).toFloat() / HALF_HOUR * slotPx - offsetX
         val visible = programs.filter { x(it.stopMillis) > 0 && x(it.startMillis) < widthPx }
         val emptyStyle = Modifier.align(Alignment.CenterStart).padding(start = spec.d(16f))
-        if (!hasGuide) Text("No program guide for this channel", emptyStyle, color = AntennaColors.white.copy(alpha = .46f), fontSize = spec.t(12f), fontStyle = FontStyle.Italic)
-        else if (visible.isEmpty()) Text("No programs listed for this time", emptyStyle, color = AntennaColors.white.copy(alpha = .46f), fontSize = spec.t(12f), fontStyle = FontStyle.Italic)
+        if (!hasGuide) Text("No program guide for this channel", emptyStyle, color = Color.White.copy(alpha = .46f), fontSize = spec.t(12f), fontStyle = FontStyle.Italic)
+        else if (visible.isEmpty()) Text("No programs listed for this time", emptyStyle, color = Color.White.copy(alpha = .46f), fontSize = spec.t(12f), fontStyle = FontStyle.Italic)
         visible.forEach { p ->
             val x0 = maxOf(x(p.startMillis), with(density) { -8.dp.toPx() })
             val x1 = minOf(x(p.stopMillis), widthPx + with(density) { 8.dp.toPx() })
@@ -493,12 +463,11 @@ private fun ProgramStrip(spec: Spec, hasGuide: Boolean, programs: List<GuideProg
             val live = clock >= p.startMillis && clock < p.stopMillis
             val left = with(density) { x0.toDp() } + spec.d(2f)
             val width = with(density) { (x1 - x0).toDp() } - spec.d(4f)
-            Column(Modifier.offset(x = left).width(width).fillMaxHeight().padding(vertical = spec.d(4f)).clip(cornerShape(spec.d(spec.cellRadius)))
+            Column(Modifier.offset(x = left).width(width).fillMaxHeight().padding(vertical = spec.d(4f)).clip(RoundedCornerShape(spec.d(spec.cellRadius)))
                 .background(if (live) AntennaColors.teal.copy(alpha = .24f) else spec.cellColor)
-                .then(if (Terminal.on) Modifier.drawBehind { drawRect(Terminal.dimGreen, Offset.Zero, Size(1.dp.toPx(), size.height)) } else Modifier)
                 .padding(start = (with(density) { (-x0).coerceAtLeast(0f).toDp() }) + spec.d(10f), end = spec.d(8f)),
                 verticalArrangement = Arrangement.Center) {
-                Text(p.title, color = AntennaColors.white, fontSize = spec.t(13f), fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(p.title, color = Color.White, fontSize = spec.t(13f), fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 val startsBefore = p.startMillis < axisStart
                 val label = if (live && startsBefore) "${shortTime(p.startMillis)} – ${timeLabel(p.stopMillis)}"
                     // As on the Mac: AM/PM on the first program of the axis (starting at or before it) and at noon/midnight.
@@ -515,8 +484,8 @@ private fun TimeAxis(spec: Spec, axisStart: Long, clock: Long, offsetX: Float, s
     Row(Modifier.fillMaxWidth().height(spec.axisHeight).background(spec.axisColor)
         .drawBehind { drawRect(AntennaColors.separator, Offset(0f, size.height - .5.dp.toPx()), Size(size.width, .5.dp.toPx())) }) {
         Box(Modifier.width(spec.channelColumnWidth).fillMaxHeight()) {
-            val today = if (FilterBarOption.style == 'B') "Today · ${NumberFormat.getIntegerInstance(Locale.US).format(count)} channels" else "Today"
-            Text(today, Modifier.padding(start = spec.d(16f), top = spec.d(8f)), color = AntennaColors.white.copy(alpha = .7f), fontSize = spec.t(12f), fontWeight = FontWeight.Medium)
+            val today = "Today · ${NumberFormat.getIntegerInstance(Locale.US).format(count)} channels"
+            Text(today, Modifier.testTag("channel-count").padding(start = spec.d(16f), top = spec.d(8f)), color = Color.White.copy(alpha = .7f), fontSize = spec.t(12f), fontWeight = FontWeight.Medium)
         }
         BoxWithConstraints(Modifier.weight(1f).fillMaxHeight().clipToBounds()) {
             val widthPx = with(density) { maxWidth.toPx() }
@@ -526,7 +495,7 @@ private fun TimeAxis(spec: Spec, axisStart: Long, clock: Long, offsetX: Float, s
                 val t = axisStart + s * HALF_HOUR
                 val x = with(density) { (s * slotPx - offsetX).toDp() }
                 val label = if (s == 0 || isNoonOrMidnight(t)) timeLabel(t) else shortTime(t)
-                Text(label, Modifier.offset(x = x + spec.d(8f), y = spec.d(8f)), color = AntennaColors.white.copy(alpha = .7f), fontSize = spec.t(12f), fontWeight = FontWeight.Medium)
+                Text(label, Modifier.offset(x = x + spec.d(8f), y = spec.d(8f)), color = Color.White.copy(alpha = .7f), fontSize = spec.t(12f), fontWeight = FontWeight.Medium)
                 Box(Modifier.offset(x = x).align(Alignment.BottomStart).width(1.dp).height(spec.d(8f)).background(AntennaColors.separator))
             }
             val nx = with(density) { ((clock - axisStart).toFloat() / HALF_HOUR * slotPx - offsetX).toDp() }

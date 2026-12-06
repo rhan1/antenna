@@ -35,7 +35,7 @@ class CountryPickerTest {
 
     @Test fun typeCountryAndApplyTopMatch() {
         compose.waitUntil(timeoutMillis = 90_000) {
-            countText().substringBefore(" channels").replace(",", "").toIntOrNull()?.let { it > 100 } == true
+            countText().substringAfter("Today · ").substringBefore(" channels").replace(",", "").toIntOrNull()?.let { it > 100 } == true
         }
         compose.onNodeWithTag("pill-country").performScrollTo().performClick()
         compose.onNodeWithTag("country-search").assertIsFocused().performTextInput("ind")
