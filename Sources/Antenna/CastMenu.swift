@@ -106,6 +106,7 @@ struct CastButton: NSViewRepresentable {
         var isSelfTest = false
         init(session: CastSession) { self.session = session }
         @objc func show(_ button: NSButton) {
+            guard !Offscreen.isOn else { return }
             session.discover()
             let controller = CastMenuController(session: session, anchor: button)
             controller.sessionIsSelfTest = isSelfTest

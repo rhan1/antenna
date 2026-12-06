@@ -98,6 +98,23 @@ private final class ItemChangeCounter: @unchecked Sendable {
 }
 
 enum WindowShot {
+    @MainActor static func writeMenu(_ window: NSWindow, titles: [String], to path: String) -> Bool {
+        guard write(window, to: path), let base = NSImage(contentsOfFile: path) else { return false }
+        let width: CGFloat = 230, row: CGFloat = 25
+        let menuHeight = CGFloat(titles.count) * row + 16
+        let result = NSImage(size: NSSize(width: base.size.width + width, height: max(base.size.height, menuHeight)))
+        result.lockFocus()
+        base.draw(at: .zero, from: .zero, operation: .sourceOver, fraction: 1)
+        let rect = NSRect(x: base.size.width, y: result.size.height - menuHeight, width: width, height: menuHeight)
+        NSColor.windowBackgroundColor.setFill(); NSBezierPath(roundedRect: rect, xRadius: 6, yRadius: 6).fill()
+        for (i, title) in titles.enumerated() {
+            (title as NSString).draw(at: NSPoint(x: rect.minX + 10, y: rect.maxY - 28 - CGFloat(i) * row), withAttributes: [.font: NSFont.menuFont(ofSize: 0), .foregroundColor: NSColor.labelColor])
+        }
+        result.unlockFocus()
+        guard let tiff = result.tiffRepresentation, let bitmap = NSBitmapImageRep(data: tiff), let data = bitmap.representation(using: .png, properties: [:]) else { return false }
+        return (try? data.write(to: URL(fileURLWithPath: path))) != nil
+    }
+
     /// Draws one window capture over another; frames are in top-left screen points, images at any pixel scale.
     @MainActor static func overlay(_ topPath: String, frame top: CGRect, onto basePath: String, frame base: CGRect) -> Bool {
         guard let baseImage = NSImage(contentsOfFile: basePath), let topImage = NSImage(contentsOfFile: topPath),

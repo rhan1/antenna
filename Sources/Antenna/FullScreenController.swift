@@ -45,14 +45,14 @@ final class FullScreenController {
 
     func enter() {
         guard !isFullScreen, !root.isDocked, window.isVisible,
-              let screen = ScreenGeometry.display(containing: window.frame),
-              !selfTest || allowPrimaryDisplay || screen.frame.origin != .zero else { return }
+              let screen = ScreenGeometry.display(containing: window.frame) ?? (Offscreen.isOn ? NSScreen.screens.first : nil),
+              Offscreen.isOn || !selfTest || allowPrimaryDisplay || screen.frame.origin != .zero else { return }
         savedFrame = window.frame
         savedDisplay = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber
         savedAspect = window.contentAspectRatio
         savedPresentation = NSApp.presentationOptions
         // This is the same persisted floating frame used by the guide handoff.
-        prefs.savedFrame = ScreenGeometry.topLeftRect(fromAppKit: window.frame)
+        if !Offscreen.isOn { prefs.savedFrame = ScreenGeometry.topLeftRect(fromAppKit: window.frame) }
         window.isPlayerFullScreen = true // suppress frame persistence before any resize notifications
         window.contentAspectRatio = .zero
         window.hasShadow = false
@@ -83,7 +83,7 @@ final class FullScreenController {
         window.isPlayerFullScreen = false
         self.savedFrame = nil
         savedDisplay = nil
-        prefs.savedFrame = ScreenGeometry.topLeftRect(fromAppKit: frame)
+        if !Offscreen.isOn { prefs.savedFrame = ScreenGeometry.topLeftRect(fromAppKit: frame) }
         root.needsLayout = true
         root.layoutSubtreeIfNeeded()
         window.makeFirstResponder(root)
@@ -95,13 +95,13 @@ final class FullScreenController {
               let screen = NSScreen.screens.first(where: {
                   ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber) == savedDisplay
               }) ?? ScreenGeometry.display(containing: window.frame),
-              !selfTest || allowPrimaryDisplay || screen.frame.origin != .zero else { return }
+              Offscreen.isOn || !selfTest || allowPrimaryDisplay || screen.frame.origin != .zero else { return }
         fit(screen)
     }
 
     private func fit(_ screen: NSScreen) {
-        root.fullScreenSafeInsets = screen.safeAreaInsets
-        window.setFrame(screen.frame, display: true, animate: false)
+        root.fullScreenSafeInsets = Offscreen.isOn ? .init() : screen.safeAreaInsets
+        window.setFrame(Offscreen.isOn ? Offscreen.virtualScreen : screen.frame, display: true, animate: false)
         root.needsLayout = true
         root.layoutSubtreeIfNeeded()
     }

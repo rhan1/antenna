@@ -6,6 +6,10 @@ import SwiftUI
 
 /// Borderless, normal-level window that shows only the video.
 final class PlayerWindow: NSWindow {
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect {
+        Offscreen.isOn ? frameRect : super.constrainFrameRect(frameRect, to: screen)
+    }
+
     static let cornerRadius: CGFloat = 10
     var isPlayerFullScreen = false
 

@@ -24,7 +24,10 @@ struct CountryPickerPill: View {
         }
         .chromeButton()
         .fixedSize()
-        .popover(isPresented: $open, arrowEdge: .bottom) { panel }
+        .popover(isPresented: Binding(get: { open && !Offscreen.isOn }, set: { open = $0 }), arrowEdge: .bottom) { panel }
+        .overlay(alignment: .topLeading) {
+            if Offscreen.isOn && open { panel.background(.regularMaterial).offset(y: 32).zIndex(100) }
+        }
         .onChange(of: guide.countryPickerTestQuery) { _, q in
             guard let q else { return }
             query = ""; highlighted = 0; open = true

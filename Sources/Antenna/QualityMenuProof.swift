@@ -35,7 +35,14 @@ final class QualityMenuProofView: NSView {
     deinit { if let observer { NotificationCenter.default.removeObserver(observer) } }
 
     private func captureMenu(path: String) {
-        guard !isHiddenOrHasHiddenAncestor, !bounds.isEmpty, let window, window.isVisible, let screen = window.screen, let guide else { return }
+        guard !isHiddenOrHasHiddenAncestor, !bounds.isEmpty, let window, window.isVisible, let guide else { return }
+        if Offscreen.isOn {
+            // DECISION v8 offscreen: draw native-font menu choices into the guide capture without opening an AppKit menu.
+            let titles = QualityTier.allCases.map { (QualityTier(lines: guide.filter.minQualityLines) == $0 ? "✓  " : "    ") + $0.menuTitle }
+            _ = WindowShot.writeMenu(window, titles: titles, to: path)
+            return
+        }
+        guard let screen = window.screen else { return }
         let menu = NSMenu()
         for tier in QualityTier.allCases {
             if tier == .uhd { menu.addItem(.separator()) }

@@ -14,6 +14,8 @@ struct LaunchOptions {
     var batmanHover: Int?
     var batmanViaButton = false
     var selfTestSeconds: Double?
+    var offscreen = false
+    var virtualScreen = CGSize(width: 1800, height: 1169)
     var muted = false
     var allowPrimaryDisplay = false
     var channel: String?
@@ -114,6 +116,12 @@ struct LaunchOptions {
             case "--batman-hover": o.batmanHover = value().flatMap(Int.init)
             case "--batman-via-button": o.batmanViaButton = true
             case "--self-test": o.selfTestSeconds = value().flatMap(Double.init)
+            case "--offscreen": o.offscreen = true
+            case "--virtual-screen":
+                if let v = value() {
+                    let p = v.split(separator: ",").compactMap { Double($0.trimmingCharacters(in: .whitespaces)) }
+                    if p.count == 2, p.allSatisfy({ $0.isFinite && $0 > 0 }) { o.virtualScreen = CGSize(width: p[0], height: p[1]) }
+                }
             case "--muted": o.muted = true
             case "--allow-primary-display": o.allowPrimaryDisplay = true
             case "--channel": o.channel = value()

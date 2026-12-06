@@ -9,6 +9,10 @@ import SwiftUI
 /// Escape follows the same close action even while a search field owns focus.
 @MainActor
 private final class GuideWindow: NSWindow {
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect {
+        Offscreen.isOn ? frameRect : super.constrainFrameRect(frameRect, to: screen)
+    }
+
     override func sendEvent(_ event: NSEvent) {
         if event.type == .keyDown, event.keyCode == 53 {
             performClose(nil)
@@ -63,7 +67,9 @@ final class GuideWindowController: NSObject, NSWindowDelegate {
         content.onPopOut = { [weak self] in self?.onPopOut() }
         content.onToggleBatman = { [weak self] in self?.onToggleBatman() }
         // Frame remembered in the app's own defaults suite (self-test uses a temporary one), never NSWindow autosave.
-        if let s = guide.app.prefs.defaults.string(forKey: Self.frameKey) {
+        if Offscreen.isOn {
+            window.setFrameOrigin(Offscreen.virtualScreen.origin)
+        } else if let s = guide.app.prefs.defaults.string(forKey: Self.frameKey) {
             window.setFrame(from: s)
             let f = window.frame
             if f.width < Self.minSize.width || f.height < Self.minSize.height || !NSScreen.screens.contains(where: { $0.visibleFrame.intersects(f) }) {
@@ -80,7 +86,7 @@ final class GuideWindowController: NSObject, NSWindowDelegate {
     var isOpen: Bool { window.isVisible }
 
     func show(activate: Bool) {
-        if activate { window.makeKeyAndOrderFront(nil) } else { window.orderFrontRegardless() }
+        if activate && !Offscreen.isOn { window.makeKeyAndOrderFront(nil) } else { window.orderFrontRegardless() }
         window.makeFirstResponder(grid)
     }
 
@@ -116,7 +122,7 @@ final class GuideWindowController: NSObject, NSWindowDelegate {
     func windowDidResize(_ notification: Notification) { saveFrame() }
 
     private func saveFrame() {
-        guard window.isVisible else { return }
+        guard !Offscreen.isOn, window.isVisible else { return }
         guide.app.prefs.defaults.set(window.frameDescriptor, forKey: Self.frameKey)
         hasSavedFrame = true
     }

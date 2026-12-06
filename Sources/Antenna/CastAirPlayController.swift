@@ -115,6 +115,7 @@ final class CastAirPlayController: NSObject, @preconcurrency AVRoutePickerViewDe
 
     /// Present the native control from the AirPlay menu item, anchored to a visible view.
     func showPicker(relativeTo anchor: NSView) {
+        guard !Offscreen.isOn else { return }
         guard player.currentItem != nil else { return }
         guard anchor.window?.isVisible == true, !anchor.visibleRect.isEmpty else {
             handle(.failure("An open window is needed to choose an AirPlay device"))

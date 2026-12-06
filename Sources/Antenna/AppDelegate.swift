@@ -41,6 +41,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private var castMenuController: CastMenuController?
     private var tempDataDir: URL?
     private var launchErrors: [String] = []
+    private var appWasActive = false
+    private var activeObserver: NSObjectProtocol?
     private var requestedChannelPending = false
     private var regionGateProof: RegionGateProof?
     private var castProof: CastProof?
@@ -50,6 +52,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     init(options: LaunchOptions) {
         self.options = options
         super.init()
+        appWasActive = NSApp.isActive
+        activeObserver = NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.appWasActive = true }
+        }
     }
 
     // MARK: Launch
@@ -135,7 +141,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
         buildMainMenu()
         showPlayerWindow(activate: !options.isSelfTest || options.allowsPrimaryDisplayForProof)
-        if options.allowsPrimaryDisplayForProof {
+        if options.allowsPrimaryDisplayForProof && !options.offscreen {
             // Native menus and key panels need an active app on the explicitly
             // approved primary display. Other self-tests keep their background behavior.
             NSApp.activate()
@@ -149,7 +155,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         } else {
             model.casting.discover()
             model.refreshCatalogIfNeeded()
-            NSApp.activate()
+            if !options.offscreen { NSApp.activate() }
         }
     }
 
@@ -182,6 +188,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     // MARK: Player window
 
     private func initialFrame() -> CGRect {
+        if options.offscreen {
+            let f = options.frame ?? CGRect(x: 0, y: 0, width: 640, height: 360)
+            return CGRect(x: Offscreen.virtualScreen.minX + f.minX, y: Offscreen.virtualScreen.minY + f.minY, width: f.width, height: f.height)
+        }
         if let frame = options.frame {
             return options.isSelfTest && options.frameUsesAppKitCoordinates
                 ? frame : ScreenGeometry.appKitRect(fromTopLeft: frame)
@@ -214,7 +224,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             if let p = options.pointer { root.simulatedPointer = p }
         }
         guard let w = playerWindow else { return }
-        if activate {
+        if activate && !options.offscreen {
             w.makeKeyAndOrderFront(nil)
         } else {
             // Self-test: bring the window to the front of its (normal) level without activating the app or taking keyboard focus.
@@ -234,7 +244,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     func windowDidResize(_ notification: Notification) { saveFrame(notification) }
 
     private func saveFrame(_ notification: Notification) {
-        guard let w = notification.object as? PlayerWindow, w === playerWindow, w.isVisible,
+        guard !options.offscreen, let w = notification.object as? PlayerWindow, w === playerWindow, w.isVisible,
               !w.isPlayerFullScreen else { return }
         model.prefs.savedFrame = ScreenGeometry.topLeftRect(fromAppKit: w.frame)
     }
@@ -274,7 +284,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         if playerWindow == nil { showPlayerWindow(activate: false) }
         guard let w = playerWindow, let root = rootView else { return }
         let screen = ScreenGeometry.display(containing: w.frame)
-        if options.isSelfTest {
+        if options.isSelfTest && !options.offscreen {
             guard let screen, screen.frame.origin != .zero || options.allowsPrimaryDisplayForProof else {
                 launchErrors.append("Secondary display required for guide proof")
                 return
@@ -285,7 +295,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         if !model.playerController.hasActivePlayback { model.resumeIfStopped() }
         frameBeforeDock = w.frame
         displayBeforeDock = screen?.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber
-        if !g.hasSavedFrame, let screen = screen ?? NSScreen.main { g.center(on: screen) }
+        if options.offscreen {
+            let offset = options.frame?.origin ?? .zero
+            g.window.setFrameOrigin(NSPoint(x: Offscreen.virtualScreen.minX + offset.x, y: Offscreen.virtualScreen.minY + offset.y))
+        } else if !g.hasSavedFrame, let screen = screen ?? NSScreen.main { g.center(on: screen) }
         let placeholder = NSView(frame: root.frame)
         w.contentView = placeholder
         root.isDocked = true
@@ -339,7 +352,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         _ = ensureQuickSwitchController()
         let referenceWindow = guideController?.isOpen == true ? guideController?.window : playerWindow
         let screen = referenceWindow.flatMap { ScreenGeometry.display(containing: $0.frame) }
-        if options.isSelfTest {
+        if options.isSelfTest && !options.offscreen {
             guard let screen, screen.frame.origin != .zero || options.allowsPrimaryDisplayForProof else {
                 launchErrors.append("Secondary display required for Quick Switch proof")
                 return
@@ -600,8 +613,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         if let at = options.fullScreenAt, at.isFinite, at >= 0 {
             DispatchQueue.main.asyncAfter(deadline: .now() + at) { [self] in
                 guard options.muted, let window = playerWindow,
-                      let screen = ScreenGeometry.display(containing: window.frame),
-                      screen.frame.origin != .zero || options.allowsPrimaryDisplayForProof else {
+                      (options.offscreen || (ScreenGeometry.display(containing: window.frame).map { $0.frame.origin != .zero } ?? false) || options.allowsPrimaryDisplayForProof) else {
                     launchErrors.append("Full-screen hover proof requires muted playback on the secondary display.")
                     return
                 }
@@ -721,6 +733,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     /// Writes the window's own image; the live picture is composited from the last decoded frame
     /// (the IOSurface-backed video layer does not render through cacheDisplay).
     private func writeShot(_ w: NSWindow, to path: String) -> Bool {
+        if options.offscreen {
+            Self.captureWindow(w.windowNumber, to: path)
+            if NSImage(contentsOfFile: path) != nil { return true }
+            return WindowShot.write(w, to: path)
+        }
         if w === batmanController?.window {
             try? FileManager.default.removeItem(atPath: path)
             Self.captureWindow(w.windowNumber, to: path)
@@ -786,6 +803,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     static func captureWindow(_ number: Int, to path: String) {
+        if Offscreen.isOn {
+            if let window = NSApp.windows.first(where: { $0.windowNumber == number }) { _ = WindowShot.write(window, to: path) }
+            return
+        }
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
         p.arguments = ["-x", "-o", "-l", "\(number)", path]
@@ -817,7 +838,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }()
         let frame = playerWindow.map { ScreenGeometry.topLeftRect(fromAppKit: $0.frame) } ?? .zero
         let playerWindows = NSApp.windows.filter { $0 is PlayerWindow }.count
+        let visibleFrames = NSApp.windows.filter(\.isVisible).map(\.frame)
         var result: [String: Any] = [
+            "offscreen": options.offscreen,
+            "windowFrames": visibleFrames.map { [$0.minX, $0.minY, $0.width, $0.height] },
+            "windowsIntersectingScreens": visibleFrames.filter { OffscreenGeometry.intersectsAny($0, screens: NSScreen.screens.map(\.frame)) }.count,
+            "appWasActive": appWasActive || NSApp.isActive,
             "avItemStatus": player.currentItem?.status.rawValue ?? -1,
             "avTrackTypes": player.currentItem?.tracks.compactMap { $0.assetTrack?.mediaType.rawValue } ?? [],
             "avTimeControl": player.timeControlStatus.rawValue,

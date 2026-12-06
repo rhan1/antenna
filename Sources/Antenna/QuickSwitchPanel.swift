@@ -3,6 +3,10 @@ import AppKit
 import Combine
 
 private final class QuickSwitchPanel: NSPanel {
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect {
+        Offscreen.isOn ? frameRect : super.constrainFrameRect(frameRect, to: screen)
+    }
+
     var handleKey: ((NSEvent) -> Bool)?
     override var canBecomeKey: Bool { true }
     override func sendEvent(_ event: NSEvent) {
@@ -115,7 +119,7 @@ final class QuickSwitchController: NSObject, NSWindowDelegate, NSTextFieldDelega
         selected = 0
         refresh()
         panel.level = level
-        panel.makeKeyAndOrderFront(nil)
+        if Offscreen.isOn { panel.orderFrontRegardless() } else { panel.makeKeyAndOrderFront(nil) }
         panel.makeFirstResponder(field)
     }
 
@@ -151,7 +155,7 @@ final class QuickSwitchController: NSObject, NSWindowDelegate, NSTextFieldDelega
     private func render() {
         guard let background = panel.contentView else { return }
         let height = headerHeight + CGFloat(min(results.count, 8)) * rowHeight + footerHeight
-        let visible = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: width, height: height)
+        let visible = (Offscreen.isOn ? Offscreen.virtualScreen : screen?.visibleFrame) ?? NSRect(x: 0, y: 0, width: width, height: height)
         panel.setFrame(NSRect(x: visible.midX - width / 2, y: visible.maxY - visible.height * 0.28 - height, width: width, height: height), display: true)
         field.frame = NSRect(x: 38, y: height - headerHeight + 13, width: width - 54, height: 24)
         background.subviews.filter { $0.identifier?.rawValue == "quick-switch-decoration" }.forEach { $0.removeFromSuperview() }

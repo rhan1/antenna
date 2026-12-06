@@ -12,6 +12,10 @@ import Combine
 }
 
 final class BatmanWindow: NSWindow {
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect {
+        Offscreen.isOn ? frameRect : super.constrainFrameRect(frameRect, to: screen)
+    }
+
     var handleKey: ((NSEvent) -> Bool)?
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { true }
@@ -130,10 +134,10 @@ final class BatmanController: NSObject {
         // First return the docked picture / full-screen player through their existing paths.
         // The snapshot is of the restored normal player, before suspension or wall creation.
         prepareEntry()
-        guard let screen = ScreenGeometry.display(containing: normalWindow.frame) else {
+        guard let screen = ScreenGeometry.display(containing: normalWindow.frame) ?? (Offscreen.isOn ? NSScreen.screens.first : nil) else {
             onLaunchError("Batman Mode requires an attached display."); return
         }
-        guard !options.isSelfTest || options.allowsPrimaryDisplayForProof || screen.frame.origin != .zero else {
+        guard Offscreen.isOn || !options.isSelfTest || options.allowsPrimaryDisplayForProof || screen.frame.origin != .zero else {
             let error = "Secondary display required for Batman proof"
             proof.recordError(error)
             onLaunchError(error)
@@ -173,7 +177,8 @@ final class BatmanController: NSObject {
             }
         }
         displayID = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber
-        let wall = BatmanWindow(contentRect: screen.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        let wallFrame = Offscreen.isOn ? Offscreen.virtualScreen : screen.frame
+        let wall = BatmanWindow(contentRect: wallFrame, styleMask: [.borderless], backing: .buffered, defer: false)
         wall.title = "Antenna — Batman Mode"
         wall.level = NSWindow.Level(rawValue: NSWindow.Level.mainMenu.rawValue + 1)
         wall.backgroundColor = .black
@@ -181,7 +186,7 @@ final class BatmanController: NSObject {
         wall.hasShadow = false
         wall.isReleasedWhenClosed = false
         wall.handleKey = { [weak self] in self?.handleKey($0) ?? false }
-        let content = BatmanGridView(frame: NSRect(origin: .zero, size: screen.frame.size))
+        let content = BatmanGridView(frame: NSRect(origin: .zero, size: wallFrame.size))
         content.wantsLayer = true
         content.layer?.backgroundColor = NSColor.black.cgColor
         wall.contentView = content
@@ -189,7 +194,7 @@ final class BatmanController: NSObject {
         window = wall
         layoutGrid()
         if options.isSelfTest { wall.orderFrontRegardless(); wall.makeKey() }
-        else { wall.makeKeyAndOrderFront(nil); NSApp.activate() }
+        else if !Offscreen.isOn { wall.makeKeyAndOrderFront(nil); NSApp.activate() }
         wall.makeFirstResponder(content)
         let timer = Timer(timeInterval: 5, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
@@ -303,6 +308,7 @@ final class BatmanController: NSObject {
     private func screenParametersChanged() {
         guard let window else { return }
         BatmanProof.event("screen parameters changed")
+        if Offscreen.isOn { window.setFrame(Offscreen.virtualScreen, display: true); layoutGrid(); return }
         guard let screen else { exit("display removed"); return }
         window.setFrame(screen.frame, display: true, animate: false)
         layoutGrid()
@@ -716,6 +722,10 @@ final class BatmanController: NSObject {
                       self.tiles.indices.contains(index), let wall = self.window else { return }
                 let tile = self.tiles[index]
                 let menu = self.menu(for: index)
+                if Offscreen.isOn {
+                    _ = WindowShot.writeMenu(wall, titles: menu.items.filter { !$0.isSeparatorItem }.map(\.title), to: path)
+                    return
+                }
                 let capture = Timer(timeInterval: 1.5, repeats: false) { _ in
                     MainActor.assumeIsolated {
                         Self.writeMenuShot(wall: wall, to: path)
@@ -803,7 +813,7 @@ final class BatmanController: NSObject {
         fields["batmanUnionCoversScreen"] = BatmanLayout.coversExactly(tiles.map(\.frame), size: root.bounds.size)
         fields["batmanAudibleMutedAtOutput"] = !outputMuted || tiles.allSatisfy { $0.player.isMuted || $0.player.volume == 0 }
         fields["windowFrame"] = BatmanProof.rect(ScreenGeometry.topLeftRect(fromAppKit: window.frame))
-        fields["screenFrame"] = BatmanProof.rect(screen.map { ScreenGeometry.topLeftRect(fromAppKit: $0.frame) } ?? .zero)
+        fields["screenFrame"] = BatmanProof.rect(Offscreen.isOn ? ScreenGeometry.topLeftRect(fromAppKit: Offscreen.virtualScreen) : (screen.map { ScreenGeometry.topLeftRect(fromAppKit: $0.frame) } ?? .zero))
         fields["batmanWindowLevel"] = window.level.rawValue
         // Playback fallback errors remain inspectable without treating recovered streams as a failed wall.
         fields["batmanPlaybackErrorsPerTile"] = Dictionary(uniqueKeysWithValues: tiles.map { (String($0.index), $0.playbackErrors) })

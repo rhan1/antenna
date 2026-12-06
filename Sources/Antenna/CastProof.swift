@@ -555,6 +555,11 @@ final class CastProof {
         menuItemsSnapshot = menu.items.map { $0.isSeparatorItem ? "----" : $0.title }
         recordSnapshot("menu-opening")
 
+        if Offscreen.isOn {
+            menuDismissed = true
+            activeMenu = nil
+            return
+        }
         let dismiss = Timer(timeInterval: 2.0, repeats: false) { [weak self] _ in
             MainActor.assumeIsolated {
                 self?.activeMenu?.cancelTrackingWithoutAnimation()

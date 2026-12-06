@@ -3,6 +3,12 @@ import SwiftUI
 import ScreenCaptureKit
 import AntennaCore
 
+private final class SettingsWindow: NSWindow {
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect {
+        Offscreen.isOn ? frameRect : super.constrainFrameRect(frameRect, to: screen)
+    }
+}
+
 /// Retain one controller in AppDelegate. The callback fires only after a successful persisted change.
 @MainActor final class SettingsWindowController: NSWindowController {
     let store: RegionSettingsStore
@@ -15,7 +21,7 @@ import AntennaCore
     init(store: RegionSettingsStore, fakeProviderTests: Bool = false) {
         self.store = store
         model = SettingsRegionsModel(store: store, fakeProviderTests: fakeProviderTests)
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 980, height: 650),
+        let window = SettingsWindow(contentRect: NSRect(x: 0, y: 0, width: 980, height: 650),
                               styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         window.title = "Settings"
         window.isReleasedWhenClosed = false
@@ -23,13 +29,15 @@ import AntennaCore
         window.minSize = NSSize(width: 940, height: 600)
         window.contentView = NSHostingView(rootView: SettingsRegionsView(model: model))
         super.init(window: window)
-        window.center()
+        if Offscreen.isOn { window.setFrameOrigin(Offscreen.virtualScreen.origin) } else { window.center() }
     }
     required init?(coder: NSCoder) { nil }
     override func showWindow(_ sender: Any?) {
         if !model.isTestIsolated { model.reload() }
-        super.showWindow(sender)
-        window?.makeKeyAndOrderFront(sender)
+        if Offscreen.isOn { window?.orderFrontRegardless() } else {
+            super.showWindow(sender)
+            window?.makeKeyAndOrderFront(sender)
+        }
     }
     var routingSettings: RegionRoutingSettings { store.routingSettings }
     func makeProvider() throws -> (any RegionProxyProvider)? { try model.makeProvider() }
