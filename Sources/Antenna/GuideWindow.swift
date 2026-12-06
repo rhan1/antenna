@@ -332,7 +332,7 @@ struct GuideHeaderView: View {
 
     private var castButton: some View {
         CastButton(session: app.casting, showsTitle: true, isSelfTest: app.isSelfTest)
-            .frame(width: 64, height: 26)
+            .frame(width: TerminalTheme.on ? 104 : 64, height: 26)
             .background(ChromeBackground(role: .header))
     }
 
