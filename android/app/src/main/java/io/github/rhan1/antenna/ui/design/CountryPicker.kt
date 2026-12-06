@@ -20,10 +20,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -45,18 +47,21 @@ internal fun CountryPicker(spec: Spec, options: List<CountryMatcher.Option>, sel
         scrimColor = Color.Black.copy(alpha = .45f)) {
         Column(Modifier.fillMaxWidth().heightIn(max = 520.dp).padding(horizontal = 20.dp).padding(bottom = 16.dp)) {
             Text("Country", fontSize = spec.t(15f), color = Color.White, modifier = Modifier.padding(bottom = 10.dp))
-            PickerBody(spec, options, selectedCode, pick, sheet.isVisible)
+            PickerBody(spec, options, selectedCode, pick,
+                sheet.currentValue == SheetValue.Expanded && !sheet.isAnimationRunning)
         }
     }
 }
 
 @Composable
-private fun PickerBody(spec: Spec, options: List<CountryMatcher.Option>, selectedCode: String?, onPick: (String?) -> Unit, sheetVisible: Boolean) {
+private fun PickerBody(spec: Spec, options: List<CountryMatcher.Option>, selectedCode: String?, onPick: (String?) -> Unit, sheetShown: Boolean) {
     var query by remember { mutableStateOf("") }
     var highlighted by remember { mutableIntStateOf(-1) }
     val rows = remember(options, query) { CountryMatcher.rank(options, query) }
     val focus = remember { FocusRequester() }
+    var searchFocused by remember { mutableStateOf(false) }
     val keyboard = LocalSoftwareKeyboardController.current
+    val window = LocalWindowInfo.current
     val list = rememberLazyListState()
     val submit: () -> Unit = {
         if (query.isEmpty() && highlighted < 0) onPick(null)
@@ -72,6 +77,7 @@ private fun PickerBody(spec: Spec, options: List<CountryMatcher.Option>, selecte
                 keyboardActions = KeyboardActions(onDone = { submit() }, onGo = { submit() }, onSearch = { submit() }),
                 modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("country-search")
                     .semantics { contentDescription = "Type a country" }.focusRequester(focus)
+                    .onFocusChanged { searchFocused = it.isFocused }
                     .onPreviewKeyEvent { e ->
                         if (e.type != KeyEventType.KeyDown) false else when (e.key) {
                             Key.DirectionDown -> { highlighted = (highlighted + 1).coerceAtMost((rows.size - 1).coerceAtLeast(0)); true }
@@ -99,8 +105,17 @@ private fun PickerBody(spec: Spec, options: List<CountryMatcher.Option>, selecte
             }
         }
     }
-    LaunchedEffect(sheetVisible) {
-        if (sheetVisible) { withFrameNanos { }; focus.requestFocus(); keyboard?.show() }
+    LaunchedEffect(sheetShown, window.isWindowFocused) {
+        if (!sheetShown || !window.isWindowFocused) return@LaunchedEffect
+        // Frame waits keep retries tied to composition/layout rather than a fixed animation delay.
+        repeat(8) {
+            withFrameNanos { }
+            try { focus.requestFocus() } catch (_: IllegalStateException) { /* Retry after attachment. */ }
+            if (searchFocused) {
+                keyboard?.show()
+                return@LaunchedEffect
+            }
+        }
     }
     LaunchedEffect(highlighted, rows) {
         if (rows.isNotEmpty()) list.animateScrollToItem((highlighted + if (query.isEmpty()) 1 else 0).coerceAtLeast(0))

@@ -63,7 +63,10 @@ internal fun Settings(spec: Spec, router: AppStreamRouter, onClose: () -> Unit) 
                     FormRow(spec, "Route blocked channels") {
                         Switch(settings.routeBlocked, { enabled -> router.store.update { it.copy(routeBlocked = enabled) } },
                             modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
-                            colors = SwitchDefaults.colors(checkedTrackColor = AntennaColors.teal, checkedThumbColor = Color.White))
+                            colors = SwitchDefaults.colors(checkedTrackColor = AntennaColors.teal, checkedThumbColor = Color.White,
+                                // Apple's dark-mode switch when off: gray track, white thumb, no outline.
+                                uncheckedTrackColor = Color(0xFF39393D), uncheckedThumbColor = Color.White,
+                                uncheckedBorderColor = Color.Transparent))
                     }
                 }
                 when (settings.provider) {

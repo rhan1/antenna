@@ -28,6 +28,9 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
@@ -35,6 +38,8 @@ import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.common.Player as MediaPlayer
+import androidx.media3.common.VideoSize
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import io.github.rhan1.antenna.core.HoverBarSpace
@@ -55,12 +60,25 @@ internal fun Player(
     showSwipeHint: Boolean = false,
 ) {
     val state by player.state.collectAsState()
+    val statusName = playbackStatusName(state.status)
+    var videoSize by remember(player) { mutableStateOf(player.exoPlayer.videoSize) }
+    DisposableEffect(player) {
+        val listener = object : MediaPlayer.Listener {
+            override fun onVideoSizeChanged(size: VideoSize) { videoSize = size }
+        }
+        player.exoPlayer.addListener(listener)
+        onDispose { player.exoPlayer.removeListener(listener) }
+    }
+    val videoAspectRatio = if (videoSize.width > 0 && videoSize.height > 0) {
+        videoSize.width * videoSize.pixelWidthHeightRatio / videoSize.height
+    } else 16f / 9f
     var barVisible by remember { mutableStateOf(!docked) }
     var barVersion by remember { mutableIntStateOf(0) }
     val threshold = with(LocalDensity.current) { 80.dp.toPx() }
     LaunchedEffect(barVisible, barVersion) { if (barVisible) { delay(6000); barVisible = false } }
     val interact: (() -> Unit) -> Unit = { action -> barVisible = true; barVersion++; action() }
-    Box(modifier.background(Color.Black)) {
+    Box(modifier.background(Color.Black).testTag("player-status").semantics { text = AnnotatedString(statusName) }) {
+        // Fit the native surface in the edge-to-edge viewport and center both letterbox bands.
         AndroidView(factory = { context ->
             PlayerView(context).apply {
                 this.player = player.exoPlayer
@@ -71,7 +89,8 @@ internal fun Player(
         }, update = {
             it.player = player.exoPlayer
             it.keepScreenOn = state.status == PlaybackStatus.Playing || state.status == PlaybackStatus.Loading || state.status is PlaybackStatus.Connecting
-        }, modifier = Modifier.fillMaxSize())
+        }, modifier = if (fullScreen) Modifier.align(Alignment.Center).aspectRatio(videoAspectRatio)
+            else Modifier.fillMaxSize())
         Box(Modifier.fillMaxSize().pointerInput(Unit) {
             detectTapGestures { barVisible = !barVisible; barVersion++ }
         }.pointerInput(fullScreen, threshold, onNext, onPrevious) {
@@ -97,11 +116,15 @@ internal fun Player(
         if (barVisible || state.muted) {
             BarIcon(if (state.muted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
                 if (state.muted) "Unmute" else "Mute", Color.White, { interact(onToggleMute) },
-                Modifier.align(Alignment.BottomEnd).padding(10.dp))
+                Modifier.align(Alignment.BottomEnd)
+                    .then(if (fullScreen) Modifier.windowInsetsPadding(WindowInsets.safeDrawing) else Modifier)
+                    .padding(10.dp))
         }
-        Text(playbackStatusName(state.status), Modifier.align(Alignment.BottomStart).padding(10.dp)
-            .testTag("player-status").clip(RoundedCornerShape(8.dp)).background(AntennaColors.material).padding(6.dp),
-            color = AntennaColors.secondaryLabel, fontSize = spec.t(9f))
+        if (state.status != PlaybackStatus.Playing) {
+            Text(statusName, Modifier.align(Alignment.BottomStart).padding(10.dp)
+                .clip(RoundedCornerShape(8.dp)).background(AntennaColors.material).padding(6.dp),
+                color = AntennaColors.secondaryLabel, fontSize = spec.t(9f))
+        }
         if (showSwipeHint && fullScreen) Text("Swipe up or down to change channel",
             Modifier.align(Alignment.BottomStart).padding(start = 10.dp, bottom = 48.dp)
                 .clip(RoundedCornerShape(10.dp)).background(AntennaColors.material).padding(horizontal = 12.dp, vertical = 8.dp),

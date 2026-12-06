@@ -451,7 +451,8 @@ private fun ProgramStrip(spec: Spec, hasGuide: Boolean, programs: List<GuideProg
                 Text(p.title, color = Color.White, fontSize = spec.t(13f), fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 val startsBefore = p.startMillis < axisStart
                 val label = if (live && startsBefore) "${shortTime(p.startMillis)} – ${timeLabel(p.stopMillis)}"
-                    else if (startsBefore || isNoonOrMidnight(p.startMillis)) timeLabel(p.startMillis) else shortTime(p.startMillis)
+                    // As on the Mac: AM/PM on the first program of the axis (starting at or before it) and at noon/midnight.
+                    else if (p.startMillis <= axisStart || isNoonOrMidnight(p.startMillis)) timeLabel(p.startMillis) else shortTime(p.startMillis)
                 Text(label, color = spec.secondaryText, fontSize = spec.t(11f), maxLines = 1)
             }
         }
