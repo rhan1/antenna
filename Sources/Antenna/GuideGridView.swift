@@ -12,9 +12,9 @@ final class GuideGridView: NSView {
     static let slotWidth: CGFloat = 165 // one 30-minute column
     static let slotSeconds: TimeInterval = 1800
 
-    static let teal = NSColor(srgbRed: 0x2E / 255.0, green: 0xB8 / 255.0, blue: 0xB0 / 255.0, alpha: 1)
+    static let teal = TerminalTheme.on ? TerminalTheme.nsAmber : NSColor(srgbRed: 0x2E / 255.0, green: 0xB8 / 255.0, blue: 0xB0 / 255.0, alpha: 1)
     /// Apple's dark-mode system red (#FF453A), shared with the Android app.
-    static let red = NSColor(srgbRed: 1, green: 0x45 / 255.0, blue: 0x3A / 255.0, alpha: 1)
+    static let red = TerminalTheme.on ? TerminalTheme.nsAmber : NSColor(srgbRed: 1, green: 0x45 / 255.0, blue: 0x3A / 255.0, alpha: 1)
 
     private let guide: GuideModel
     private var app: AppModel { guide.app }
@@ -228,7 +228,8 @@ final class GuideGridView: NSView {
     private static func attrs(_ size: CGFloat, _ weight: NSFont.Weight, _ color: NSColor, italic: Bool = false) -> [NSAttributedString.Key: Any] {
         let p = NSMutableParagraphStyle()
         p.lineBreakMode = .byTruncatingTail
-        var font = NSFont.systemFont(ofSize: size, weight: weight)
+        var font = TerminalTheme.on ? NSFont.monospacedSystemFont(ofSize: size, weight: weight) : NSFont.systemFont(ofSize: size, weight: weight)
+        let color = TerminalTheme.on ? (color == teal ? teal : TerminalTheme.nsGreen.withAlphaComponent(max(0.55, color.alphaComponent))) : color
         if italic { font = NSFontManager.shared.convert(font, toHaveTrait: .italicFontMask) }
         return [.font: font, .foregroundColor: color, .paragraphStyle: p]
     }
@@ -238,18 +239,26 @@ final class GuideGridView: NSView {
     private static let headerAttrs = attrs(12, .medium, NSColor(white: 1, alpha: 0.7))
     private static let emptyAttrs = attrs(12, .regular, NSColor(white: 1, alpha: 0.46), italic: true)
     private static let monoAttrs = attrs(15, .bold, .white)
+    private static let signAttrs = attrs(10, .bold, .white)
+
+    /// Three-letter call sign for the terminal look: the initials of the name's words, else its first letters.
+    static func callSign(_ name: String) -> String {
+        let words = name.split(whereSeparator: { $0 == " " || $0 == "-" || $0 == "_" }).filter { $0.first?.isLetter == true || $0.first?.isNumber == true }
+        let initials = String(words.compactMap(\.first)).uppercased()
+        return String((initials.count >= 3 ? initials : name.filter { $0.isLetter || $0.isNumber }.uppercased()).prefix(3))
+    }
     private static let starOn = attrs(15, .regular, teal)
     private static let starOff = attrs(15, .regular, NSColor(white: 1, alpha: 0.6))
 
     // Neutral section shading, measured in percentage points of sRGB white.
-    static let background = NSColor(white: 0.11, alpha: 1) // #1C1C1C: existing header
-    static let filterBackground = NSColor(white: 0.16, alpha: 1) // #292929
-    static let axisBackground = NSColor(white: 0.19, alpha: 1) // #303030
-    static let gridBackground = NSColor(white: 0.08, alpha: 1) // #141414
-    static let alternateBackground = NSColor(white: 0.095, alpha: 1) // #181818
-    static let columnBackground = NSColor(white: 0.11, alpha: 1) // #1C1C1C
-    static let cellFill = NSColor(white: 1, alpha: 0.07)
-    static let separator = NSColor(white: 1, alpha: 0.07)
+    static let background = TerminalTheme.on ? NSColor.black : NSColor(white: 0.11, alpha: 1) // #1C1C1C: existing header
+    static let filterBackground = TerminalTheme.on ? NSColor.black : NSColor(white: 0.16, alpha: 1) // #292929
+    static let axisBackground = TerminalTheme.on ? NSColor.black : NSColor(white: 0.19, alpha: 1) // #303030
+    static let gridBackground = TerminalTheme.on ? NSColor.black : NSColor(white: 0.08, alpha: 1) // #141414
+    static let alternateBackground = TerminalTheme.on ? NSColor.black : NSColor(white: 0.095, alpha: 1) // #181818
+    static let columnBackground = TerminalTheme.on ? NSColor.black : NSColor(white: 0.11, alpha: 1) // #1C1C1C
+    static let cellFill = TerminalTheme.on ? NSColor.clear : NSColor(white: 1, alpha: 0.07)
+    static let separator = TerminalTheme.on ? TerminalTheme.nsDimGreen.withAlphaComponent(0.6) : NSColor(white: 1, alpha: 0.07)
 
     override func draw(_ dirtyRect: NSRect) {
         // AppKit can hand this view a dirty rect (and context) larger than its bounds; never paint outside them,
@@ -307,9 +316,13 @@ final class GuideGridView: NSView {
         let r = NSRect(x: x0 + 2, y: top + 4, width: x1 - x0 - 4, height: Self.rowHeight - 8)
         let live = p.start <= now && now < p.stop
         let selected = guide.selectedRowID == c.id && guide.selectedProgram == p
-        let path = NSBezierPath(roundedRect: r, xRadius: 6, yRadius: 6)
-        (live ? Self.teal.withAlphaComponent(0.24) : Self.cellFill).setFill()
+        let path = NSBezierPath(roundedRect: r, xRadius: TerminalTheme.on ? 0 : 6, yRadius: TerminalTheme.on ? 0 : 6)
+        (live ? Self.teal.withAlphaComponent(TerminalTheme.on ? 0.16 : 0.24) : Self.cellFill).setFill()
         path.fill()
+        if TerminalTheme.on { // a text table: a │ rule at each program's start
+            TerminalTheme.nsDimGreen.setFill()
+            NSRect(x: x0, y: top, width: 1, height: Self.rowHeight).fill()
+        }
         if selected {
             Self.teal.setStroke()
             path.lineWidth = 2
@@ -337,7 +350,7 @@ final class GuideGridView: NSView {
             let c = rows[i]
             let top = rowTop(i)
             if guide.selectedRowID == c.id {
-                NSColor(white: 1, alpha: 0.08).setFill()
+                (TerminalTheme.on ? TerminalTheme.nsDimGreen.withAlphaComponent(0.25) : NSColor(white: 1, alpha: 0.08)).setFill()
                 NSRect(x: 0, y: top, width: Self.channelColumnWidth, height: Self.rowHeight).fill()
                 Self.teal.setFill()
                 NSRect(x: 0, y: top, width: 3, height: Self.rowHeight).fill()
@@ -349,7 +362,13 @@ final class GuideGridView: NSView {
             let fav = app.isFavorite(c.id)
             ((fav ? "★" : "☆") as NSString).draw(at: NSPoint(x: 12, y: top + 16), withAttributes: fav ? Self.starOn : Self.starOff)
             let logoRect = NSRect(x: 38, y: top + 10, width: 32, height: 32)
-            if let url = c.logoURL, let img = app.logos.cached(url) {
+            if TerminalTheme.on { // call sign in a box instead of the logo
+                TerminalTheme.nsDimGreen.setStroke()
+                NSBezierPath(rect: logoRect.insetBy(dx: 0.5, dy: 0.5)).stroke()
+                let sign = Self.callSign(c.name) as NSString
+                let s = sign.size(withAttributes: Self.signAttrs)
+                sign.draw(at: NSPoint(x: logoRect.midX - s.width / 2, y: logoRect.midY - s.height / 2), withAttributes: Self.signAttrs)
+            } else if let url = c.logoURL, let img = app.logos.cached(url) {
                 NSColor(white: 1, alpha: 0.92).setFill()
                 NSBezierPath(roundedRect: logoRect, xRadius: 6, yRadius: 6).fill()
                 img.draw(in: Self.aspectFit(img.size, in: logoRect.insetBy(dx: 3, dy: 3)), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
@@ -371,7 +390,7 @@ final class GuideGridView: NSView {
             NSRect(x: 0, y: top + Self.rowHeight - 1, width: Self.channelColumnWidth, height: 1).fill()
         }
         NSGraphicsContext.restoreGraphicsState()
-        NSColor(white: 1, alpha: 0.1).setFill()
+        (TerminalTheme.on ? TerminalTheme.nsDimGreen : NSColor(white: 1, alpha: 0.1)).setFill()
         NSRect(x: Self.channelColumnWidth - 1, y: Self.headerHeight, width: 1, height: viewportHeight).fill()
     }
 
@@ -394,7 +413,7 @@ final class GuideGridView: NSView {
             if s == 0 || (minute == 0 && hour % 12 == 0) { label = Self.timeFormatter.string(from: d) } else { label = Self.shortTimeFormatter.string(from: d) }
             if hour == 0 && minute == 0 { label += " · " + Self.dayFormatter.string(from: d) }
             (label as NSString).draw(at: NSPoint(x: x + 8, y: 8), withAttributes: Self.headerAttrs)
-            NSColor(white: 1, alpha: 0.12).setFill()
+            (TerminalTheme.on ? TerminalTheme.nsDimGreen : NSColor(white: 1, alpha: 0.12)).setFill()
             NSRect(x: x, y: Self.headerHeight - 8, width: 1, height: 8).fill()
         }
         let nx = x(for: now)
@@ -403,7 +422,7 @@ final class GuideGridView: NSView {
             NSBezierPath(ovalIn: NSRect(x: nx - 4, y: Self.headerHeight - 8, width: 8, height: 8)).fill()
         }
         NSGraphicsContext.restoreGraphicsState()
-        NSColor(white: 1, alpha: 0.1).setFill()
+        (TerminalTheme.on ? TerminalTheme.nsDimGreen : NSColor(white: 1, alpha: 0.1)).setFill()
         NSRect(x: 0, y: Self.headerHeight - 1, width: bounds.width, height: 1).fill()
     }
 

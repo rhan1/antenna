@@ -166,7 +166,7 @@ final class GuideContentView: NSView {
         for v in [pictureSlot, header, filterStrip, filterBar, grid] as [NSView] { addSubview(v) }
         pictureSlot.wantsLayer = true
         pictureSlot.layer?.backgroundColor = NSColor.black.cgColor
-        pictureSlot.layer?.cornerRadius = 8
+        pictureSlot.layer?.cornerRadius = TerminalTheme.on ? 0 : 8
         pictureSlot.layer?.masksToBounds = true
 
     }
@@ -214,7 +214,7 @@ final class GuideContentView: NSView {
 
 // MARK: - Header
 
-private let teal = Color(red: 0x2E / 255.0, green: 0xB8 / 255.0, blue: 0xB0 / 255.0)
+private var teal: Color { ButtonChrome.teal }
 
 private let guideTimeFormatter: DateFormatter = {
     let f = DateFormatter(); f.locale = Locale(identifier: "en_US"); f.dateFormat = "h:mm a"; return f
@@ -247,11 +247,13 @@ struct GuideHeaderView: View {
                 upNext(for: app.current)
                     .padding(16)
                     .frame(width: upNextWidth, height: geo.size.height, alignment: .topLeading)
-                    .background(RoundedRectangle(cornerRadius: 10).fill(Color(nsColor: GuideGridView.filterBackground)))
+                    .background(RoundedRectangle(cornerRadius: TerminalTheme.on ? 0 : 10).fill(Color(nsColor: GuideGridView.filterBackground)))
+                    .overlay(TerminalTheme.on ? Rectangle().strokeBorder(TerminalTheme.dimGreen, lineWidth: 1) : nil)
             }
             .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
         }
-        .foregroundStyle(.white)
+        .foregroundStyle(.ink)
+        .fontDesign(TerminalTheme.on ? .monospaced : nil)
     }
 
     @ViewBuilder private var nowPlayingPane: some View {
@@ -270,7 +272,7 @@ struct GuideHeaderView: View {
                     if let d = p.description, !d.isEmpty {
                         Text(d)
                             .font(.system(size: 13))
-                            .foregroundStyle(.white.opacity(0.7))
+                            .foregroundStyle(.ink.opacity(0.7))
                             .lineLimit(2...3)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -279,7 +281,7 @@ struct GuideHeaderView: View {
                 if !facts.isEmpty {
                     Text(facts)
                         .font(.system(size: 13))
-                        .foregroundStyle(.white.opacity(0.85))
+                        .foregroundStyle(.ink.opacity(0.85))
                         .lineLimit(2)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -288,7 +290,7 @@ struct GuideHeaderView: View {
             } else {
                 Text("Nothing playing")
                     .font(.system(size: 20, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.6))
+                    .foregroundStyle(.ink.opacity(0.6))
             }
             Spacer(minLength: 0)
         }
@@ -309,7 +311,7 @@ struct GuideHeaderView: View {
     private func favoriteButton(_ c: Channel) -> some View {
         let fav = app.isFavorite(c.id)
         return Button { app.toggleFavorite(c.id) } label: {
-            Label(fav ? "Favorited" : "Favorite", systemImage: fav ? "star.fill" : "star")
+            Label(TerminalTheme.label(fav ? "Favorited" : "Favorite"), systemImage: fav ? "star.fill" : "star")
                 .chrome(.header, active: fav)
         }
         .chromeButton()
@@ -317,7 +319,7 @@ struct GuideHeaderView: View {
 
     private var popOutButton: some View {
         Button(action: popOut) {
-            Text("Pop out player")
+            Text(TerminalTheme.label("Pop out player"))
                 .chrome(.header)
         }
         .chromeButton()
@@ -354,25 +356,25 @@ struct GuideHeaderView: View {
                             .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
                         Text(meta)
                             .font(.system(size: 12))
-                            .foregroundStyle(.white.opacity(0.75))
+                            .foregroundStyle(.ink.opacity(0.75))
                         if let d = p.description, !d.isEmpty {
                             Text(d)
                                 .font(.system(size: 12.5))
-                                .foregroundStyle(.white.opacity(0.85))
+                                .foregroundStyle(.ink.opacity(0.85))
                                 .fixedSize(horizontal: false, vertical: true)
                         }
-                        Divider().overlay(.white.opacity(0.15)).padding(.vertical, 2)
+                        Divider().overlay(.ink.opacity(0.15)).padding(.vertical, 2)
                     }
                     Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 3) {
                         ForEach(Array(guide.allFacts(c).enumerated()), id: \.offset) { _, f in
                             GridRow {
                                 Text(f.0)
                                     .font(.system(size: 11.5, weight: .medium))
-                                    .foregroundStyle(.white.opacity(0.55))
+                                    .foregroundStyle(.ink.opacity(0.55))
                                     .gridColumnAlignment(.trailing)
                                 Text(f.1)
                                     .font(.system(size: 11.5))
-                                    .foregroundStyle(.white.opacity(0.9))
+                                    .foregroundStyle(.ink.opacity(0.9))
                                     .textSelection(.enabled)
                                     .fixedSize(horizontal: false, vertical: true)
                             }
@@ -396,19 +398,19 @@ struct GuideHeaderView: View {
         VStack(alignment: .leading, spacing: 8) {
             Text("UP NEXT")
                 .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(.white.opacity(0.55))
+                .foregroundStyle(.ink.opacity(0.55))
             if let c, guide.hasGuide(c) {
                 let next = guide.upcoming(for: c, count: 3)
                 if next.isEmpty {
                     Text("No more programs listed")
                         .font(.system(size: 13))
-                        .foregroundStyle(.white.opacity(0.5))
+                        .foregroundStyle(.ink.opacity(0.5))
                 }
                 ForEach(next, id: \.self) { p in
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Text(guideTimeFormatter.string(from: p.start))
                             .font(.system(size: 13, weight: .medium).monospacedDigit())
-                            .foregroundStyle(.white.opacity(0.85))
+                            .foregroundStyle(.ink.opacity(0.85))
                             .fixedSize()
                         Text(p.title)
                             .font(.system(size: 13))
@@ -418,7 +420,7 @@ struct GuideHeaderView: View {
             } else {
                 Text("No program guide for this channel")
                     .font(.system(size: 13))
-                    .foregroundStyle(.white.opacity(0.5))
+                    .foregroundStyle(.ink.opacity(0.5))
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 0)
@@ -487,18 +489,19 @@ struct GuideFilterBar: View {
                 }
             }
         }
-        .foregroundStyle(.white)
+        .foregroundStyle(.ink)
+        .fontDesign(TerminalTheme.on ? .monospaced : nil)
         .frame(maxHeight: .infinity)
     }
 
     private func uniformSearch(_ placeholder: String, trailing: String?, wide: Bool) -> some View {
         HStack(spacing: 6) {
-            Image(systemName: "magnifyingglass").foregroundStyle(.white.opacity(0.5))
+            Image(systemName: "magnifyingglass").foregroundStyle(.ink.opacity(0.5))
             TextField(placeholder, text: $guide.filter.searchText)
                 .textFieldStyle(.plain)
                 .font(.system(size: 13))
             if let trailing, !guide.filter.searchText.isEmpty {
-                Text(trailing).font(.system(size: 11).monospacedDigit()).foregroundStyle(.white.opacity(0.45)).lineLimit(1).fixedSize()
+                Text(trailing).font(.system(size: 11).monospacedDigit()).foregroundStyle(.ink.opacity(0.45)).lineLimit(1).fixedSize()
             }
         }
         .padding(.horizontal, 10)
@@ -533,7 +536,8 @@ struct GuideFilterBar: View {
             .fixedSize(horizontal: false, vertical: true)
             .background(heightReader)
         }
-        .foregroundStyle(.white)
+        .foregroundStyle(.ink)
+        .fontDesign(TerminalTheme.on ? .monospaced : nil)
         .frame(maxHeight: .infinity)
     }
 
@@ -547,14 +551,14 @@ struct GuideFilterBar: View {
 
     private var search: some View {
         HStack(spacing: 6) {
-            Image(systemName: "magnifyingglass").foregroundStyle(.white.opacity(0.5))
+            Image(systemName: "magnifyingglass").foregroundStyle(.ink.opacity(0.5))
             TextField("Search channels", text: $guide.filter.searchText)
                 .textFieldStyle(.plain)
                 .font(.system(size: 13))
         }
         .padding(.horizontal, 10)
         .frame(minWidth: 180, maxWidth: 300, minHeight: 30)
-        .background(RoundedRectangle(cornerRadius: 8).fill(.white.opacity(0.08)))
+        .background(RoundedRectangle(cornerRadius: 8).fill(.ink.opacity(0.08)))
         .layoutPriority(1)
     }
 
@@ -570,7 +574,7 @@ struct GuideFilterBar: View {
     private var count: some View {
         Text(guide.countText)
             .font(.system(size: 12.5).monospacedDigit())
-            .foregroundStyle(.white.opacity(0.6))
+            .foregroundStyle(.ink.opacity(0.6))
             .lineLimit(1)
             .fixedSize()
     }
@@ -601,7 +605,7 @@ struct GuideFilterBar: View {
     }
     private func pill(_ title: String, active: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Text(title)
+            Text(TerminalTheme.label(title))
                 .lineLimit(1)
                 .fixedSize()
                 .chrome(.filter, active: active)
@@ -614,7 +618,7 @@ struct GuideFilterBar: View {
             content()
         } label: {
             // Pills size to their text; long selections are shortened so the row fits at the 980 pt minimum width.
-            ChromeMenuLabel(title: title.count > 24 ? String(title.prefix(23)) + "…" : title)
+            ChromeMenuLabel(title: TerminalTheme.label(title.count > 24 ? String(title.prefix(23)) + "…" : title))
                 .lineLimit(1)
                 .truncationMode(.tail)
                 .chrome(.filter, active: active)

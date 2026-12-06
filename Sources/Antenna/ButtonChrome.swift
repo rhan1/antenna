@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 /// Chrome for Antenna's small text buttons: the guide's filter bar and header buttons, the hover bar's
@@ -10,13 +11,31 @@ import SwiftUI
 enum ChromeRole { case filter, header, hoverPill, hoverGuide, row }
 
 enum ButtonChrome {
-    static let teal = Color(red: 0x2E / 255.0, green: 0xB8 / 255.0, blue: 0xB0 / 255.0)
-    static let cornerRadius: CGFloat = 5
-    static let fill = Color.white.opacity(0.12)
+    static var teal: Color { TerminalTheme.on ? TerminalTheme.amber : Color(red: 0x2E / 255.0, green: 0xB8 / 255.0, blue: 0xB0 / 255.0) }
+    static var cornerRadius: CGFloat { TerminalTheme.on ? 0 : 5 }
+    static var fill: Color { TerminalTheme.on ? .clear : Color.white.opacity(0.12) }
     /// Over video the bar's glass is darker than a window background, so its buttons get a little more fill.
-    static let hoverFill = Color.white.opacity(0.16)
-    static let hairline = Color.white.opacity(0.22)
-    static let hairlineWidth: CGFloat = 0.5
+    static var hoverFill: Color { TerminalTheme.on ? .clear : Color.white.opacity(0.16) }
+    static var hairline: Color { TerminalTheme.on ? TerminalTheme.green : Color.white.opacity(0.22) }
+    static var hairlineWidth: CGFloat { TerminalTheme.on ? 1 : 0.5 }
+}
+
+/// Review option (`--theme terminal`): a phosphor-terminal look for an exploration render; off = today's look.
+enum TerminalTheme {
+    static var on = false
+    static let green = Color(red: 0x33 / 255.0, green: 0xFF / 255.0, blue: 0x66 / 255.0)
+    static let dimGreen = Color(red: 0x1E / 255.0, green: 0x8F / 255.0, blue: 0x3A / 255.0)
+    static let amber = Color(red: 0xFF / 255.0, green: 0xB0 / 255.0, blue: 0)
+    static let nsGreen = NSColor(srgbRed: 0x33 / 255.0, green: 0xFF / 255.0, blue: 0x66 / 255.0, alpha: 1)
+    static let nsDimGreen = NSColor(srgbRed: 0x1E / 255.0, green: 0x8F / 255.0, blue: 0x3A / 255.0, alpha: 1)
+    static let nsAmber = NSColor(srgbRed: 1, green: 0xB0 / 255.0, blue: 0, alpha: 1)
+    /// A button's words: as written, or `[ WORDS ]` in the terminal look.
+    static func label(_ text: String) -> String { on ? "[ \(text.uppercased()) ]" : text }
+}
+
+extension ShapeStyle where Self == Color {
+    /// Text and glyph color: white, or phosphor green in the terminal look.
+    static var ink: Color { TerminalTheme.on ? TerminalTheme.green : .white }
 }
 
 /// Font, padding, text color and background of one button label.
@@ -27,11 +46,13 @@ struct ChromeLabel: ViewModifier {
 
     private var font: Font {
         switch role {
-        case .filter, .header, .row: .system(size: 13, weight: role == .row ? .regular : .medium)
-        case .hoverPill: .system(size: 11 * scale, weight: .medium)
-        case .hoverGuide: .system(size: 11 * scale, weight: .semibold)
+        case .filter, .header, .row: .system(size: 13, weight: role == .row ? .regular : .medium, design: design)
+        case .hoverPill: .system(size: 11 * scale, weight: .medium, design: design)
+        case .hoverGuide: .system(size: 11 * scale, weight: .semibold, design: design)
         }
     }
+
+    private var design: Font.Design { TerminalTheme.on ? .monospaced : .default }
 
     private var padding: (h: CGFloat, v: CGFloat) {
         switch role {
@@ -56,7 +77,7 @@ struct ChromeLabel: ViewModifier {
         } else if role == .row {
             text // inherits the popover's label color
         } else {
-            text.foregroundStyle(.white)
+            text.foregroundStyle(.ink)
         }
     }
 }
