@@ -73,6 +73,10 @@ struct LaunchOptions {
     var castStopAfter: Double?
     var castEndpoint: String?
     var castMenuAt: Double?
+    /// Review option: draw the bat symbol in design 1…6 (absent or 0 = today's).
+    var batStyle: Int?
+    /// Self-test: write the bat symbol at 16, 32 and 128 pt on dark and light to this PNG, then exit.
+    var batSheet: String?
 
     var isSelfTest: Bool { selfTestSeconds != nil }
     var allowsPrimaryDisplayForProof: Bool { isSelfTest && muted && allowPrimaryDisplay }
@@ -94,6 +98,8 @@ struct LaunchOptions {
             case "--cast-switch": o.castSwitch = value()
             case "--cast-stop-after": o.castStopAfter = value().flatMap(Double.init)
             case "--cast-endpoint": o.castEndpoint = value()
+            case "--bat-style": o.batStyle = value().flatMap(Int.init)
+            case "--bat-sheet": o.batSheet = value()
             case "--cast-menu-at": o.castMenuAt = value().flatMap(Double.init)
             case "--settings-preview": o.settingsPreview = value()
             case "--settings-credentials-phase": o.settingsCredentialsPhase = value()
