@@ -46,9 +46,9 @@ internal fun Settings(spec: Spec, router: AppStreamRouter, onClose: () -> Unit) 
         Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Box(Modifier.size(48.dp).nativeSurface().clickable(onClick = onClose), contentAlignment = Alignment.Center) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back to guide", tint = AntennaColors.white, modifier = Modifier.size(20.dp))
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back to guide", tint = Color.White, modifier = Modifier.size(20.dp))
             }
-            Text("Settings", fontSize = spec.t(17f), fontWeight = FontWeight.Bold, color = AntennaColors.white)
+            Text("Settings", fontSize = spec.t(17f), fontWeight = FontWeight.Bold, color = Color.White)
         }
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp),
             horizontalAlignment = Alignment.CenterHorizontally) {
@@ -63,9 +63,9 @@ internal fun Settings(spec: Spec, router: AppStreamRouter, onClose: () -> Unit) 
                     FormRow(spec, "Route blocked channels") {
                         Switch(settings.routeBlocked, { enabled -> router.store.update { it.copy(routeBlocked = enabled) } },
                             modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
-                            colors = SwitchDefaults.colors(checkedTrackColor = AntennaColors.teal, checkedThumbColor = AntennaColors.white,
+                            colors = SwitchDefaults.colors(checkedTrackColor = AntennaColors.teal, checkedThumbColor = Color.White,
                                 // Apple's dark-mode switch when off: gray track, white thumb, no outline.
-                                uncheckedTrackColor = Color(0xFF39393D), uncheckedThumbColor = AntennaColors.white,
+                                uncheckedTrackColor = Color(0xFF39393D), uncheckedThumbColor = Color.White,
                                 uncheckedBorderColor = Color.Transparent))
                     }
                 }
@@ -126,7 +126,7 @@ internal fun Settings(spec: Spec, router: AppStreamRouter, onClose: () -> Unit) 
 private fun SettingsGroup(spec: Spec, title: String, content: @Composable ColumnScope.() -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(title, Modifier.padding(start = 16.dp), color = AntennaColors.secondaryLabel, fontSize = spec.t(11f), fontWeight = FontWeight.Medium)
-        Column(Modifier.fillMaxWidth().clip(cornerShape(10.dp)).background(AntennaColors.secondaryBackground).padding(16.dp),
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(AntennaColors.secondaryBackground).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
     }
 }
@@ -138,10 +138,10 @@ private fun InsetDivider() = Box(Modifier.fillMaxWidth().padding(start = 16.dp).
 private fun FormRow(spec: Spec, label: String, content: @Composable () -> Unit) {
     BoxWithConstraints(Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
         if (maxWidth < 600.dp) Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(label, fontSize = spec.t(13f), color = AntennaColors.white)
+            Text(label, fontSize = spec.t(13f), color = Color.White)
             content()
         } else Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(label, Modifier.width(212.dp), fontSize = spec.t(13f), color = AntennaColors.white)
+            Text(label, Modifier.width(212.dp), fontSize = spec.t(13f), color = Color.White)
             Box(Modifier.weight(1f)) { content() }
         }
     }
@@ -155,7 +155,7 @@ private fun <T> DropdownChoice(spec: Spec, options: List<Pair<T, String>>, selec
         DropdownMenu(open, { open = false }, containerColor = AntennaColors.secondaryBackground) {
             options.forEach { (kind, label) ->
                 DropdownMenuItem(modifier = Modifier.heightIn(min = 48.dp),
-                    text = { Text(label, fontSize = spec.t(13f), color = AntennaColors.white) },
+                    text = { Text(label, fontSize = spec.t(13f), color = Color.White) },
                     trailingIcon = { if (kind == selected) Icon(Icons.Filled.Check, "Selected", tint = AntennaColors.teal, modifier = Modifier.size(14.dp)) },
                     onClick = { onSelect(kind); open = false })
             }
@@ -167,7 +167,7 @@ private fun <T> DropdownChoice(spec: Spec, options: List<Pair<T, String>>, selec
 private fun SettingsField(spec: Spec, value: String, placeholder: String, secret: Boolean = false, onChange: (String) -> Unit) {
     var show by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().nativeSurface().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        BasicTextField(value, onChange, singleLine = true, textStyle = TextStyle(color = AntennaColors.white, fontSize = spec.t(13f)),
+        BasicTextField(value, onChange, singleLine = true, textStyle = TextStyle(color = Color.White, fontSize = spec.t(13f)),
             cursorBrush = SolidColor(AntennaColors.teal),
             visualTransformation = if (secret && !show) PasswordVisualTransformation() else VisualTransformation.None,
             modifier = Modifier.weight(1f).heightIn(min = 48.dp).semantics { contentDescription = placeholder }, decorationBox = { inner ->
@@ -184,7 +184,7 @@ private fun SettingsField(spec: Spec, value: String, placeholder: String, secret
 private fun SettingsButton(spec: Spec, label: String, enabled: Boolean = true, prominent: Boolean = false, onClick: () -> Unit) {
     Box(Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp).clickable(enabled = enabled, onClick = onClick), contentAlignment = Alignment.Center) {
         Text(label, Modifier.alpha(if (enabled) 1f else .4f).nativeSurface(prominent).padding(horizontal = 14.dp, vertical = 10.dp),
-            fontSize = spec.t(13f), fontWeight = FontWeight.Medium, color = if (prominent) Color.Black else AntennaColors.white)
+            fontSize = spec.t(13f), fontWeight = FontWeight.Medium, color = if (prominent) Color.Black else Color.White)
     }
 }
 

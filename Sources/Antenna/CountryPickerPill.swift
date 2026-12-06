@@ -17,7 +17,7 @@ struct CountryPickerPill: View {
 
     var body: some View {
         Button { query = ""; highlighted = 0; open.toggle() } label: {
-            ChromeMenuLabel(title: TerminalTheme.label(title.count > 24 ? String(title.prefix(23)) + "…" : title))
+            ChromeMenuLabel(title: title.count > 24 ? String(title.prefix(23)) + "…" : title)
                 .lineLimit(1)
                 .truncationMode(.tail)
                 .chrome(.filter, active: guide.filter.country != nil)

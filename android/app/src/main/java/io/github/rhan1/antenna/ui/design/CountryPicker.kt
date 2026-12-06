@@ -43,10 +43,10 @@ internal fun CountryPicker(spec: Spec, options: List<CountryMatcher.Option>, sel
     val pick: (String?) -> Unit = { keyboard?.hide(); onPick(it) }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet,
         shape = RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp),
-        containerColor = AntennaColors.secondaryBackground, contentColor = AntennaColors.white,
+        containerColor = AntennaColors.secondaryBackground, contentColor = Color.White,
         scrimColor = Color.Black.copy(alpha = .45f)) {
         Column(Modifier.fillMaxWidth().heightIn(max = 520.dp).padding(horizontal = 20.dp).padding(bottom = 16.dp)) {
-            Text("Country", fontSize = spec.t(15f), color = AntennaColors.white, modifier = Modifier.padding(bottom = 10.dp))
+            Text("Country", fontSize = spec.t(15f), color = Color.White, modifier = Modifier.padding(bottom = 10.dp))
             PickerBody(spec, options, selectedCode, pick,
                 sheet.currentValue == SheetValue.Expanded && !sheet.isAnimationRunning)
         }
@@ -68,11 +68,11 @@ private fun PickerBody(spec: Spec, options: List<CountryMatcher.Option>, selecte
         else rows.getOrNull(highlighted)?.let { onPick(it.code) }
     }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(Modifier.fillMaxWidth().clip(cornerShape(10.dp)).background(AntennaColors.fill).padding(horizontal = 8.dp),
+        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(AntennaColors.fill).padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Icon(Icons.Filled.Search, null, tint = AntennaColors.secondaryLabel, modifier = Modifier.size(14.dp))
             BasicTextField(query, { query = it; highlighted = if (it.isEmpty()) -1 else 0 }, singleLine = true,
-                textStyle = TextStyle(color = AntennaColors.white, fontSize = spec.t(13f)), cursorBrush = SolidColor(AntennaColors.teal),
+                textStyle = TextStyle(color = Color.White, fontSize = spec.t(13f)), cursorBrush = SolidColor(AntennaColors.teal),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = { submit() }, onGo = { submit() }, onSearch = { submit() }),
                 modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("country-search")
@@ -125,10 +125,10 @@ private fun PickerBody(spec: Spec, options: List<CountryMatcher.Option>, selecte
 @Composable
 private fun PickerRow(spec: Spec, label: String, selected: Boolean, highlighted: Boolean, code: String, onClick: () -> Unit) {
     val active = selected || highlighted
-    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("country-row-$code").clip(cornerShape(8.dp))
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("country-row-$code").clip(RoundedCornerShape(8.dp))
         .background(if (active) AntennaColors.teal else Color.Transparent).clickable(onClick = onClick)
         .padding(horizontal = 8.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, Modifier.weight(1f), color = if (active) Color.Black else AntennaColors.white, fontSize = spec.t(13f), maxLines = 1)
+        Text(label, Modifier.weight(1f), color = if (active) Color.Black else Color.White, fontSize = spec.t(13f), maxLines = 1)
         if (selected) Icon(Icons.Filled.Check, "Selected", tint = if (active) Color.Black else AntennaColors.teal, modifier = Modifier.size(14.dp))
     }
 }

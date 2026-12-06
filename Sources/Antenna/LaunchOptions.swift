@@ -73,14 +73,8 @@ struct LaunchOptions {
     var castStopAfter: Double?
     var castEndpoint: String?
     var castMenuAt: Double?
-    /// Review option: draw the bat symbol in design 1…6 (absent or 0 = today's).
-    var batStyle: Int?
     /// Self-test: write the bat symbol at 16, 32 and 128 pt on dark and light to this PNG, then exit.
     var batSheet: String?
-    /// Review option: where the guide filter row's channel count goes, A or B (absent = today's).
-    var filterBar: String?
-    /// Review option: `terminal` draws the app in the terminal look (absent = today's).
-    var theme: String?
     /// Background-only runs: no Dock icon, never activates, every window outside all displays (on a virtual display).
     var offscreen = false
     /// `--offscreen`: the virtual display's size in points (default 1800×1169).
@@ -106,10 +100,7 @@ struct LaunchOptions {
             case "--cast-switch": o.castSwitch = value()
             case "--cast-stop-after": o.castStopAfter = value().flatMap(Double.init)
             case "--cast-endpoint": o.castEndpoint = value()
-            case "--bat-style": o.batStyle = value().flatMap(Int.init)
             case "--bat-sheet": o.batSheet = value()
-            case "--filterbar": o.filterBar = value()
-            case "--theme": o.theme = value()
             case "--offscreen": o.offscreen = true
             case "--virtual-screen":
                 if let v = value() {

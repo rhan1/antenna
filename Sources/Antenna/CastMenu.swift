@@ -95,9 +95,8 @@ struct CastButton: NSViewRepresentable {
         return button
     }
     func updateNSView(_ button: NSButton, context: Context) {
-        button.title = showsTitle ? TerminalTheme.label("Cast") : ""
-        button.font = TerminalTheme.on ? .monospacedSystemFont(ofSize: 12 * scale, weight: .semibold) : .systemFont(ofSize: 12 * scale, weight: .semibold)
-        if TerminalTheme.on { button.contentTintColor = TerminalTheme.nsGreen }
+        button.title = showsTitle ? "Cast" : ""
+        button.font = .systemFont(ofSize: 12 * scale, weight: .semibold)
         button.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 12 * scale, weight: .semibold)
         context.coordinator.isSelfTest = isSelfTest
     }

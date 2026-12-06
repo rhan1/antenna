@@ -7,8 +7,6 @@ import androidx.activity.enableEdgeToEdge
 import androidx.lifecycle.ViewModelProvider
 import io.github.rhan1.antenna.ui.AntennaViewModel
 import io.github.rhan1.antenna.ui.design.AntennaApp
-import io.github.rhan1.antenna.ui.design.FilterBarOption
-import io.github.rhan1.antenna.ui.design.Terminal
 import io.github.rhan1.antenna.ui.theme.AntennaTheme
 
 class MainActivity : ComponentActivity() {
@@ -19,8 +17,6 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         model = ViewModelProvider(this)[AntennaViewModel::class.java]
-        FilterBarOption.style = intent.getStringExtra("filterbar")?.uppercase()?.firstOrNull()?.takeIf { it in "AB" }
-        Terminal.on = intent.getStringExtra("theme") == "terminal"
         model.configureLaunch(forceMuted, intent.getStringExtra("channel"))
         setContent { AntennaTheme { AntennaApp(model, this) } }
     }

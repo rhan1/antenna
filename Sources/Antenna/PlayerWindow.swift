@@ -511,55 +511,9 @@ struct HoverBarView: View {
     private var scale: CGFloat { overlay.isFullScreen ? 1.5 : 1 }
 
     var body: some View {
-        if TerminalTheme.on { terminalBody } else { appleBody }
-    }
-
-    /// The terminal look (`--theme terminal`): one status line, `CHANNEL │ NOW: … │ RECENT: …`, then the buttons.
-    private var terminalBody: some View {
-        let channels = model.hoverBarChannels
-        let font = Font.system(size: 11 * scale, weight: .medium, design: .monospaced)
-        let rule = Text(" │ ").foregroundStyle(TerminalTheme.dimGreen)
-        let now = (model.nowNextText ?? "").uppercased()
-        let recent = channels.map { GuideGridView.callSign($0.name) }.joined(separator: " · ")
-        return HStack(spacing: 8 * scale) {
-            Button(action: quickSwitch) {
-                (Text((model.current?.name ?? "").uppercased()).bold()
-                    + (now.isEmpty ? Text("") : rule + Text("NOW: ") + Text(now))
-                    + (recent.isEmpty ? Text("") : rule + Text("RECENT: ") + Text(recent)))
-                    .font(font)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-            }
-            .buttonStyle(.plain)
-            .help("Quick switch (⌘K)")
-            .frame(maxWidth: .infinity, alignment: .leading)
-            Button(action: openGuide) { Text(TerminalTheme.label("Guide")).chrome(.hoverGuide, scale: scale) }
-                .chromeButton().fixedSize().help("Program guide (⌘G)")
-            if let cur = model.current {
-                let fav = model.isFavorite(cur.id)
-                Button { model.toggleFavorite(cur.id) } label: {
-                    Text(fav ? "[★]" : "[☆]").font(font).foregroundStyle(fav ? TerminalTheme.amber : TerminalTheme.green)
-                }
-                .buttonStyle(.plain).fixedSize()
-                .help(fav ? "Remove from Favorites (⌘D)" : "Add to Favorites (⌘D)")
-            }
-            BatmanButton(action: toggleBatman, scale: scale)
-            CastButton(session: model.casting, isSelfTest: model.isSelfTest, scale: scale)
-                .frame(width: 24 * scale, height: 22 * scale).fixedSize()
-            FullScreenButton(isFullScreen: overlay.isFullScreen, action: toggleFullScreen, scale: scale)
-        }
-        .foregroundStyle(TerminalTheme.green)
-        .padding(.horizontal, 10 * scale)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color.black.opacity(0.88))
-        .overlay(alignment: .top) { TerminalTheme.green.frame(height: 1) }
-        .overlay(alignment: .bottom) { TerminalTheme.green.frame(height: 1) }
-    }
-
-    private var appleBody: some View {
         let channels = model.hoverBarChannels
         let labels = AppModel.pillLabels(for: channels.map(\.name))
-        return HStack(spacing: 8 * scale) {
+        HStack(spacing: 8 * scale) {
             Button(action: quickSwitch) {
                 Text(model.current?.name ?? "")
                     .font(.system(size: 12 * scale, weight: .semibold))

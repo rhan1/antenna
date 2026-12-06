@@ -104,31 +104,31 @@ internal fun Player(
         })
         when (val status = state.status) {
             PlaybackStatus.Loading -> CircularProgressIndicator(Modifier.align(Alignment.Center), color = AntennaColors.teal)
-            is PlaybackStatus.Connecting -> Text("Connecting via ${status.countryName}…", Modifier.align(Alignment.Center), color = AntennaColors.white, fontSize = spec.t(12f))
-            is PlaybackStatus.Unavailable -> Text("Channel unavailable", Modifier.align(Alignment.Center), color = AntennaColors.white, fontSize = spec.t(12f))
+            is PlaybackStatus.Connecting -> Text("Connecting via ${status.countryName}…", Modifier.align(Alignment.Center), color = Color.White, fontSize = spec.t(12f))
+            is PlaybackStatus.Unavailable -> Text("Channel unavailable", Modifier.align(Alignment.Center), color = Color.White, fontSize = spec.t(12f))
             else -> Unit
         }
         if (barVisible) HoverBar(spec, current, nowNextText, barChannels, isFavorite, fullScreen,
             onPlay = { channel -> interact { onPlay(channel) } }, onGuide = { interact(onGuide) },
             onToggleFavorite = { interact(onToggleFavorite) }, onToggleFullScreen = { interact(onToggleFullScreen) },
             modifier = Modifier.align(Alignment.TopCenter).padding(10.dp).fillMaxWidth().height(56.dp)
-                .clip(cornerShape(14.dp)).border(.5.dp, AntennaColors.glassStroke, cornerShape(14.dp)))
+                .clip(RoundedCornerShape(14.dp)).border(.5.dp, AntennaColors.glassStroke, RoundedCornerShape(14.dp)))
         if (barVisible || state.muted) {
             BarIcon(if (state.muted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
-                if (state.muted) "Unmute" else "Mute", AntennaColors.white, { interact(onToggleMute) },
+                if (state.muted) "Unmute" else "Mute", Color.White, { interact(onToggleMute) },
                 Modifier.align(Alignment.BottomEnd)
                     .then(if (fullScreen) Modifier.windowInsetsPadding(WindowInsets.safeDrawing) else Modifier)
                     .padding(10.dp))
         }
         if (state.status != PlaybackStatus.Playing) {
             Text(statusName, Modifier.align(Alignment.BottomStart).padding(10.dp)
-                .clip(cornerShape(8.dp)).background(AntennaColors.material).padding(6.dp),
+                .clip(RoundedCornerShape(8.dp)).background(AntennaColors.material).padding(6.dp),
                 color = AntennaColors.secondaryLabel, fontSize = spec.t(9f))
         }
         if (showSwipeHint && fullScreen) Text("Swipe up or down to change channel",
             Modifier.align(Alignment.BottomStart).padding(start = 10.dp, bottom = 48.dp)
-                .clip(cornerShape(10.dp)).background(AntennaColors.material).padding(horizontal = 12.dp, vertical = 8.dp),
-            color = AntennaColors.white, fontSize = spec.t(11f))
+                .clip(RoundedCornerShape(10.dp)).background(AntennaColors.material).padding(horizontal = 12.dp, vertical = 8.dp),
+            color = Color.White, fontSize = spec.t(11f))
     }
 }
 
@@ -141,14 +141,14 @@ internal fun HoverBar(
     Row(modifier.background(AntennaColors.material).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(current?.name.orEmpty(), Modifier.widthIn(max = if (fullScreen) 240.dp else 90.dp),
-            color = AntennaColors.white, fontSize = spec.t(12f), fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            color = Color.White, fontSize = spec.t(12f), fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
         HoverMiddle(spec, channels.zip(labels), nowNextText, fullScreen, onPlay, Modifier.weight(1f))
         NativeButton(spec, "Guide", false, onClick = onGuide)
         BarIcon(if (isFavorite) Icons.Filled.Star else Icons.Filled.StarBorder,
             if (isFavorite) "Remove from Favorites" else "Add to Favorites",
-            if (isFavorite) AntennaColors.teal else AntennaColors.white, onToggleFavorite)
+            if (isFavorite) AntennaColors.teal else Color.White, onToggleFavorite)
         BarIcon(if (fullScreen) Icons.Filled.CloseFullscreen else Icons.Filled.OpenInFull,
-            if (fullScreen) "Exit full screen" else "Full screen", AntennaColors.white, onToggleFullScreen)
+            if (fullScreen) "Exit full screen" else "Full screen", Color.White, onToggleFullScreen)
     }
 }
 
@@ -156,7 +156,7 @@ internal fun HoverBar(
 private fun RecentPill(spec: Spec, label: String, onClick: () -> Unit) {
     Box(Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
         Text(label, Modifier.nativeSurface(strong = true).padding(horizontal = 7.dp, vertical = 6.dp),
-            color = AntennaColors.white, fontSize = spec.t(10.5f), fontWeight = FontWeight.Medium, maxLines = 1)
+            color = Color.White, fontSize = spec.t(10.5f), fontWeight = FontWeight.Medium, maxLines = 1)
     }
 }
 
