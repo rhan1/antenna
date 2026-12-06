@@ -10,6 +10,10 @@ MainActor.assumeIsolated {
     let app = NSApplication.shared
     let delegate = AppDelegate(options: options)
     app.delegate = delegate
-    app.setActivationPolicy(options.isSelfTest ? .accessory : .regular)
+    if options.offscreen {
+        let size = options.virtualScreen ?? CGSize(width: 1800, height: 1169)
+        ScreenGeometry.offscreenDisplay = NSRect(x: -30000, y: 0, width: size.width, height: size.height)
+    }
+    app.setActivationPolicy(options.offscreen ? .prohibited : options.isSelfTest ? .accessory : .regular)
     withExtendedLifetime(delegate) { app.run() }
 }

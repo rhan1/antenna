@@ -134,8 +134,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             return
         }
         buildMainMenu()
-        showPlayerWindow(activate: !options.isSelfTest || options.allowsPrimaryDisplayForProof)
-        if options.allowsPrimaryDisplayForProof {
+        showPlayerWindow(activate: !options.offscreen && (!options.isSelfTest || options.allowsPrimaryDisplayForProof))
+        if options.allowsPrimaryDisplayForProof && !options.offscreen {
             // Native menus and key panels need an active app on the explicitly
             // approved primary display. Other self-tests keep their background behavior.
             NSApp.activate()
@@ -149,7 +149,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         } else {
             model.casting.discover()
             model.refreshCatalogIfNeeded()
-            NSApp.activate()
+            if !options.offscreen { NSApp.activate() }
         }
     }
 
@@ -182,6 +182,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     // MARK: Player window
 
     private func initialFrame() -> CGRect {
+        if let display = ScreenGeometry.offscreenDisplay {
+            // --offscreen: the requested size (or the default floating size) near the virtual display's top-left.
+            let size = options.frame?.size ?? CGSize(width: 668, height: 376)
+            return NSRect(x: display.minX + 100, y: display.maxY - 100 - size.height, width: size.width, height: size.height)
+        }
         if let frame = options.frame {
             return options.isSelfTest && options.frameUsesAppKitCoordinates
                 ? frame : ScreenGeometry.appKitRect(fromTopLeft: frame)
@@ -274,7 +279,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         if playerWindow == nil { showPlayerWindow(activate: false) }
         guard let w = playerWindow, let root = rootView else { return }
         let screen = ScreenGeometry.display(containing: w.frame)
-        if options.isSelfTest {
+        if options.isSelfTest, !options.offscreen {
             guard let screen, screen.frame.origin != .zero || options.allowsPrimaryDisplayForProof else {
                 launchErrors.append("Secondary display required for guide proof")
                 return
@@ -285,7 +290,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         if !model.playerController.hasActivePlayback { model.resumeIfStopped() }
         frameBeforeDock = w.frame
         displayBeforeDock = screen?.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber
-        if !g.hasSavedFrame, let screen = screen ?? NSScreen.main { g.center(on: screen) }
+        if let display = ScreenGeometry.offscreenDisplay { g.center(in: display) }
+        else if !g.hasSavedFrame, let screen = screen ?? NSScreen.main { g.center(on: screen) }
         let placeholder = NSView(frame: root.frame)
         w.contentView = placeholder
         root.isDocked = true
@@ -339,7 +345,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         _ = ensureQuickSwitchController()
         let referenceWindow = guideController?.isOpen == true ? guideController?.window : playerWindow
         let screen = referenceWindow.flatMap { ScreenGeometry.display(containing: $0.frame) }
-        if options.isSelfTest {
+        if options.isSelfTest, !options.offscreen {
             guard let screen, screen.frame.origin != .zero || options.allowsPrimaryDisplayForProof else {
                 launchErrors.append("Secondary display required for Quick Switch proof")
                 return
@@ -599,8 +605,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         if let at = options.fullScreenAt, at.isFinite, at >= 0 {
             DispatchQueue.main.asyncAfter(deadline: .now() + at) { [self] in
                 guard options.muted, let window = playerWindow,
-                      let screen = ScreenGeometry.display(containing: window.frame),
-                      screen.frame.origin != .zero || options.allowsPrimaryDisplayForProof else {
+                      options.offscreen || ScreenGeometry.display(containing: window.frame).map({
+                          $0.frame.origin != .zero || options.allowsPrimaryDisplayForProof }) == true else {
                     launchErrors.append("Full-screen hover proof requires muted playback on the secondary display.")
                     return
                 }

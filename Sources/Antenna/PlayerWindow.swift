@@ -25,12 +25,20 @@ final class PlayerWindow: NSWindow {
     }
 
     override var canBecomeKey: Bool { true }
+    /// `--offscreen`: keep the window on the virtual display; AppKit would pull it back onto a real one.
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect {
+        ScreenGeometry.offscreenDisplay != nil ? frameRect : super.constrainFrameRect(frameRect, to: screen)
+    }
     override var canBecomeMain: Bool { true }
 }
 
 // MARK: - Coordinate helpers
 
 enum ScreenGeometry {
+    /// `--offscreen`: the virtual display (AppKit coordinates, far outside every real display) that every window,
+    /// full screen and the guide use instead of an `NSScreen`; nil in normal runs.
+    nonisolated(unsafe) static var offscreenDisplay: NSRect?
+
     /// Height of the primary display (the one at AppKit origin 0,0), used to flip between AppKit and Quartz coordinates.
     static var primaryHeight: CGFloat {
         (NSScreen.screens.first { $0.frame.origin == .zero } ?? NSScreen.screens.first)?.frame.height ?? 0

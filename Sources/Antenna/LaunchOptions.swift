@@ -81,6 +81,10 @@ struct LaunchOptions {
     var filterBar: String?
     /// Review option: `terminal` draws the app in the terminal look (absent = today's).
     var theme: String?
+    /// Background-only runs: no Dock icon, never activates, every window outside all displays (on a virtual display).
+    var offscreen = false
+    /// `--offscreen`: the virtual display's size in points (default 1800×1169).
+    var virtualScreen: CGSize?
 
     var isSelfTest: Bool { selfTestSeconds != nil }
     var allowsPrimaryDisplayForProof: Bool { isSelfTest && muted && allowPrimaryDisplay }
@@ -106,6 +110,12 @@ struct LaunchOptions {
             case "--bat-sheet": o.batSheet = value()
             case "--filterbar": o.filterBar = value()
             case "--theme": o.theme = value()
+            case "--offscreen": o.offscreen = true
+            case "--virtual-screen":
+                if let v = value() {
+                    let p = v.split(separator: ",").compactMap { Double($0.trimmingCharacters(in: .whitespaces)) }
+                    if p.count == 2, p[0] > 0, p[1] > 0 { o.virtualScreen = CGSize(width: p[0], height: p[1]) }
+                }
             case "--cast-menu-at": o.castMenuAt = value().flatMap(Double.init)
             case "--settings-preview": o.settingsPreview = value()
             case "--settings-credentials-phase": o.settingsCredentialsPhase = value()

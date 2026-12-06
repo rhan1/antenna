@@ -44,11 +44,14 @@ final class FullScreenController {
     }
 
     func enter() {
-        guard !isFullScreen, !root.isDocked, window.isVisible,
-              let screen = ScreenGeometry.display(containing: window.frame),
-              !selfTest || allowPrimaryDisplay || screen.frame.origin != .zero else { return }
+        guard !isFullScreen, !root.isDocked, window.isVisible else { return }
+        let virtual = ScreenGeometry.offscreenDisplay
+        let screen = ScreenGeometry.display(containing: window.frame)
+        if virtual == nil {
+            guard let screen, !selfTest || allowPrimaryDisplay || screen.frame.origin != .zero else { return }
+        }
         savedFrame = window.frame
-        savedDisplay = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber
+        savedDisplay = screen?.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber
         savedAspect = window.contentAspectRatio
         savedPresentation = NSApp.presentationOptions
         // This is the same persisted floating frame used by the guide handoff.
@@ -61,7 +64,7 @@ final class FullScreenController {
         // Cover the menu bar and Dock with the window level instead of NSApp.presentationOptions:
         // changing presentation options makes AppKit re-fit every window mid-frame-change and it traps (crash 2026-12-05).
         window.level = NSWindow.Level(rawValue: NSWindow.Level.mainMenu.rawValue + 1)
-        fit(screen)
+        if let virtual { fit(frame: virtual, insets: .init()) } else if let screen { fit(screen) }
         onChange(true)
     }
 
@@ -91,7 +94,7 @@ final class FullScreenController {
     }
 
     private func fitDisplay() {
-        guard isFullScreen,
+        guard isFullScreen, ScreenGeometry.offscreenDisplay == nil,
               let screen = NSScreen.screens.first(where: {
                   ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber) == savedDisplay
               }) ?? ScreenGeometry.display(containing: window.frame),
@@ -99,9 +102,11 @@ final class FullScreenController {
         fit(screen)
     }
 
-    private func fit(_ screen: NSScreen) {
-        root.fullScreenSafeInsets = screen.safeAreaInsets
-        window.setFrame(screen.frame, display: true, animate: false)
+    private func fit(_ screen: NSScreen) { fit(frame: screen.frame, insets: screen.safeAreaInsets) }
+
+    private func fit(frame: NSRect, insets: NSEdgeInsets) {
+        root.fullScreenSafeInsets = insets
+        window.setFrame(frame, display: true, animate: false)
         root.needsLayout = true
         root.layoutSubtreeIfNeeded()
     }

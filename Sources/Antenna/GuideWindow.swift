@@ -17,6 +17,10 @@ private final class GuideWindow: NSWindow {
         super.sendEvent(event)
     }
     override func cancelOperation(_ sender: Any?) { performClose(sender) }
+    /// `--offscreen`: keep the window on the virtual display; AppKit would pull it back onto a real one.
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect {
+        ScreenGeometry.offscreenDisplay != nil ? frameRect : super.constrainFrameRect(frameRect, to: screen)
+    }
 }
 
 @MainActor
@@ -37,8 +41,9 @@ final class GuideWindowController: NSObject, NSWindowDelegate {
     /// False until the window has a remembered frame; the first open then centers it on the player's display.
     private(set) var hasSavedFrame = false
 
-    func center(on screen: NSScreen) {
-        let v = screen.visibleFrame
+    func center(on screen: NSScreen) { center(in: screen.visibleFrame) }
+
+    func center(in v: NSRect) {
         let f = window.frame
         window.setFrameOrigin(NSPoint(x: (v.midX - f.width / 2).rounded(), y: (v.midY - f.height / 2).rounded()))
     }

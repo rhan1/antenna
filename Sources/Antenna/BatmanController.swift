@@ -189,7 +189,7 @@ final class BatmanController: NSObject {
         window = wall
         layoutGrid()
         if options.isSelfTest { wall.orderFrontRegardless(); wall.makeKey() }
-        else { wall.makeKeyAndOrderFront(nil); NSApp.activate() }
+        else { wall.makeKeyAndOrderFront(nil); if ScreenGeometry.offscreenDisplay == nil { NSApp.activate() } }
         wall.makeFirstResponder(content)
         let timer = Timer(timeInterval: 5, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
