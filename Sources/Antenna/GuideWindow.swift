@@ -434,26 +434,17 @@ struct GuideFilterBar: View {
     var onHeightChange: (CGFloat) -> Void
 
     var body: some View {
+        // ONE row, always (owner request 2026-12-07: no two-row bar, no stretched search field).
+        // Narrow window: the count drops first; narrower still, the row scrolls sideways.
         ViewThatFits(in: .horizontal) {
-            HStack(spacing: 8) {
-                search
-                toggles; menus; hideUnavailable
-                Spacer(minLength: 6)
-                count
-            }
-            .fixedSize(horizontal: false, vertical: true)
-            .background(heightReader)
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 8) {
-                    search
-                    toggles
-                    Spacer(minLength: 6)
-                    count
-                }
-                HStack(spacing: 8) {
-                    menus; hideUnavailable
-                    Spacer(minLength: 0)
-                }
+            HStack(spacing: 8) { search; toggles; menus; hideUnavailable; Spacer(minLength: 6); count }
+                .fixedSize(horizontal: false, vertical: true)
+                .background(heightReader)
+            HStack(spacing: 8) { search; toggles; menus; hideUnavailable; Spacer(minLength: 0) }
+                .fixedSize(horizontal: false, vertical: true)
+                .background(heightReader)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) { search; toggles; menus; hideUnavailable; count }
             }
             .fixedSize(horizontal: false, vertical: true)
             .background(heightReader)
@@ -470,17 +461,15 @@ struct GuideFilterBar: View {
         }
     }
 
+    /// Same height, corner and fill as the filter buttons beside it; a fixed width (nobody types an essay here).
     private var search: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 5) {
             Image(systemName: "magnifyingglass").foregroundStyle(.white.opacity(0.5))
             TextField("Search channels", text: $guide.filter.searchText)
                 .textFieldStyle(.plain)
-                .font(.system(size: 13))
         }
-        .padding(.horizontal, 10)
-        .frame(minWidth: 180, maxWidth: 300, minHeight: 30)
-        .background(RoundedRectangle(cornerRadius: 8).fill(.white.opacity(0.08)))
-        .layoutPriority(1)
+        .frame(width: 180, alignment: .leading)
+        .chrome(.filter)
     }
 
     @ViewBuilder private var toggles: some View {
