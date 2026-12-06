@@ -50,7 +50,23 @@ final class BatmanController: NSObject {
     private var screenObserver: NSObjectProtocol?
     private var governor = BandwidthGovernor(tileCount: 0)
     private var governorTimer: Timer?
-    private var playableCache: [String: Bool] = [:]
+    private enum LiveStatus: Sendable, Equatable { case ok, blocked(Int), dead }
+    private var playableCache: [String: LiveStatus] = [:]
+    private var routePool: RegionRoutePool?
+    private var slots: [Int: BatmanSlot] = [:]
+    private var failedIDs = Set<String>()
+    private var sessionOverrides: [Int: String] = [:]
+    private var replacementTasks: [Int: Task<Void, Never>] = [:]
+    private struct Replacement {
+        let index: Int
+        let from: String
+        let to: String
+        let failedAt: Date
+        var seconds: Double = -1
+        var fields: [String: Any] { ["index": index, "from": from, "to": to, "seconds": seconds] }
+    }
+    private var replacements: [Replacement] = []
+    private var deadTileHookApplied = false
     private var resolutionTask: Task<Void, Never>?
     private var resolutionGeneration = 0
     private var sessionGeneration = 0
@@ -131,6 +147,14 @@ final class BatmanController: NSObject {
         audibleIndex = nil; enlargedIndex = nil
         governor = BandwidthGovernor(tileCount: 0)
         sessionGeneration += 1
+        deadTileHookApplied = false
+        if options.isSelfTest, let ids = options.batmanLineup {
+            model.prefs.batmanOverrides = Dictionary(uniqueKeysWithValues: ids.enumerated().map { ($0.offset, $0.element) })
+        }
+        playableCache = [:]; slots = [:]; failedIDs = []; replacements = []; sessionOverrides = [:]
+        if let provider = model.regionRouter.provider {
+            routePool = RegionRoutePool(provider: provider, settings: model.regionRouter.settings, country: CurrentCountryProvider())
+        }
         if options.isSelfTest && options.batmanCaptions { model.prefs.batmanCaptions = true }
         if !model.casting.isActive { model.playerController.stop() }
         resumeChannelOnExit = nil
@@ -189,11 +213,13 @@ final class BatmanController: NSObject {
         sessionGeneration += 1
         resolutionGeneration += 1
         resolutionTask?.cancel(); resolutionTask = nil
+        replacementTasks.values.forEach { $0.cancel() }; replacementTasks = [:]
         governorTimer?.invalidate(); governorTimer = nil
         replacementSwitcher?.close(); replacementSwitcher = nil
         stopTranscription()
         tiles.forEach { $0.stop(); $0.removeFromSuperview() }
         tiles = []
+        routePool?.releaseAll(); routePool = nil
         wall.orderOut(nil)
         wall.close()
         wall.handleKey = nil
@@ -251,6 +277,13 @@ final class BatmanController: NSObject {
                 guard let self else { return }
                 self.applyCaps(self.governor.noteStall(index, at: Date()))
             }
+            tile.onExhausted = { [weak self] in self?.replaceExhausted($0) }
+            tile.onPlaying = { [weak self] in self?.replacementPlaying($0) }
+            tile.onReleaseRoute = { [weak self] in self?.routePool?.release("tile-\(index)") }
+            tile.resolveURL = { [weak self] channel, stream, status in
+                guard let self, self.isActive else { return (stream.url, nil, "Route canceled") }
+                return await self.resolveURL(index: index, channel: channel, stream: stream, directFailureStatus: status)
+            }
             tile.onCaptionAvailabilityChanged = { [weak self] _ in self?.updateTranscription() }
             tile.contextMenu = { [weak self] in self?.menu(for: index) ?? NSMenu() }
             root.addSubview(tile)
@@ -277,6 +310,7 @@ final class BatmanController: NSObject {
     }
 
     private func resolveLineup() {
+        replacementTasks.values.forEach { $0.cancel() }; replacementTasks = [:]
         resolutionTask?.cancel()
         resolutionGeneration += 1
         let generation = resolutionGeneration
@@ -300,11 +334,11 @@ final class BatmanController: NSObject {
             let ids = Set(BatmanLineup.defaultEntries.map(\.id) + Array(model.prefs.batmanOverrides.values))
             var probes: [(String, StreamSource)] = []
             for id in ids.sorted() where playableCache[id] == nil {
-                if let channel = model.channel(id: id), !model.isChannelUnavailable(channel),
+                if let channel = model.channel(id: id),
                    let stream = MPVEnginePolicy.streams(for: channel, mpvAvailable: false).first { probes.append((id, stream)) }
             }
             let session = liveSession
-            await withTaskGroup(of: (String, Bool).self) { group in
+            await withTaskGroup(of: (String, LiveStatus).self) { group in
                 var next = 0
                 func enqueue() {
                     let (id, stream) = probes[next]
@@ -319,17 +353,20 @@ final class BatmanController: NSObject {
                 }
             }
             guard !Task.isCancelled, isActive, generation == resolutionGeneration else { return }
-            let resolved = BatmanLineup.resolve(count: tiles.count, overrides: model.prefs.batmanOverrides,
+            let overrides = model.prefs.batmanOverrides.merging(sessionOverrides) { _, session in session }
+            let resolved = BatmanLineup.resolve(count: tiles.count, overrides: overrides,
                 isPlayable: { id in
-                    guard self.playableCache[id] == true, let channel = self.model.channel(id: id),
-                          !self.model.isChannelUnavailable(channel) else { return false }
+                    guard let channel = self.model.channel(id: id), self.isPlayable(channel) else { return false }
                     return !MPVEnginePolicy.streams(for: channel, mpvAvailable: false).isEmpty
                 }, regionFor: { id in
+                    if let entry = BatmanLineup.defaultEntries.first(where: { $0.id == id }) { return entry.region }
                     guard let country = self.model.channel(id: id)?.country else { return nil }
                     return self.model.catalog.countries.first { $0.code == country }?.name
                 }, languageFor: { _ in nil })
+            slots = Dictionary(uniqueKeysWithValues: resolved.slots.map { ($0.index, $0) })
             skipped = resolved.skipped
             BatmanProof.event("lineup resolved: \(resolved.slots.count) slots, skipped \(resolved.skipped)")
+            scheduleDeadTileHook()
             let assigned = Set(resolved.slots.map(\.index))
             for slot in resolved.slots {
                 guard tiles.indices.contains(slot.index), let channel = model.channel(id: slot.id) else { continue }
@@ -346,15 +383,105 @@ final class BatmanController: NSObject {
         }
     }
 
-    nonisolated private static func checkLive(_ stream: StreamSource, session: URLSession) async -> Bool {
+    nonisolated private static func checkLive(_ stream: StreamSource, session: URLSession) async -> LiveStatus {
         var request = URLRequest(url: stream.url, timeoutInterval: 4)
         request.httpMethod = "GET"
         request.allHTTPHeaderFields = stream.httpHeaders
         do {
             let (data, response) = try await session.data(for: request)
-            guard let response = response as? HTTPURLResponse, (200..<300).contains(response.statusCode) else { return false }
-            return AvailabilityPolicy.isValidPlaylist(data)
-        } catch { return false }
+            guard let response = response as? HTTPURLResponse else { return .dead }
+            if [401, 403, 451].contains(response.statusCode) { return .blocked(response.statusCode) }
+            return (200..<300).contains(response.statusCode) && AvailabilityPolicy.isValidPlaylist(data) ? .ok : .dead
+        } catch { return .dead }
+    }
+
+    private func canRoute(_ channel: Channel) -> Bool {
+        routePool != nil && model.regionRouter.settings.mode(forChannel: channel.id) != .off
+            && !(model.regionRouter.provider is SystemVPNProvider) && channel.country?.count == 2
+    }
+
+    private func availabilityBlocked(_ channel: Channel) -> Bool {
+        model.availability.status(for: channel) == .blocked || channel.streams.contains { stream in
+            model.streamAvailability(channel, stream: stream).contains {
+                $0.status == .blocked || $0.labels.contains { $0.lowercased().contains("geo-blocked") || $0.lowercased().contains("geo blocked") }
+            }
+        }
+    }
+
+    private func isPlayable(_ channel: Channel) -> Bool {
+        guard let status = playableCache[channel.id] else { return false }
+        if status == .ok { return true }
+        if case .blocked = status { return canRoute(channel) }
+        return availabilityBlocked(channel) && canRoute(channel)
+    }
+
+    private func resolveURL(index: Int, channel: Channel, stream: StreamSource,
+                            directFailureStatus: Int?) async -> (url: URL, country: String?, failure: String?) {
+        var blocked = directFailureStatus
+        if case .blocked(let code) = playableCache[channel.id] { blocked = code }
+        // A successful live probe wins over stale availability labels, as in RegionRoutingPolicy.
+        let availabilityNeedsRoute = playableCache[channel.id] != .ok && availabilityBlocked(channel)
+        let needsRoute = blocked != nil || availabilityNeedsRoute
+            || model.regionRouter.settings.mode(forChannel: channel.id) == .always
+        guard needsRoute else { return (stream.url, nil, nil) }
+        guard let routePool else {
+            return (stream.url, nil, playableCache[channel.id] == .ok ? nil : "Not available in your region")
+        }
+        let result = await routePool.playableURL(key: "tile-\(index)", for: stream, channel: channel,
+            streams: model.streamAvailability(channel, stream: stream),
+            directFailureStatus: blocked ?? (availabilityNeedsRoute ? 403 : nil))
+        switch result.route.route {
+        case .direct: return (stream.url, nil, result.route.failure)
+        case .viaProxy(let cc): return (result.url, cc, result.route.failure)
+        default: return (stream.url, nil, "Not available in your region")
+        }
+    }
+
+    private func replaceExhausted(_ index: Int) {
+        guard isActive, tiles.indices.contains(index), replacementTasks[index] == nil,
+              let old = tiles[index].channel else { return }
+        let failedAt = Date(), generation = sessionGeneration, resolution = resolutionGeneration
+        failedIDs.insert(old.id)
+        routePool?.release("tile-\(index)")
+        let region = slots[index]?.region ?? "Custom"
+        let entries = BatmanLineup.replacementEntries(region: region,
+            excluding: Array(failedIDs) + tiles.compactMap { $0.channel?.id })
+        replacementTasks[index] = Task { [weak self] in
+            guard let self else { return }
+            defer { if sessionGeneration == generation, resolutionGeneration == resolution { replacementTasks[index] = nil } }
+            for entry in entries {
+                guard !Task.isCancelled, isActive, sessionGeneration == generation,
+                      resolutionGeneration == resolution, tiles.indices.contains(index), tiles[index].channel?.id == old.id else { return }
+                guard !failedIDs.contains(where: { BatmanLineup.sameChannel($0, entry.id) }),
+                      !tiles.contains(where: { $0.index != index && BatmanLineup.sameChannel($0.channel?.id ?? "", entry.id) }),
+                      let channel = model.channel(id: entry.id),
+                      let stream = MPVEnginePolicy.streams(for: channel, mpvAvailable: false).first else { continue }
+                if playableCache[entry.id] == nil { playableCache[entry.id] = await Self.checkLive(stream, session: liveSession) }
+                // Another slot or a manual lineup change may have claimed this channel while probing.
+                guard !Task.isCancelled, isActive, sessionGeneration == generation, resolutionGeneration == resolution,
+                      tiles.indices.contains(index), tiles[index].channel?.id == old.id else { return }
+                guard isPlayable(channel), !failedIDs.contains(where: { BatmanLineup.sameChannel($0, entry.id) }),
+                      !tiles.contains(where: { $0.index != index && BatmanLineup.sameChannel($0.channel?.id ?? "", entry.id) }) else { continue }
+                sessionOverrides[index] = channel.id
+                slots[index] = BatmanSlot(index: index, id: entry.id, region: entry.region, language: entry.language, isOverride: false)
+                replacements.append(Replacement(index: index, from: old.id, to: channel.id, failedAt: failedAt))
+                BatmanProof.event("tile \(index) replaced \(old.id) -> \(channel.id) (\(entry.region))")
+                let flag = model.catalog.countries.first { $0.code == channel.country }?.flag ?? ""
+                tiles[index].load(channel, language: entry.language, flag: flag, captions: model.prefs.batmanCaptions)
+                tiles[index].peakBitrate = governor.cap(for: index)
+                applyAudio(); updateTranscription()
+                return
+            }
+            guard !Task.isCancelled, tiles.indices.contains(index) else { return }
+            tiles[index].markUnavailable()
+        }
+    }
+
+    private func replacementPlaying(_ index: Int) {
+        guard tiles.indices.contains(index), let row = replacements.lastIndex(where: {
+            $0.index == index && $0.to == tiles[index].channel?.id && $0.seconds < 0
+        }) else { return }
+        replacements[row].seconds = Date().timeIntervalSince(replacements[row].failedAt)
     }
 
     private func applyCaps(_ indices: [Int]) {
@@ -512,7 +639,10 @@ final class BatmanController: NSObject {
     }
 
     @objc private func captionsItem(_ sender: Any?) { toggleCaptions() }
-    @objc private func resetLineup(_ sender: Any?) { model.prefs.batmanOverrides = [:]; resolveLineup() }
+    @objc private func resetLineup(_ sender: Any?) {
+        sessionOverrides = [:]; failedIDs = []
+        model.prefs.batmanOverrides = [:]; resolveLineup()
+    }
     @objc private func replaceChannel(_ sender: NSMenuItem) { showQuickSwitch(for: sender.tag) }
 
     func showQuickSwitch(for requestedIndex: Int? = nil) {
@@ -523,6 +653,8 @@ final class BatmanController: NSObject {
         replacementSwitcher = switcher
         switcher.onPick = { [weak self] channel in
             guard let self, self.isActive, self.sessionGeneration == generation else { return }
+            self.sessionOverrides.removeValue(forKey: index)
+            self.failedIDs = self.failedIDs.filter { !BatmanLineup.sameChannel($0, channel.id) }
             var overrides = self.model.prefs.batmanOverrides
             for (other, id) in overrides where other != index && BatmanLineup.sameChannel(id, channel.id) {
                 overrides.removeValue(forKey: other)
@@ -532,6 +664,23 @@ final class BatmanController: NSObject {
             self.resolveLineup()
         }
         switcher.show(on: screen, level: NSWindow.Level(rawValue: NSWindow.Level.mainMenu.rawValue + 2))
+    }
+
+    private func scheduleDeadTileHook() {
+        guard options.isSelfTest, !deadTileHookApplied, let index = options.batmanDeadTile else { return }
+        let session = sessionGeneration, resolution = resolutionGeneration
+        DispatchQueue.main.asyncAfter(deadline: .now() + 6) { [weak self] in
+            guard let self, self.isActive, self.sessionGeneration == session,
+                  self.resolutionGeneration == resolution, !self.deadTileHookApplied,
+                  self.tiles.indices.contains(index), var channel = self.tiles[index].channel else { return }
+            self.deadTileHookApplied = true
+            channel.streams = [StreamSource(url: URL(string: "http://127.0.0.1:9/batman-dead.m3u8")!)]
+            BatmanProof.event("dead-tile hook on \(index)")
+            let tile = self.tiles[index]
+            let flag = self.model.catalog.countries.first { $0.code == channel.country }?.flag ?? ""
+            tile.load(channel, language: tile.language, flag: flag, captions: self.model.prefs.batmanCaptions)
+            self.applyAudio(); self.updateTranscription()
+        }
     }
 
     private func scheduleProofActions() {
@@ -559,10 +708,19 @@ final class BatmanController: NSObject {
     private func captureProof() {
         guard let window, let root else { return }
         var fields = proof.snapshot
+        fields["batmanReplacements"] = replacements.map(\.fields)
         fields["batmanTiles"] = tiles.count
         fields["batmanGrid"] = [grid.columns, grid.rows]
         fields["batmanTileIDs"] = tiles.map { $0.channel?.id ?? "" }
         fields["batmanSkipped"] = skipped
+        fields["batmanRoutesPerTile"] = Dictionary(uniqueKeysWithValues: tiles.compactMap { tile in
+            tile.routeCountry.map { (String(tile.index), $0) }
+        })
+        fields["batmanRoutedRelayKeys"] = routePool?.runningKeys ?? []
+        fields["batmanRelayPorts"] = Dictionary<String, Int>(uniqueKeysWithValues: tiles.compactMap { tile in
+            guard tile.routeCountry != nil, let port = (tile.player.currentItem?.asset as? AVURLAsset)?.url.port else { return nil }
+            return (String(tile.index), port)
+        })
         fields["batmanTilesPlaying"] = tiles.filter(\.isPlaying).count
         fields["batmanAdvancedPerTile"] = Dictionary(uniqueKeysWithValues: tiles.map { (String($0.index), ($0.secondsAdvanced * 10).rounded()/10) })
         fields["batmanTilesUnavailable"] = tiles.filter(\.unavailable).map(\.index)

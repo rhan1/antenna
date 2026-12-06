@@ -48,8 +48,17 @@ final class BatmanTileView: NSView, AVPlayerItemLegibleOutputPushDelegate {
     private var captionsEnabled = false
     private var legibleGroup: AVMediaSelectionGroup?
     private var legibleOutput: AVPlayerItemLegibleOutput?
+    private(set) var routeCountry: String?
+    private var routeTask: Task<Void, Never>?
+    private var loadGeneration = 0
+    var resolveURL: ((Channel, StreamSource, _ directFailureStatus: Int?) async -> (url: URL, country: String?, failure: String?))?
+    var onReleaseRoute: (() -> Void)?
     private var captionTask: Task<Void, Never>?
     private var startupTimer: Timer?
+    private var stallTimer: Timer?
+    private var exhausted = false
+    var onExhausted: ((Int) -> Void)?
+    var onPlaying: ((Int) -> Void)?
     private var retryTimer: Timer?
     private var statusObserver: NSKeyValueObservation?
     private var timeObserver: NSKeyValueObservation?
@@ -113,8 +122,11 @@ final class BatmanTileView: NSView, AVPlayerItemLegibleOutputPushDelegate {
             let status = p.timeControlStatus
             Task { @MainActor in
                 guard let self, !self.stopped, let item, self.player.currentItem === item else { return }
+                if status != .waitingToPlayAtSpecifiedRate { self.stallTimer?.invalidate(); self.stallTimer = nil }
                 if status == .playing {
+                    let first = !self.hadPlayed
                     self.hadPlayed = true
+                    if first { self.onPlaying?(self.index) }
                     if self.firstPlayingMediaTime == nil {
                         let time = self.player.currentTime().seconds
                         if time.isFinite {
@@ -223,6 +235,11 @@ final class BatmanTileView: NSView, AVPlayerItemLegibleOutputPushDelegate {
     }
 
     private func detachItem() {
+        stallTimer?.invalidate(); stallTimer = nil
+        loadGeneration += 1
+        routeTask?.cancel(); routeTask = nil
+        routeCountry = nil
+        onReleaseRoute?()
         startupTimer?.invalidate(); startupTimer = nil
         captionTask?.cancel(); captionTask = nil
         statusObserver = nil
@@ -245,14 +262,27 @@ final class BatmanTileView: NSView, AVPlayerItemLegibleOutputPushDelegate {
     private func loadStream() {
         guard !stopped else { return }
         detachItem()
-        guard streams.indices.contains(streamIndex) else { markUnavailable(); return }
+        exhausted = false
+        guard streams.indices.contains(streamIndex) else { exhaust(); return }
         unavailable = false
         unavailableLabel.isHidden = true
         let stream = streams[streamIndex]
+        let generation = loadGeneration
+        routeTask = Task { [weak self] in
+            guard let self, let channel = self.channel else { return }
+            let resolved = await self.resolveURL?(channel, stream, nil) ?? (url: stream.url, country: nil, failure: nil)
+            guard !Task.isCancelled, !self.stopped, generation == self.loadGeneration else { return }
+            if let failure = resolved.failure { self.fail(failure); return }
+            self.routeCountry = resolved.country
+            self.loadAsset(stream, url: resolved.url)
+        }
+    }
+
+    private func loadAsset(_ stream: StreamSource, url: URL) {
         var options: [String: Any] = [:]
         if let ua = stream.userAgent, !ua.isEmpty { options[AVURLAssetHTTPUserAgentKey] = ua }
         if !stream.httpHeaders.isEmpty { options["AVURLAssetHTTPHeaderFieldsKey"] = stream.httpHeaders }
-        let asset = AVURLAsset(url: stream.url, options: options)
+        let asset = AVURLAsset(url: url, options: routeCountry == nil ? options : [:])
         let item = AVPlayerItem(asset: asset)
         statusObserver = item.observe(\.status, options: [.new]) { [weak self] item, _ in
             guard item.status == .failed else { return }
@@ -318,6 +348,14 @@ final class BatmanTileView: NSView, AVPlayerItemLegibleOutputPushDelegate {
         loadStream()
     }
 
+    private func exhaust() {
+        guard !stopped, !exhausted else { return }
+        exhausted = true
+        detachItem()
+        onCaptionAvailabilityChanged?(index)
+        if let onExhausted { onExhausted(index) } else { markUnavailable() }
+    }
+
     func markUnavailable() {
         detachItem()
         unavailable = true
@@ -337,6 +375,18 @@ final class BatmanTileView: NSView, AVPlayerItemLegibleOutputPushDelegate {
     }
 
     private func noteStall() {
+        if hadPlayed, player.timeControlStatus == .waitingToPlayAtSpecifiedRate, stallTimer == nil {
+            let generation = loadGeneration
+            let timer = Timer(timeInterval: 30, repeats: false) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self, generation == self.loadGeneration, self.hadPlayed,
+                          self.player.timeControlStatus == .waitingToPlayAtSpecifiedRate else { return }
+                    self.exhaust()
+                }
+            }
+            stallTimer = timer
+            RunLoop.main.add(timer, forMode: .common)
+        }
         let now = Date()
         // AVFoundation commonly sends KVO and a notification for the same stall.
         guard lastStall.map({ now.timeIntervalSince($0) > 0.5 }) ?? true else { return }

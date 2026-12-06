@@ -48,6 +48,8 @@ final class BatmanProof {
     var errors: [String] = []
     var snapshot: [String: Any] = [
         "batmanTiles": 0, "batmanGrid": [0, 0], "batmanTileIDs": [String](),
+        "batmanRoutesPerTile": [String: String](), "batmanRoutedRelayKeys": [String](),
+        "batmanRelayPorts": [String: Int](), "batmanReplacements": [[String: Any]](),
         "batmanSkipped": [String](), "batmanTilesPlaying": 0,
         "batmanAdvancedPerTile": [String: Double](), "batmanTilesUnavailable": [Int](),
         "batmanAudibleIndex": -1, "batmanEnlargedIndex": -1,
