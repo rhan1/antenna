@@ -295,24 +295,42 @@ struct GuideHeaderView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
+    /// One row of header buttons, or two rows when the window is too narrow for one (labels never wrap).
     private func buttons(for c: Channel) -> some View {
-        HStack(spacing: 10) {
-            let fav = app.isFavorite(c.id)
-            Button { app.toggleFavorite(c.id) } label: {
-                Label(fav ? "Favorited" : "Favorite", systemImage: fav ? "star.fill" : "star")
-                    .chrome(.header, active: fav)
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 10) { favoriteButton(c); popOutButton; castButton; batmanButton }
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 10) { favoriteButton(c); popOutButton }
+                HStack(spacing: 10) { castButton; batmanButton }
             }
-            .chromeButton()
-            Button(action: popOut) {
-                Text("Pop out player")
-                    .chrome(.header)
-            }
-            .chromeButton()
-            CastButton(session: app.casting, showsTitle: true, isSelfTest: app.isSelfTest)
-                .frame(width: 64, height: 26)
-                .background(ChromeBackground(role: .header))
-            BatmanButton(action: toggleBatman, inHeader: true)
         }
+    }
+
+    private func favoriteButton(_ c: Channel) -> some View {
+        let fav = app.isFavorite(c.id)
+        return Button { app.toggleFavorite(c.id) } label: {
+            Label(fav ? "Favorited" : "Favorite", systemImage: fav ? "star.fill" : "star")
+                .chrome(.header, active: fav)
+        }
+        .chromeButton()
+    }
+
+    private var popOutButton: some View {
+        Button(action: popOut) {
+            Text("Pop out player")
+                .chrome(.header)
+        }
+        .chromeButton()
+    }
+
+    private var castButton: some View {
+        CastButton(session: app.casting, showsTitle: true, isSelfTest: app.isSelfTest)
+            .frame(width: 64, height: 26)
+            .background(ChromeBackground(role: .header))
+    }
+
+    private var batmanButton: some View {
+        BatmanButton(action: toggleBatman, inHeader: true)
     }
 
     /// Selected program (if any) and every channel fact; replaces the now-playing text until deselected.

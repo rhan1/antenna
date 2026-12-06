@@ -5,7 +5,9 @@ A small native live TV app for Mac and Android tablets. See [Android tablets](#a
 
 Swift, SwiftUI + AppKit + AVFoundation. macOS 26. When mpv is installed, a second engine (libmpv) plays what the Mac player cannot, including 4K streams.
 
-![The guide: live picture docked above a TV-style grid of US news channels](docs/shots/guide-default.png)
+The design follows Apple's Human Interface Guidelines: standard macOS-style buttons (rounded rectangles; teal with black text when a button is on), pop-up menus with up-down arrows, the macOS text sizes, and Liquid Glass only on the hover bar that floats over the video. The Android tablet app uses the same layout, colors and buttons, sized for touch.
+
+![The Mac guide: live picture docked above a TV-style grid of US news channels](docs/shots/guide-default.png)
 
 ## Mac features
 
@@ -33,7 +35,14 @@ To update later: `git pull && scripts/build.sh && cp -R build/Antenna.app /Appli
 
 Requires Android 10 (API 29) or newer. Built and tested on an Android 16 tablet.
 
-The tablet app includes a program guide, a type-to-filter country picker, favorites, a full-quality player including 4K where the device can decode it, and automatic return to the last channel you watched.
+The tablet app looks and works like the Mac app, adapted for touch: the same guide layout (live picture top-left, channel details and UP NEXT beside it, filters, and the channel grid with a red now line), the same buttons and colors, and every control at least 48 dp. It includes favorites, a full-quality player including 4K where the device can decode it, and automatic return to the last channel you watched.
+
+- **Filters** scroll sideways in one row; the gear at the end opens Settings.
+- **Country** opens a sheet from the bottom with the search field ready: type a few letters (or a code like UK) and press Enter for the top match.
+- **Top bar:** tap the picture to show the channel name, Now/Next, your recent channels, Guide, the favorite star and full screen. It hides after six seconds. In full screen it shows Now/Next and as many recent channels as fit, as on the Mac.
+- **Full screen:** swipe up or down on the picture to change to the next or previous channel in the guide (a hint appears the first time).
+
+![The Android tablet guide, landscape](docs/shots/tablet-guide.png)
 
 ### Build and install
 
@@ -112,7 +121,7 @@ For 4K and non-HLS streams: `brew install mpv`, then `scripts/build.sh`.
 
 ## Batman mode
 
-Press **Cmd-B**, click the bat button in the hover bar (left of Cast) or in the guide header, or choose **View > Batman Mode** (also in the Dock menu) to cover the whole display the player is on with live news channels, edge to edge: as many tiles as the screen allows (up to 25), touching each other and the screen edges. Each tile fills its space, trimming a sliver of the picture instead of showing black bars. The default lineup takes the main news channel of each region in turn (United States, United Kingdom, France, the Middle East, Africa, Germany, Europe, East Asia, India, Southeast Asia, Canada, Oceania, Latin America, Turkey) before adding second channels. A channel that does not answer is replaced by the next one from the same region.
+Press **Cmd-B**, click the bat button (the bat symbol, no label) in the hover bar (left of Cast) or in the guide header, or choose **View > Batman Mode** (also in the Dock menu) to cover the whole display the player is on with live news channels, edge to edge: as many tiles as the screen allows (up to 25), touching each other and the screen edges. Each tile fills its space, trimming a sliver of the picture instead of showing black bars. The default lineup takes the main news channel of each region in turn (United States, United Kingdom, France, the Middle East, Africa, Germany, Europe, East Asia, India, Southeast Asia, Canada, Oceania, Latin America, Turkey) before adding second channels. A channel that does not answer is replaced by the next one from the same region.
 
 - **Sound:** every tile starts muted. Click a tile to hear it (a thin teal border marks it); click it again to mute it. Up/Down change its volume.
 - **Enlarge:** double-click a tile to fill the screen with it at full quality; double-click again or press Esc to return to the wall.
@@ -193,7 +202,7 @@ To remove cached data and saved proxy credentials, quit Antenna and delete its f
 build/Antenna.app/Contents/MacOS/Antenna --self-test 30 --muted [--channel <id or URL>] [--frame x,y,w,h] --out result.json
 ```
 
-Launches normally but muted, plays for the given seconds, writes `{playing, presentationWidth, presentationHeight, secondsAdvanced, muted, windowLevel, frame, cornerRadius, channel, errors, …}` and exits 0. An exact `--channel <id>` waits for the catalog; an unknown ID records an error and exits nonzero. `--channel-name` prefers a catalog row with a country over a title-only stream row with the same name. It uses a temporary defaults suite (or `--defaults-suite <name>`) and a temporary data folder (or `--data-dir <dir>`). Credentials default to that isolated data folder; only an explicit `--credentials-file <path>` selects a file elsewhere. Test hooks: `--pointer x,y` (a simulated pointer position in the window, top-left origin), `--capture <png> [--capture-at <s>]`, `--open-guide`, `--filter-country <code>`, `--favorites-only`, `--select-row <n>`, `--click-row <n>`, `--filter-category <id>`, `--hide-unavailable on|off`, `--check-availability` (explicitly enables background checks in self-test), `--guide-size w,h`, `--pop-out-at <s>`, `--quick-switch <text>`, `--shot <png> [--shot-at <s>]` (the app's own window image), `--show-browser [--browser-search <text>] [--capture-browser <png>]` (round-1 names, now open the guide), `--dump-menus <txt>`, `--refresh-catalog`, `--offline-catalog`.
+Launches normally but muted, plays for the given seconds, writes `{playing, presentationWidth, presentationHeight, secondsAdvanced, muted, windowLevel, frame, cornerRadius, channel, errors, …}` and exits 0. An exact `--channel <id>` waits for the catalog; an unknown ID records an error and exits nonzero. `--channel-name` prefers a catalog row with a country over a title-only stream row with the same name. It uses a temporary defaults suite (or `--defaults-suite <name>`) and a temporary data folder (or `--data-dir <dir>`). Credentials default to that isolated data folder; only an explicit `--credentials-file <path>` selects a file elsewhere. Test hooks: `--pointer x,y` (a simulated pointer position in the window, top-left origin), `--capture <png> [--capture-at <s>]`, `--open-guide`, `--filter-country <code>`, `--favorites-only`, `--select-row <n>`, `--click-row <n>`, `--filter-category <id>`, `--hide-unavailable on|off`, `--check-availability` (explicitly enables background checks in self-test), `--guide-size w,h`, `--pop-out-at <s>`, `--quick-switch <text>`, `--country-picker <text>` (opens the guide's country picker with the text typed; the guide `--shot` includes it), `--batman-menu <tile> --batman-menu-shot <png> [--batman-menu-at <s>]` (with `--batman`: opens a tile's menu and writes the wall with the menu), `--shot <png> [--shot-at <s>]` (the app's own window image; use `--capture` for the floating player, whose Liquid Glass bar only the window server can draw), `--show-browser [--browser-search <text>] [--capture-browser <png>]` (round-1 names, now open the guide), `--dump-menus <txt>`, `--refresh-catalog`, `--offline-catalog`.
 
 Guide, Quick Switch, and full-screen proofs require a secondary display. Pass `--frame` with coordinates on that display; a missing secondary display produces a proof error instead of moving the proof onto the primary screen. For an explicitly approved run on the built-in display, add `--allow-primary-display` together with `--self-test`, `--muted`, and a frame inside that display.
 

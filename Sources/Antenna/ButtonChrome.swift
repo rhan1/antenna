@@ -43,7 +43,11 @@ struct ChromeLabel: ViewModifier {
     }
 
     @ViewBuilder func body(content: Content) -> some View {
+        // Chrome labels never wrap: a narrow window shortens the row around them, not the words inside.
+        // Picker rows keep their full width (their highlight spans the list).
         let text = content.font(font)
+            .lineLimit(1)
+            .fixedSize(horizontal: role != .row, vertical: false)
             .padding(.horizontal, padding.h).padding(.vertical, padding.v)
             .contentShape(Rectangle())
             .background(ChromeBackground(role: role, active: active, scale: scale))
