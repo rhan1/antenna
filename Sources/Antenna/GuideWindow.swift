@@ -435,11 +435,10 @@ struct GuideHeaderView: View {
 
 // MARK: - Filter row
 
-/// Review option (`--filterbar A|B|C`): where the channel count sits and how the filter row is laid out; nil = today's.
+/// Review option (`--filterbar A|B`): where the channel count goes; nil = today's (the end of the filter row).
+/// A: inside the search field's placeholder. B: in the grid's header, after "Today".
 enum GuideFilterBarOption {
     static var style: Character?
-    /// Options A–C: the search field draws the filter buttons' own shape at their height.
-    static let controlHeight: CGFloat = 26
 }
 
 struct GuideFilterBar: View {
@@ -448,95 +447,18 @@ struct GuideFilterBar: View {
     var onHeightChange: (CGFloat) -> Void
 
     var body: some View {
-        if let option = GuideFilterBarOption.style { optionBody(option) } else { todayBody }
-    }
-
-    @ViewBuilder private func optionBody(_ option: Character) -> some View {
-        Group {
-            if option == "C" {
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack(spacing: 8) {
-                        uniformSearch("Search channels", trailing: nil, wide: true)
-                        count
-                    }
-                    HStack(spacing: 8) {
-                        toggles; menus; hideUnavailable
-                        Spacer(minLength: 0)
-                    }
-                }
+        // ONE row, always (owner request 2026-12-07: no two-row bar, no stretched search field).
+        // Narrow window: the count drops first; narrower still, the row scrolls sideways.
+        // Review options (`--filterbar A|B`) only move the count: A into the search placeholder, B into the grid header.
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) { search; toggles; menus; hideUnavailable; Spacer(minLength: 6); count }
                 .fixedSize(horizontal: false, vertical: true)
                 .background(heightReader)
-            } else {
-                // A: the count is the search field's placeholder (and a note inside it while typing). B: it is in the grid header.
-                let search = uniformSearch(option == "A" ? "Search \(guide.countText)" : "Search channels",
-                                           trailing: option == "A" ? guide.countText : nil, wide: false)
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 8) {
-                        search
-                        toggles; menus; hideUnavailable
-                        Spacer(minLength: 0)
-                    }
-                    .fixedSize(horizontal: false, vertical: true)
-                    .background(heightReader)
-                    VStack(alignment: .leading, spacing: 6) {
-                        HStack(spacing: 8) {
-                            search
-                            toggles
-                            Spacer(minLength: 0)
-                        }
-                        HStack(spacing: 8) {
-                            menus; hideUnavailable
-                            Spacer(minLength: 0)
-                        }
-                    }
-                    .fixedSize(horizontal: false, vertical: true)
-                    .background(heightReader)
-                }
-            }
-        }
-        .foregroundStyle(.ink)
-        .fontDesign(TerminalTheme.on ? .monospaced : nil)
-        .frame(maxHeight: .infinity)
-    }
-
-    private func uniformSearch(_ placeholder: String, trailing: String?, wide: Bool) -> some View {
-        HStack(spacing: 6) {
-            Image(systemName: "magnifyingglass").foregroundStyle(.ink.opacity(0.5))
-            TextField(placeholder, text: $guide.filter.searchText)
-                .textFieldStyle(.plain)
-                .font(.system(size: 13))
-            if let trailing, !guide.filter.searchText.isEmpty {
-                Text(trailing).font(.system(size: 11).monospacedDigit()).foregroundStyle(.ink.opacity(0.45)).lineLimit(1).fixedSize()
-            }
-        }
-        .padding(.horizontal, 10)
-        .frame(minWidth: 180, maxWidth: wide ? .infinity : 300)
-        .frame(height: GuideFilterBarOption.controlHeight)
-        .background(ChromeBackground(role: .filter))
-        .layoutPriority(1)
-    }
-
-    private var todayBody: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 8) {
-                search
-                toggles; menus; hideUnavailable
-                Spacer(minLength: 6)
-                count
-            }
-            .fixedSize(horizontal: false, vertical: true)
-            .background(heightReader)
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 8) {
-                    search
-                    toggles
-                    Spacer(minLength: 6)
-                    count
-                }
-                HStack(spacing: 8) {
-                    menus; hideUnavailable
-                    Spacer(minLength: 0)
-                }
+            HStack(spacing: 8) { search; toggles; menus; hideUnavailable; Spacer(minLength: 0) }
+                .fixedSize(horizontal: false, vertical: true)
+                .background(heightReader)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) { search; toggles; menus; hideUnavailable; count }
             }
             .fixedSize(horizontal: false, vertical: true)
             .background(heightReader)
@@ -554,17 +476,15 @@ struct GuideFilterBar: View {
         }
     }
 
+    /// Same height, corner and fill as the filter buttons beside it; a fixed width (nobody types an essay here).
     private var search: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 5) {
             Image(systemName: "magnifyingglass").foregroundStyle(.ink.opacity(0.5))
-            TextField("Search channels", text: $guide.filter.searchText)
+            TextField(GuideFilterBarOption.style == "A" ? "Search \(shortCount)" : "Search channels", text: $guide.filter.searchText)
                 .textFieldStyle(.plain)
-                .font(.system(size: 13))
         }
-        .padding(.horizontal, 10)
-        .frame(minWidth: 180, maxWidth: 300, minHeight: 30)
-        .background(RoundedRectangle(cornerRadius: 8).fill(.ink.opacity(0.08)))
-        .layoutPriority(1)
+        .frame(width: GuideFilterBarOption.style == "A" ? 220 : 180, alignment: .leading) // A: room for the count
+        .chrome(.filter)
     }
 
     @ViewBuilder private var toggles: some View {
@@ -576,7 +496,17 @@ struct GuideFilterBar: View {
         pill("Hide unavailable", active: guide.hideUnavailable) { guide.setHideUnavailable(!guide.hideUnavailable) }
     }
 
-    private var count: some View {
+    /// "12,229 channels" (option A's placeholder).
+    private var shortCount: String {
+        let n = Int(guide.countText.split(separator: " ").first ?? "") ?? 0
+        return "\(n.formatted(.number.grouping(.automatic))) channels"
+    }
+
+    @ViewBuilder private var count: some View {
+        if GuideFilterBarOption.style == nil { countLabel }
+    }
+
+    private var countLabel: some View {
         Text(guide.countText)
             .font(.system(size: 12.5).monospacedDigit())
             .foregroundStyle(.ink.opacity(0.6))

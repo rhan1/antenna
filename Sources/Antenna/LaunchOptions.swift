@@ -77,7 +77,7 @@ struct LaunchOptions {
     var batStyle: Int?
     /// Self-test: write the bat symbol at 16, 32 and 128 pt on dark and light to this PNG, then exit.
     var batSheet: String?
-    /// Review option: the guide filter row's layout A, B or C (absent = today's).
+    /// Review option: where the guide filter row's channel count goes, A or B (absent = today's).
     var filterBar: String?
     /// Review option: `terminal` draws the app in the terminal look (absent = today's).
     var theme: String?
