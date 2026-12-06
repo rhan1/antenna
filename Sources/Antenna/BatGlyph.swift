@@ -145,6 +145,7 @@ private enum BatPaths {
     /// 2. In flight, turned three-quarters: the far wing raised, the near wing swept down, finger bones as open slits.
     static func flying(in box: CGRect) -> Path {
         let p = mapper(box)
+        var pieces: [Path] = []
         var body = Path()
         // Far wing (raised, upper left).
         body.move(to: p(0.50, 0.50))
@@ -152,8 +153,9 @@ private enum BatPaths {
         body.addLine(to: p(0.02, 0.0))
         body.addQuadCurve(to: p(0.10, 0.32), control: p(0.12, 0.12))
         body.addQuadCurve(to: p(0.25, 0.48), control: p(0.24, 0.30))
-        body.addQuadCurve(to: p(0.44, 0.66), control: p(0.38, 0.44))
+        body.addQuadCurve(to: p(0.48, 0.72), control: p(0.40, 0.46))
         body.closeSubpath()
+        pieces.append(body); body = Path()
         // Near wing (swept down, right).
         body.move(to: p(0.56, 0.52))
         body.addCurve(to: p(0.80, 0.40), control1: p(0.64, 0.42), control2: p(0.72, 0.38))
@@ -162,13 +164,15 @@ private enum BatPaths {
         body.addQuadCurve(to: p(0.70, 0.98), control: p(0.70, 0.76))
         body.addQuadCurve(to: p(0.54, 0.74), control: p(0.58, 0.78))
         body.closeSubpath()
+        pieces.append(body); body = Path()
         // Torso and head, tilted toward the flight direction.
-        body.addEllipse(in: CGRect(origin: p(0.42, 0.42), size: CGSize(width: 0.18 * box.width, height: 0.36 * box.height)))
-        body.addEllipse(in: CGRect(origin: p(0.53, 0.30), size: CGSize(width: 0.14 * box.width, height: 0.22 * box.height)))
+        pieces.append(Path(ellipseIn: CGRect(origin: p(0.42, 0.42), size: CGSize(width: 0.18 * box.width, height: 0.36 * box.height))))
+        pieces.append(Path(ellipseIn: CGRect(origin: p(0.53, 0.30), size: CGSize(width: 0.14 * box.width, height: 0.22 * box.height))))
         // Ears, pointing up and forward.
-        body.move(to: p(0.555, 0.36)); body.addLine(to: p(0.58, 0.10)); body.addLine(to: p(0.625, 0.33)); body.closeSubpath()
-        body.move(to: p(0.625, 0.34)); body.addLine(to: p(0.72, 0.15)); body.addLine(to: p(0.67, 0.42)); body.closeSubpath()
-        var solid = body.cgPath.normalized(using: .winding)
+        body.move(to: p(0.555, 0.36)); body.addLine(to: p(0.58, 0.10)); body.addLine(to: p(0.625, 0.33)); body.closeSubpath(); body.move(to: p(0.625, 0.34)); body.addLine(to: p(0.72, 0.15)); body.addLine(to: p(0.67, 0.42)); body.closeSubpath()
+        pieces.append(body)
+        // Separate pieces, unioned (overlapping subpaths of opposite direction would otherwise cancel).
+        var solid = pieces.dropFirst().reduce(pieces[0].cgPath) { $0.union($1.cgPath) }
         // Finger bones: wedges from each wrist that open toward the wing edge and stop short of it.
         func wedge(_ from: (CGFloat, CGFloat), _ to: (CGFloat, CGFloat), width: CGFloat) -> CGPath {
             let a = p(from.0, from.1), b = p(to.0, to.1)
@@ -201,7 +205,8 @@ private enum BatPaths {
             .line(0.255, 0.66),
             .line(0.30, 0.94),    // finger point
             .line(0.38, 0.76),
-            .line(0.5, 1.0),      // pointed body
+            .line(0.43, 0.92),    // blunt body base (no center point)
+            .line(0.5, 0.92),
         ], in: box)
     }
 
@@ -240,14 +245,14 @@ private enum BatPaths {
 
     /// 6. Ultra-simple: one wing span, two tall ears and a notched tail edge; drawn first for 12 pt.
     static func minimal(in box: CGRect) -> Path {
-        symmetric(start: (0.5, 0.36), left: [
-            .line(0.455, 0.36),
+        symmetric(start: (0.5, 0.40), left: [
+            .line(0.458, 0.40),
             .line(0.43, 0.0),      // tall ear
-            .line(0.395, 0.40),
-            .quad(0.0, 0.20, cx: 0.20, cy: 0.28),   // leading edge out to the tip
-            .quad(0.30, 0.86, cx: 0.10, cy: 0.66),  // one long finger edge
-            .quad(0.40, 0.96, cx: 0.33, cy: 0.80),  // scallop to the foot
-            .line(0.5, 0.78),      // tail notch
+            .line(0.398, 0.44),
+            .quad(0.0, 0.28, cx: 0.20, cy: 0.34),   // leading edge out to the tip
+            .quad(0.20, 0.80, cx: 0.15, cy: 0.47),  // scallop to the finger point
+            .quad(0.38, 0.96, cx: 0.32, cy: 0.66),  // scallop to the foot
+            .line(0.5, 0.80),      // tail notch
         ], in: box)
     }
 }
@@ -274,6 +279,7 @@ enum BatGlyph {
         rep.size = NSSize(width: panel.width * 2, height: panel.height)
         NSGraphicsContext.saveGraphicsState()
         NSGraphicsContext.current = context
+        context.cgContext.scaleBy(x: scale, y: scale)
         let looks: [(NSColor, NSColor, NSColor)] = [
             (NSColor(white: 0.11, alpha: 1), .white, NSColor(white: 0.62, alpha: 1)),
             (NSColor(white: 0.96, alpha: 1), .black, NSColor(white: 0.40, alpha: 1)),
