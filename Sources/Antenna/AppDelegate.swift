@@ -284,7 +284,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         if playerWindow == nil { showPlayerWindow(activate: false) }
         guard let w = playerWindow, let root = rootView else { return }
         let screen = ScreenGeometry.display(containing: w.frame)
-        if options.isSelfTest && !options.offscreen {
+        // Off-screen proof (owner request 2026-12-07: "test this in the background"): `--offscreen`, or a player framed outside
+        // every display, docks into a guide that is also kept outside every display.
+        let offscreenProof = options.isSelfTest && (options.offscreen || screen == nil)
+        if options.isSelfTest && !offscreenProof {
             guard let screen, screen.frame.origin != .zero || options.allowsPrimaryDisplayForProof else {
                 launchErrors.append("Secondary display required for guide proof")
                 return
@@ -298,6 +301,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         if options.offscreen {
             let offset = options.frame?.origin ?? .zero
             g.window.setFrameOrigin(NSPoint(x: Offscreen.virtualScreen.minX + offset.x, y: Offscreen.virtualScreen.minY + offset.y))
+        } else if offscreenProof {
+            g.window.setFrameOrigin(NSPoint(x: w.frame.minX, y: w.frame.minY))
         } else if !g.hasSavedFrame, let screen = screen ?? NSScreen.main { g.center(on: screen) }
         let placeholder = NSView(frame: root.frame)
         w.contentView = placeholder
