@@ -33,41 +33,41 @@ public struct BatmanSlot: Equatable, Sendable {
 /// How the channel is chosen: each country's main domestic news channel when its live feed shows a
 /// full picture (not boxed in by text panels, not a placeholder card) and starts reliably; otherwise
 /// the country's English-language international channel. Every listed feed was checked by playing it
-/// three times and looking at frames from each. The channels after the first are that country's
+/// three times, looking at frames from each, and playing it on the wall itself. The channels after the first are that country's
 /// fallbacks, used in order when the first one does not answer.
 public enum BatmanLineup {
     /// Countries always on the wall (a 1800 x 1169 pt screen fits exactly these 20 tiles).
     public static let coreCount = 20
     public static let countries: [(name: String, channels: [(id: String, language: String)])] = [
         // Americas
-        ("United States", [("CNN.us@SD", "en"), ("NBCNewsNOW.us@SD", "en"), ("CBSNews247.us@SD", "en")]),        // largest economy, the dollar
+        ("United States", [("CNNInternational.us@NorthAmerica", "en"), ("CNNInternational.us@Europe", "en"), ("NBCNewsNOW.us@SD", "en"), ("CBSNews247.us@SD", "en")]),        // largest economy, the dollar
         ("Mexico", [("ImagenTV.mx@SD", "es"), ("MilenioTelevision.mx@SD", "es")]),                                // second-largest economy in Latin America
-        ("Brazil", [("CNNBrasil.br@SD", "pt"), ("RecordNews.br@SD", "pt")]),                                      // largest economy in Latin America
+        ("Brazil", [("RecordNews.br@SD", "pt")]),                                      // largest economy in Latin America
         // Europe
-        ("United Kingdom", [("BBCNews.uk@UKHD", "en"), ("BBCNews.uk@NorthAmerica", "en"), ("SkyNews.ie@SD", "en")]), // London, global financial center
+        ("United Kingdom", [("BBCNews.uk@NorthAmerica", "en"), ("SkyNews.ie@SD", "en")]), // London, global financial center
         ("France", [("France24.fr@English", "en"), ("France24.fr@French", "fr"), ("Franceinfo.fr@SD", "fr"), ("BFMTV.fr@SD", "fr")]), // euro-area core
-        ("Germany", [("tagesschau24.de@SD", "de"), ("WELT.de@SD", "de"), ("DW.de@English", "en")]),               // largest economy in Europe
-        ("Russia", [("RT.ru@HD", "en")]),                                                                        // war, energy and sanctions
-        ("Ukraine", [("FREEDOM.ua@SD", "ru"), ("EspresoTV.ua@SD", "uk"), ("Channel24.ua@SD", "uk")]),            // active war, market-moving
+        ("Germany", [("tagesschau24.de@SD", "de"), ("DW.de@English", "en")]),               // largest economy in Europe
+        ("Russia", [("RT.ru@HD", "en"), ("RT.ru@SD", "en"), ("360News.ru@SD", "ru")]),                                                                        // war, energy and sanctions
+        ("Ukraine", [("Channel24.ua@SD", "uk")]),            // active war, market-moving
         // Middle East
         ("Qatar", [("AlJazeera.qa@Arabic", "ar"), ("AlJazeera.qa@English", "en"), ("AlJazeeraMubasher.qa@SD", "ar")]), // gas exporter, regional mediator
         ("Saudi Arabia", [("AlEkhbariya.sa@SD", "ar"), ("AlHadath.sa@SD", "ar"), ("Alarabiya.ae@SD", "ar")]),   // largest Gulf economy, oil
-        ("Israel", [("Channel13.il@SD", "he"), ("i24NEWSEnglishWorld.il@SD", "en"), ("Kan11.il@SD", "he")]),     // tech hub, active conflict
-        ("Turkey", [("NTV.tr@SD", "tr"), ("TRTHaber.tr@SD", "tr"), ("TRTWorld.tr@HD", "en")]),                   // bridge between Europe and Asia
-        ("Iran", [("PressTV.ir@SD", "en"), ("IRINN.ir@SD", "fa")]),                                              // oil, sanctions, regional conflict
+        ("Israel", [("i24NEWSEnglishWorld.il@SD", "en"), ("Kan11.il@SD", "he")]),     // tech hub, active conflict
+        ("Turkey", [("TRTHaber.tr@SD", "tr"), ("NTV.tr@SD", "tr")]),                   // bridge between Europe and Asia
+        ("Iran", [("PressTV.ir@SD", "en")]),                                              // oil, sanctions, regional conflict
         // Africa
         ("South Africa", [("LN24SA.za@SD", "en"), ("SABCNews.za@SD", "en")]),                                    // most developed economy in Africa
         ("Egypt", [("AlGhadTV.eg@SD", "ar"), ("MBCMasr.eg@SD", "ar")]),                                          // Suez Canal, largest Arab population
         // Asia and Oceania
         ("China", [("CGTN.cn@SD", "en")]),                                                                       // second-largest economy
         ("Japan", [("NHKWorldJapan.jp@HD", "en"), ("NHKWorldJapan.jp@SD", "en")]),                               // the yen, third-largest economy
-        ("India", [("IndiaToday.in@SD", "en"), ("NDTV24x7.in@SD", "en"), ("AajTak.in@HD", "hi"), ("WION.in@SD", "en")]), // fastest-growing large economy
+        ("India", [("IndiaToday.in@SD", "en"), ("NDTV24x7.in@SD", "en"), ("AajTak.in@HD", "hi")]), // fastest-growing large economy
         ("Singapore", [("CNAInternational.sg@SD", "en"), ("CNA.sg@SD", "en")]),                                  // Southeast Asia's financial hub
         ("Australia", [("ABCNews.au@Sydney", "en")]),                                                            // largest economy in Oceania
         // Big-screen extras, in rank order
-        ("South Korea", [("ArirangTV.kr@HD", "en"), ("TVChosun.kr@SD", "ko")]),
-        ("Nigeria", [("NewsCentral.ng@SD", "en")]),
-        ("Indonesia", [("CNNIndonesia.id@SD", "id"), ("tvOne.id@HD", "id")]),
+        ("South Korea", [("ArirangTV.kr@HD", "en")]),
+        ("Nigeria", [("NewsCentral.ng@SD", "en"), ("LN247.ng@SD", "en")]),               // none plays reliably today; skipped when it does not answer
+        ("Indonesia", [("CNNIndonesia.id@SD", "id")]),
         ("Spain", [("24Horas.es@SD", "es")]),
         ("Kenya", [("K24.ke@SD", "en")]),
         ("Italy", [("RaiNews24.it@HD", "it"), ("TGCom24.it@SD", "it")])

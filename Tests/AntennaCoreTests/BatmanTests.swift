@@ -5,18 +5,20 @@ import XCTest
 final class BatmanTests: XCTestCase {
     func testReplacementPrefersCountryThenSpareCountries() {
         let wall = BatmanLineup.resolve(count: 20, isPlayable: { _ in true }).slots.map(\.id)
-        let entries = BatmanLineup.replacementEntries(region: "United Kingdom", excluding: ["BBCNews.uk@NorthAmerica"] + wall)
+        XCTAssertTrue(wall.contains("BBCNews.uk@NorthAmerica"))
+        let entries = BatmanLineup.replacementEntries(region: "United Kingdom", excluding: wall)
         XCTAssertEqual(entries.first?.id, "SkyNews.ie@SD")
         XCTAssertFalse(entries.contains { BatmanLineup.sameChannel($0.id, "BBCNews.uk@UKHD") })
-        XCTAssertFalse(entries.contains { BatmanLineup.sameChannel($0.id, "CNN.us@Other") })
+        XCTAssertFalse(entries.contains { BatmanLineup.sameChannel($0.id, "CNNInternational.us@Other") })
         // After the slot's own country: a country not yet on the wall, never a second US channel.
         XCTAssertEqual(entries.dropFirst().first?.id, "ArirangTV.kr@HD")
         let russia = BatmanLineup.replacementEntries(region: "Russia", excluding: wall)
-        XCTAssertEqual(russia.prefix(2).map(\.region), ["South Korea", "South Korea"])
+        XCTAssertEqual(russia.first?.id, "360News.ru@SD")
+        XCTAssertEqual(russia.dropFirst().first?.region, "South Korea")
         XCTAssertEqual(russia.first(where: { $0.region == "United States" })?.id, "NBCNewsNOW.us@SD")
         XCTAssertLessThan(russia.firstIndex { $0.region == "Italy" } ?? -1, russia.firstIndex { $0.region == "United States" } ?? -1)
         // Positive controls: unused variants remain candidates until their channel is occupied/exhausted.
-        XCTAssertTrue(BatmanLineup.replacementEntries(region: "United Kingdom", excluding: []).contains { $0.id == "BBCNews.uk@UKHD" })
+        XCTAssertTrue(BatmanLineup.replacementEntries(region: "United Kingdom", excluding: []).contains { $0.id == "BBCNews.uk@NorthAmerica" })
         XCTAssertTrue(BatmanLineup.replacementEntries(region: "United Kingdom",
             excluding: BatmanLineup.defaultEntries.map(\.id)).isEmpty)
     }
@@ -62,21 +64,21 @@ final class BatmanTests: XCTestCase {
         XCTAssertEqual(BatmanLineup.coreCountries, core)
         XCTAssertEqual(BatmanLineup.extraCountries, extras)
         XCTAssertFalse(BatmanLineup.regions.contains("Canada"))
-        XCTAssertFalse(BatmanLineup.defaultEntries.contains { ["CBCNewsNetwork.ca@SD", "ABCNewsLive1.us@SD"].contains($0.id) })
+        XCTAssertFalse(BatmanLineup.defaultEntries.contains { ["CBCNewsNetwork.ca@SD", "ABCNewsLive1.us@SD", "CNN.us@SD"].contains($0.id) })
         // The laptop screen fits exactly the core countries; bigger screens add extras in rank order; smaller ones keep core order.
         let laptopTiles = BatmanLayout.grid(for: CGSize(width: 1800, height: 1169)).tiles.count
         XCTAssertEqual(laptopTiles, 20)
         let laptop = BatmanLineup.resolve(count: laptopTiles, isPlayable: { _ in true })
         XCTAssertEqual(laptop.slots.map(\.region), core)
-        XCTAssertEqual(laptop.slots.first?.id, "CNN.us@SD")
+        XCTAssertEqual(laptop.slots.first?.id, "CNNInternational.us@NorthAmerica")
         let projector = BatmanLineup.resolve(count: BatmanLayout.grid(for: CGSize(width: 3840, height: 2160)).tiles.count, isPlayable: { _ in true })
         XCTAssertEqual(projector.slots.map(\.region), core + extras.prefix(5))
         XCTAssertEqual(BatmanLineup.resolve(count: 9, isPlayable: { _ in true }).slots.map(\.region), Array(core.prefix(9)))
         // A dead first channel falls back within its country; a country with nothing playable yields to the next one.
-        let fallback = BatmanLineup.resolve(count: 20, isPlayable: { $0 != "CNN.us@SD" })
+        let fallback = BatmanLineup.resolve(count: 20, isPlayable: { !$0.hasPrefix("CNNInternational.us@") })
         XCTAssertEqual(fallback.slots.first?.id, "NBCNewsNOW.us@SD")
-        XCTAssertEqual(fallback.skipped, ["CNN.us@SD"])
-        let noRussia = BatmanLineup.resolve(count: 20, isPlayable: { $0 != "RT.ru@HD" })
+        XCTAssertEqual(fallback.skipped, ["CNNInternational.us@NorthAmerica", "CNNInternational.us@Europe"])
+        let noRussia = BatmanLineup.resolve(count: 20, isPlayable: { !["RT.ru@HD", "RT.ru@SD", "360News.ru@SD"].contains($0) })
         XCTAssertFalse(noRussia.slots.contains { $0.region == "Russia" })
         XCTAssertEqual(noRussia.slots[6].region, "Ukraine")
         XCTAssertEqual(noRussia.slots.last?.region, "South Korea")
@@ -87,7 +89,7 @@ final class BatmanTests: XCTestCase {
         XCTAssertTrue(overrides.slots[0].isOverride)
         XCTAssertEqual(overrides.slots.filter { BatmanLineup.sameChannel($0.id, "NHKWorldJapan.jp@SD") }.count, 1)
         let rejected = BatmanLineup.resolve(count: 1, overrides: [0: "dead"], isPlayable: { $0 != "dead" })
-        XCTAssertEqual(rejected.slots[0].id, "CNN.us@SD")
+        XCTAssertEqual(rejected.slots[0].id, "CNNInternational.us@NorthAmerica")
         XCTAssertEqual(rejected.skipped, ["dead"])
         let full = BatmanLineup.resolve(count: 25, isPlayable: { _ in true }).slots
         XCTAssertEqual(full.count, 25)
