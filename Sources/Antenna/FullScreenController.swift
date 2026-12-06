@@ -44,8 +44,9 @@ final class FullScreenController {
     }
 
     func enter() {
-        guard !isFullScreen, !root.isDocked, window.isVisible else { return }
         let virtual = ScreenGeometry.offscreenDisplay
+        // A window outside every display is never "visible" to AppKit; under --offscreen that is expected.
+        guard !isFullScreen, !root.isDocked, window.isVisible || virtual != nil else { return }
         let screen = ScreenGeometry.display(containing: window.frame)
         if virtual == nil {
             guard let screen, !selfTest || allowPrimaryDisplay || screen.frame.origin != .zero else { return }
