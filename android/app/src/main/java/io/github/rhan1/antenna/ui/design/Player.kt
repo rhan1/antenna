@@ -1,0 +1,209 @@
+package io.github.rhan1.antenna.ui.design
+
+import android.graphics.Color as AndroidColor
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CloseFullscreen
+import androidx.compose.material.icons.filled.OpenInFull
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.StarBorder
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.constrainHeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.PlayerView
+import io.github.rhan1.antenna.core.HoverBarSpace
+import io.github.rhan1.antenna.core.Channel
+import io.github.rhan1.antenna.player.AntennaPlayer
+import io.github.rhan1.antenna.player.PlaybackStatus
+import kotlinx.coroutines.delay
+import kotlin.math.abs
+
+/** The player surface and the Mac's floating controls, revealed by a tap. */
+@androidx.annotation.OptIn(UnstableApi::class)
+@Composable
+internal fun Player(
+    spec: Spec, player: AntennaPlayer, current: Channel?, nowNextText: String?, barChannels: List<Channel>,
+    isFavorite: Boolean, fullScreen: Boolean, docked: Boolean,
+    onPlay: (Channel) -> Unit, onGuide: () -> Unit, onToggleFavorite: () -> Unit, onToggleFullScreen: () -> Unit,
+    onToggleMute: () -> Unit, onPrevious: () -> Unit, onNext: () -> Unit, modifier: Modifier = Modifier,
+    showSwipeHint: Boolean = false,
+) {
+    val state by player.state.collectAsState()
+    var barVisible by remember { mutableStateOf(!docked) }
+    var barVersion by remember { mutableIntStateOf(0) }
+    val threshold = with(LocalDensity.current) { 80.dp.toPx() }
+    LaunchedEffect(barVisible, barVersion) { if (barVisible) { delay(6000); barVisible = false } }
+    val interact: (() -> Unit) -> Unit = { action -> barVisible = true; barVersion++; action() }
+    Box(modifier.background(Color.Black)) {
+        AndroidView(factory = { context ->
+            PlayerView(context).apply {
+                this.player = player.exoPlayer
+                useController = false
+                resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                setBackgroundColor(AndroidColor.BLACK)
+            }
+        }, update = {
+            it.player = player.exoPlayer
+            it.keepScreenOn = state.status == PlaybackStatus.Playing || state.status == PlaybackStatus.Loading || state.status is PlaybackStatus.Connecting
+        }, modifier = Modifier.fillMaxSize())
+        Box(Modifier.fillMaxSize().pointerInput(Unit) {
+            detectTapGestures { barVisible = !barVisible; barVersion++ }
+        }.pointerInput(fullScreen, threshold, onNext, onPrevious) {
+            if (fullScreen) {
+                var distance = 0f
+                detectVerticalDragGestures(onDragStart = { distance = 0f },
+                    onVerticalDrag = { change, amount -> change.consume(); distance += amount },
+                    onDragCancel = { distance = 0f },
+                    onDragEnd = { if (abs(distance) >= threshold) { if (distance < 0) onNext() else onPrevious() } })
+            }
+        })
+        when (val status = state.status) {
+            PlaybackStatus.Loading -> CircularProgressIndicator(Modifier.align(Alignment.Center), color = AntennaColors.teal)
+            is PlaybackStatus.Connecting -> Text("Connecting via ${status.countryName}…", Modifier.align(Alignment.Center), color = Color.White, fontSize = spec.t(12f))
+            is PlaybackStatus.Unavailable -> Text("Channel unavailable", Modifier.align(Alignment.Center), color = Color.White, fontSize = spec.t(12f))
+            else -> Unit
+        }
+        if (barVisible) HoverBar(spec, current, nowNextText, barChannels, isFavorite, fullScreen,
+            onPlay = { channel -> interact { onPlay(channel) } }, onGuide = { interact(onGuide) },
+            onToggleFavorite = { interact(onToggleFavorite) }, onToggleFullScreen = { interact(onToggleFullScreen) },
+            modifier = Modifier.align(Alignment.TopCenter).padding(10.dp).fillMaxWidth().height(56.dp)
+                .clip(RoundedCornerShape(14.dp)).border(.5.dp, AntennaColors.glassStroke, RoundedCornerShape(14.dp)))
+        if (barVisible || state.muted) {
+            BarIcon(if (state.muted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
+                if (state.muted) "Unmute" else "Mute", Color.White, { interact(onToggleMute) },
+                Modifier.align(Alignment.BottomEnd).padding(10.dp))
+        }
+        Text(playbackStatusName(state.status), Modifier.align(Alignment.BottomStart).padding(10.dp)
+            .testTag("player-status").clip(RoundedCornerShape(8.dp)).background(AntennaColors.material).padding(6.dp),
+            color = AntennaColors.secondaryLabel, fontSize = spec.t(9f))
+        if (showSwipeHint && fullScreen) Text("Swipe up or down to change channel",
+            Modifier.align(Alignment.BottomStart).padding(start = 10.dp, bottom = 48.dp)
+                .clip(RoundedCornerShape(10.dp)).background(AntennaColors.material).padding(horizontal = 12.dp, vertical = 8.dp),
+            color = Color.White, fontSize = spec.t(11f))
+    }
+}
+
+@Composable
+internal fun HoverBar(
+    spec: Spec, current: Channel?, nowNextText: String?, channels: List<Channel>, isFavorite: Boolean, fullScreen: Boolean,
+    onPlay: (Channel) -> Unit, onGuide: () -> Unit, onToggleFavorite: () -> Unit, onToggleFullScreen: () -> Unit, modifier: Modifier,
+) {
+    val labels = remember(channels) { pillLabels(channels.map { it.name }) }
+    Row(modifier.background(AntennaColors.material).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(current?.name.orEmpty(), Modifier.widthIn(max = if (fullScreen) 240.dp else 90.dp),
+            color = Color.White, fontSize = spec.t(12f), fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        HoverMiddle(spec, channels.zip(labels), nowNextText, fullScreen, onPlay, Modifier.weight(1f))
+        NativeButton(spec, "Guide", false, onClick = onGuide)
+        BarIcon(if (isFavorite) Icons.Filled.Star else Icons.Filled.StarBorder,
+            if (isFavorite) "Remove from Favorites" else "Add to Favorites",
+            if (isFavorite) AntennaColors.teal else Color.White, onToggleFavorite)
+        BarIcon(if (fullScreen) Icons.Filled.CloseFullscreen else Icons.Filled.OpenInFull,
+            if (fullScreen) "Exit full screen" else "Full screen", Color.White, onToggleFullScreen)
+    }
+}
+
+@Composable
+private fun RecentPill(spec: Spec, label: String, onClick: () -> Unit) {
+    Box(Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
+        Text(label, Modifier.nativeSurface(strong = true).padding(horizontal = 7.dp, vertical = 6.dp),
+            color = Color.White, fontSize = spec.t(10.5f), fontWeight = FontWeight.Medium, maxLines = 1)
+    }
+}
+
+@Composable
+private fun BarIcon(icon: ImageVector, label: String, tint: Color, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Box(modifier.size(48.dp).nativeSurface().clickable(onClick = onClick), contentAlignment = Alignment.Center) {
+        Icon(icon, label, tint = tint, modifier = Modifier.size(18.dp))
+    }
+}
+
+/** Measures whole pills and the ideal text width, then applies the Mac allocation plan. */
+@Composable
+private fun HoverMiddle(spec: Spec, items: List<Pair<Channel, String>>, text: String?, fullScreen: Boolean,
+                        onPlay: (Channel) -> Unit, modifier: Modifier) {
+    Layout(modifier = modifier, content = {
+        items.forEach { (channel, label) -> RecentPill(spec, label) { onPlay(channel) } }
+        Text(text.orEmpty(), Modifier.wrapContentHeight(Alignment.CenterVertically), color = AntennaColors.secondaryLabel, fontSize = spec.t(11f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }) { measurables, constraints ->
+        val height = constraints.constrainHeight(48.dp.roundToPx())
+        val pills = measurables.dropLast(1).map { it.measure(Constraints(maxHeight = height)) }
+        val textNode = measurables.last()
+        val ideal = if (text.isNullOrEmpty()) 0f else textNode.maxIntrinsicWidth(height).toDp().value
+        val plan = HoverBarSpace.plan(constraints.maxWidth.toDp().value, pills.map { it.width.toDp().value },
+            ideal, fullScreen, 4f, 10f)
+        val spacing = 4.dp.roundToPx()
+        val gap = 10.dp.roundToPx()
+        val shown = pills.take(plan.pillCount)
+        val pillsWidth = shown.sumOf { it.width } + maxOf(0, shown.size - 1) * spacing
+        val textWidth = plan.textWidth.dp.roundToPx().coerceIn(0, (constraints.maxWidth - pillsWidth - if (shown.isEmpty()) 0 else gap).coerceAtLeast(0))
+        val textBox = textNode.measure(Constraints.fixed(textWidth, height))
+        layout(constraints.maxWidth, height) {
+            var x = 0
+            if (fullScreen && textWidth > 0) {
+                textBox.placeRelative(0, 0)
+                x = textWidth + if (shown.isEmpty()) 0 else gap
+            }
+            shown.forEach { it.placeRelative(x, (height - it.height) / 2); x += it.width + spacing }
+            if (!fullScreen && textWidth > 0) textBox.placeRelative(if (shown.isEmpty()) 0 else pillsWidth + gap, 0)
+        }
+    }
+}
+
+internal fun playbackStatusName(status: PlaybackStatus): String = when (status) {
+    PlaybackStatus.Idle -> "Idle"
+    PlaybackStatus.Loading -> "Loading"
+    PlaybackStatus.Playing -> "Playing"
+    is PlaybackStatus.Connecting -> "Connecting"
+    is PlaybackStatus.Unavailable -> "Unavailable"
+}
+
+/** Port of the Mac's AppModel.pillLabels: drop the words every name shares at the front. */
+internal fun pillLabels(names: List<String>): List<String> {
+    val words = names.map { it.split(" ") }
+    if (names.size <= 1) return names
+    val first = words.first()
+    var common = 0
+    while (common < first.size && words.all { it.size > common && it[common] == first[common] }) common++
+    return words.mapIndexed { i, w -> w.drop(common).joinToString(" ").ifEmpty { names[i] } }
+}
+
+/** Port of the Mac's RecentChannels.barItems (favorites fill a short history up to three). */
+internal fun barItems(recents: List<String>, favorites: List<String>, current: String?, limit: Int = 30): List<String> {
+    val items = recents.distinct().filter { it != current }.toMutableList()
+    if (items.size < 3) {
+        val seen = items.toMutableSet()
+        for (id in favorites) {
+            if (id == current || !seen.add(id)) continue
+            items.add(id)
+            if (items.size == 3) break
+        }
+    }
+    return items.take(limit)
+}

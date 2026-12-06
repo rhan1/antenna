@@ -23,6 +23,9 @@ class AppPrefs(context: Context) {
     var muted: Boolean
         get() = prefs.getBoolean("muted", false)
         set(value) { prefs.edit().putBoolean("muted", value).apply() }
+    var fullScreenSwipeHintShown: Boolean
+        get() = prefs.getBoolean("fullScreenSwipeHintShown", false)
+        set(value) { prefs.edit().putBoolean("fullScreenSwipeHintShown", value).apply() }
     val history = PopularityHistoryStore(object : PopularityKeyValue {
         override fun get(key: String) = prefs.getString(key, null)
         override fun put(key: String, value: String) { prefs.edit().putString(key, value).apply() }

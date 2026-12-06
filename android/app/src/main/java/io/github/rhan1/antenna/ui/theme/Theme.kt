@@ -4,16 +4,20 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import io.github.rhan1.antenna.ui.design.AntennaColors
 
-private val AntennaColors = darkColorScheme(
-    primary = Color(0xFF2EB8B0),
-    onPrimary = Color(0xFF00201E),
-    background = Color(0xFF101417),
-    surface = Color(0xFF171C1F),
-    surfaceVariant = Color(0xFF1F262A),
+private val AntennaColorScheme = darkColorScheme(
+    primary = AntennaColors.teal,
+    onPrimary = Color.Black,
+    background = AntennaColors.background,
+    surface = AntennaColors.secondaryBackground,
+    surfaceVariant = AntennaColors.tertiaryBackground,
+    onSurfaceVariant = AntennaColors.secondaryLabel,
+    outline = AntennaColors.separator,
+    error = AntennaColors.red,
 )
 
 @Composable
 fun AntennaTheme(content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = AntennaColors, content = content)
+    MaterialTheme(colorScheme = AntennaColorScheme, content = content)
 }

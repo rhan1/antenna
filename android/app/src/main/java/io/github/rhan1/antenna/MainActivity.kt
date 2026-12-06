@@ -5,11 +5,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.lifecycle.ViewModelProvider
-import io.github.rhan1.antenna.ui.AntennaApp
 import io.github.rhan1.antenna.ui.AntennaViewModel
-import io.github.rhan1.antenna.ui.mac.Design
-import io.github.rhan1.antenna.ui.mac.MacAntennaApp
-import io.github.rhan1.antenna.ui.mac.MacSpec
+import io.github.rhan1.antenna.ui.design.AntennaApp
 import io.github.rhan1.antenna.ui.theme.AntennaTheme
 
 class MainActivity : ComponentActivity() {
@@ -21,9 +18,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         model = ViewModelProvider(this)[AntennaViewModel::class.java]
         model.configureLaunch(forceMuted, intent.getStringExtra("channel"))
-        // Review-round design options; without the extra the app is unchanged.
-        val design = Design.parse(intent.getStringExtra("design"))
-        setContent { AntennaTheme { if (design == Design.Default) AntennaApp(model, this) else MacAntennaApp(model, this, MacSpec.of(design)) } }
+        setContent { AntennaTheme { AntennaApp(model, this) } }
     }
 
     override fun onStart() { super.onStart(); model.start() }

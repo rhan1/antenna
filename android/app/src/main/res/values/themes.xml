@@ -1,5 +1,5 @@
 <resources>
-    <style name="Theme.Antenna" parent="android:style/Theme.Material.NoActionBar">
+    <style name="Theme.Antenna.Base" parent="android:style/Theme.Material.NoActionBar">
         <item name="android:fontFamily">sans</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowLightNavigationBar">false</item>
@@ -7,7 +7,6 @@
         <item name="android:statusBarColor">@color/antenna_background</item>
         <item name="android:navigationBarColor">@color/antenna_background</item>
         <item name="android:colorAccent">@color/antenna_primary</item>
-        <item name="android:windowSplashScreenBackground">@color/antenna_background</item>
-        <item name="android:windowSplashScreenAnimatedIcon">@mipmap/ic_launcher_foreground</item>
     </style>
+    <style name="Theme.Antenna" parent="Theme.Antenna.Base" />
 </resources>
