@@ -428,12 +428,87 @@ struct GuideHeaderView: View {
 
 // MARK: - Filter row
 
+/// Review option (`--filterbar A|B|C`): where the channel count sits and how the filter row is laid out; nil = today's.
+enum GuideFilterBarOption {
+    static var style: Character?
+    /// Options A–C: the search field draws the filter buttons' own shape at their height.
+    static let controlHeight: CGFloat = 26
+}
+
 struct GuideFilterBar: View {
     @ObservedObject var guide: GuideModel
 
     var onHeightChange: (CGFloat) -> Void
 
     var body: some View {
+        if let option = GuideFilterBarOption.style { optionBody(option) } else { todayBody }
+    }
+
+    @ViewBuilder private func optionBody(_ option: Character) -> some View {
+        Group {
+            if option == "C" {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 8) {
+                        uniformSearch("Search channels", trailing: nil, wide: true)
+                        count
+                    }
+                    HStack(spacing: 8) {
+                        toggles; menus; hideUnavailable
+                        Spacer(minLength: 0)
+                    }
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                .background(heightReader)
+            } else {
+                // A: the count is the search field's placeholder (and a note inside it while typing). B: it is in the grid header.
+                let search = uniformSearch(option == "A" ? "Search \(guide.countText)" : "Search channels",
+                                           trailing: option == "A" ? guide.countText : nil, wide: false)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) {
+                        search
+                        toggles; menus; hideUnavailable
+                        Spacer(minLength: 0)
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                    .background(heightReader)
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(spacing: 8) {
+                            search
+                            toggles
+                            Spacer(minLength: 0)
+                        }
+                        HStack(spacing: 8) {
+                            menus; hideUnavailable
+                            Spacer(minLength: 0)
+                        }
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                    .background(heightReader)
+                }
+            }
+        }
+        .foregroundStyle(.white)
+        .frame(maxHeight: .infinity)
+    }
+
+    private func uniformSearch(_ placeholder: String, trailing: String?, wide: Bool) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass").foregroundStyle(.white.opacity(0.5))
+            TextField(placeholder, text: $guide.filter.searchText)
+                .textFieldStyle(.plain)
+                .font(.system(size: 13))
+            if let trailing, !guide.filter.searchText.isEmpty {
+                Text(trailing).font(.system(size: 11).monospacedDigit()).foregroundStyle(.white.opacity(0.45)).lineLimit(1).fixedSize()
+            }
+        }
+        .padding(.horizontal, 10)
+        .frame(minWidth: 180, maxWidth: wide ? .infinity : 300)
+        .frame(height: GuideFilterBarOption.controlHeight)
+        .background(ChromeBackground(role: .filter))
+        .layoutPriority(1)
+    }
+
+    private var todayBody: some View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 8) {
                 search

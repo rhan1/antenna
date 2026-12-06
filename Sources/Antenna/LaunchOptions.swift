@@ -77,6 +77,10 @@ struct LaunchOptions {
     var batStyle: Int?
     /// Self-test: write the bat symbol at 16, 32 and 128 pt on dark and light to this PNG, then exit.
     var batSheet: String?
+    /// Review option: the guide filter row's layout A, B or C (absent = today's).
+    var filterBar: String?
+    /// Review option: `terminal` draws the app in the terminal look (absent = today's).
+    var theme: String?
 
     var isSelfTest: Bool { selfTestSeconds != nil }
     var allowsPrimaryDisplayForProof: Bool { isSelfTest && muted && allowPrimaryDisplay }
@@ -100,6 +104,8 @@ struct LaunchOptions {
             case "--cast-endpoint": o.castEndpoint = value()
             case "--bat-style": o.batStyle = value().flatMap(Int.init)
             case "--bat-sheet": o.batSheet = value()
+            case "--filterbar": o.filterBar = value()
+            case "--theme": o.theme = value()
             case "--cast-menu-at": o.castMenuAt = value().flatMap(Double.init)
             case "--settings-preview": o.settingsPreview = value()
             case "--settings-credentials-phase": o.settingsCredentialsPhase = value()

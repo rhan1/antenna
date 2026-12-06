@@ -379,7 +379,8 @@ final class GuideGridView: NSView {
         let h = NSRect(x: 0, y: 0, width: bounds.width, height: Self.headerHeight)
         Self.axisBackground.setFill()
         h.fill()
-        ("Today" as NSString).draw(at: NSPoint(x: 16, y: 8), withAttributes: Self.headerAttrs)
+        let today = GuideFilterBarOption.style == "B" ? "Today · \(guide.countText)" : "Today" // review option B: the count lives here
+        (today as NSString).draw(at: NSPoint(x: 16, y: 8), withAttributes: Self.headerAttrs)
         NSGraphicsContext.saveGraphicsState()
         NSRect(x: Self.channelColumnWidth, y: 0, width: viewportWidth, height: Self.headerHeight).clip()
         let cal = Calendar.current
