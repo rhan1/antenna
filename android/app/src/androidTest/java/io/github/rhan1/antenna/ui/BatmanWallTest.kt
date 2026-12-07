@@ -10,6 +10,7 @@ import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import kotlin.math.abs
 import kotlin.math.ceil
 
 @RunWith(AndroidJUnit4::class)
@@ -61,4 +62,86 @@ class BatmanWallTest {
         back()
         Log.i("ANTENNA_TEST", "batman OK tiles=$tiles playing=$playing")
     }
+
+    @Test fun tileMenuPickerAndChannelLabel() {
+        compose.waitUntil(60_000) { compose.onAllNodesWithTag("bat-button").fetchSemanticsNodes().isNotEmpty() }
+        val model = compose.runOnUiThread { ViewModelProvider(compose.activity)[AntennaViewModel::class.java] }
+        val originalCaptions = compose.runOnUiThread { model.prefs.batmanCaptions }
+        val originalOverrides = compose.runOnUiThread { model.prefs.batmanOverrides }
+        compose.runOnUiThread {
+            model.prefs.batmanCaptions = false
+            model.prefs.batmanOverrides = emptyMap()
+        }
+        try {
+            compose.onNodeWithTag("bat-button").performClick()
+            compose.waitUntil(60_000) { count("tiles") > 0 }
+
+            val ccHeight = compose.onNodeWithTag("batman-cc").fetchSemanticsNode().boundsInRoot.height
+            val exitHeight = compose.onNodeWithTag("batman-exit").fetchSemanticsNode().boundsInRoot.height
+            assertTrue("CC chip height ($ccHeight) != exit chip height ($exitHeight)", abs(ccHeight - exitHeight) <= 1f)
+            val ccSurfaceHeight = compose.onNodeWithTag("batman-cc-surface", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.height
+            val exitSurfaceHeight = compose.onNodeWithTag("batman-exit-surface", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.height
+            assertTrue("CC surface height ($ccSurfaceHeight) != exit surface height ($exitSurfaceHeight)", abs(ccSurfaceHeight - exitSurfaceHeight) <= 1f)
+
+            compose.onNodeWithTag("batman-tile-0").performTouchInput { longClick() }
+            compose.waitUntil(5_000) { compose.onAllNodesWithTag("batman-tile-menu").fetchSemanticsNodes().isNotEmpty() }
+
+            val replaceBounds = compose.onNodeWithText("Replace channel…").fetchSemanticsNode().boundsInRoot
+            val captionsBounds = compose.onNodeWithText("Show captions").fetchSemanticsNode().boundsInRoot
+            val resetBounds = compose.onNodeWithText("Reset lineup").fetchSemanticsNode().boundsInRoot
+            assertTrue("Menu items must be in Mac order", replaceBounds.top < captionsBounds.top && captionsBounds.top < resetBounds.top)
+
+            compose.onNodeWithText("Show captions").performClick()
+            compose.waitUntil(5_000) { compose.runOnUiThread { model.prefs.batmanCaptions } }
+            compose.onNodeWithTag("batman-cc").assertIsSelected()
+
+            compose.onNodeWithTag("batman-tile-0").performTouchInput { longClick() }
+            compose.waitUntil(5_000) { compose.onAllNodesWithTag("batman-tile-menu").fetchSemanticsNodes().isNotEmpty() }
+            compose.onNode(hasText("Show captions") and hasContentDescription("Selected")).assertExists()
+
+            compose.onNodeWithText("Replace channel…").performClick()
+            compose.waitUntil(5_000) { compose.onAllNodesWithTag("batman-picker").fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithTag("batman-picker-search").assertExists()
+            compose.waitUntil(10_000) { pickerRowNodes().isNotEmpty() }
+
+            val firstRow = pickerRowNodes().first()
+            val pickedTag = firstRow.config[SemanticsProperties.TestTag]
+            val pickedId = pickedTag.removePrefix("batman-picker-row-")
+            compose.onNodeWithTag(pickedTag).performClick()
+            compose.waitUntil(5_000) { compose.onAllNodesWithTag("batman-picker").fetchSemanticsNodes().isEmpty() }
+            assertEquals(pickedId, compose.runOnUiThread { model.prefs.batmanOverrides[0] })
+
+            compose.onNodeWithTag("batman-tile-0").performTouchInput { doubleClick() }
+            compose.waitUntil(5_000) {
+                state("batman-tile-0").contains("enlarged") &&
+                    compose.onAllNodesWithTag("batman-tile-label-0").fetchSemanticsNodes().isNotEmpty()
+            }
+            back()
+            compose.waitUntil(10_000) {
+                !state("batman-tile-0").contains("enlarged") &&
+                    compose.onAllNodesWithTag("batman-tile-label-0").fetchSemanticsNodes().isEmpty()
+            }
+
+            compose.onNodeWithTag("batman-tile-0").performTouchInput { click() }
+            compose.mainClock.advanceTimeBy(350)
+            compose.waitUntil(5_000) { compose.onAllNodesWithTag("batman-tile-label-0").fetchSemanticsNodes().isNotEmpty() }
+
+            compose.onNodeWithTag("batman-tile-0").performTouchInput { longClick() }
+            compose.waitUntil(5_000) { compose.onAllNodesWithTag("batman-tile-menu").fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithText("Reset lineup").performClick()
+            compose.waitUntil(5_000) { compose.runOnUiThread { model.prefs.batmanOverrides.isEmpty() } }
+
+            compose.onNodeWithTag("batman-exit").performClick()
+            compose.waitUntil(10_000) { compose.onAllNodesWithTag("batman-wall").fetchSemanticsNodes().isEmpty() }
+        } finally {
+            compose.runOnUiThread {
+                model.prefs.batmanCaptions = originalCaptions
+                model.prefs.batmanOverrides = originalOverrides
+            }
+        }
+    }
+
+    private fun pickerRowNodes() = compose.onAllNodes(SemanticsMatcher("picker rows") {
+        it.config.getOrNull(SemanticsProperties.TestTag)?.startsWith("batman-picker-row-") == true
+    }).fetchSemanticsNodes().sortedBy { it.boundsInRoot.top }
 }
