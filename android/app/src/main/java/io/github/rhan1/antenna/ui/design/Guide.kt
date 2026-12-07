@@ -240,10 +240,13 @@ private fun GuideHeader(spec: Spec, repository: AntennaRepository, current: Chan
                     if (facts.isNotEmpty()) Text(facts, color = Color.White.copy(alpha = .85f), fontSize = spec.t(13f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 } else Text("Nothing playing", color = Color.White.copy(alpha = .6f), fontSize = spec.t(20f), fontWeight = FontWeight.SemiBold)
                     FlowRow(Modifier.padding(top = spec.d(4f)), horizontalArrangement = Arrangement.spacedBy(spec.d(10f)), verticalArrangement = Arrangement.spacedBy(spec.d(8f))) {
-                        HeaderButton(spec, if (isFavorite) "Favorited" else "Favorite", onFavorite, active = isFavorite) {
-                            Icon(if (isFavorite) Icons.Filled.Star else Icons.Filled.StarBorder, null, tint = if (isFavorite) Color.Black else Color.White, modifier = Modifier.size(spec.d(14f)))
+                        // Decision: the bat button stays reachable with nothing playing (the wall needs no channel); Favorite and Full screen do not.
+                        if (current != null) {
+                            HeaderButton(spec, if (isFavorite) "Favorited" else "Favorite", onFavorite, active = isFavorite) {
+                                Icon(if (isFavorite) Icons.Filled.Star else Icons.Filled.StarBorder, null, tint = if (isFavorite) Color.Black else Color.White, modifier = Modifier.size(spec.d(14f)))
+                            }
+                            HeaderButton(spec, "Full screen", onFullScreen) { Icon(Icons.Filled.OpenInFull, null, tint = Color.White, modifier = Modifier.size(spec.d(13f))) }
                         }
-                        HeaderButton(spec, "Full screen", onFullScreen) { Icon(Icons.Filled.OpenInFull, null, tint = Color.White, modifier = Modifier.size(spec.d(13f))) }
                         Box(Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp).testTag("bat-button")
                             .semantics { contentDescription = "Batman mode" }.clickable(onClick = onBatman), contentAlignment = Alignment.Center) {
                             Row(Modifier.nativeSurface().padding(horizontal = spec.d(12f), vertical = spec.d(8f)), verticalAlignment = Alignment.CenterVertically) {
