@@ -11,25 +11,32 @@ import io.github.rhan1.antenna.core.BandwidthGovernor
 import io.github.rhan1.antenna.core.BatmanLineup
 import io.github.rhan1.antenna.core.BatmanSlot
 import io.github.rhan1.antenna.core.BatmanLineupEntry
+import io.github.rhan1.antenna.core.BatmanTileWatchdog
 import io.github.rhan1.antenna.core.StreamStatus
 import io.github.rhan1.antenna.player.AntennaPlayer
 import io.github.rhan1.antenna.player.PlaybackStatus
+import io.github.rhan1.antenna.player.PlaybackJobs
+import io.github.rhan1.antenna.player.newDirectPlaybackClient
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import java.util.Locale
 
 internal class BatmanSession(context: Context, private val model: AntennaViewModel, private val scope: CoroutineScope,
     val count: Int, private val width: Int, private val height: Int, private val forceMuted: Boolean) {
-    val players = List(count) { AntennaPlayer(context, model.router, model.repository.availability::availability, { _, _, _ -> }, scope, tile = true) }
+    private val directClient = newDirectPlaybackClient()
+    val players = List(count) { AntennaPlayer(context, model.router, model.repository.availability::availability,
+        { _, _, _ -> }, scope, tile = true, directClient = directClient) }
     val slots = mutableStateListOf<BatmanSlot?>().apply { repeat(count) { add(null) } }
     var resolved by mutableStateOf(false)
         private set
     private val failed = mutableSetOf<String>()
-    private val jobs = mutableListOf<Job>()
+    private val playbackJobs = PlaybackJobs(scope)
+    private val loadJobs = mutableMapOf<Int, Job>()
     private val governor = BandwidthGovernor(count)
-    private var active = true
+    private val active get() = playbackJobs.active
     private var audible: Int? = null
     private var enlarged: Int? = null
     private fun now() = SystemClock.elapsedRealtime()
@@ -43,21 +50,13 @@ internal class BatmanSession(context: Context, private val model: AntennaViewMod
         players.forEachIndexed { i, player ->
             player.setTileCap(width, height)
             player.setCaptions(model.prefs.batmanCaptions)
-            player.onStall = { applyCaps(governor.noteStall(i, now())) }
+            player.onStall = { if (active) applyCaps(governor.noteStall(i, now())) }
         }
-        jobs += scope.launch {
-            // Decision: wait at most 20 seconds for the catalog before resolving the lineup.
-            val deadline = now() + 20_000
-            val lineupIds = BatmanLineup.defaultEntries.map { it.id }.toSet()
-            while (!model.repository.ready.value && model.repository.catalog.value.channels.none { it.id in lineupIds } && now() < deadline) delay(100)
-            resolve()
-        }
-        jobs += scope.launch {
-            while (true) { delay(5000); applyCaps(governor.tick(now())) }
-        }
+        start()
     }
     private fun applyCaps(indices: List<Int>) = indices.forEach { players[it].setPeakBitrate(governor.cap(it)) }
     fun resolve() {
+        if (!active) return
         val lineup = BatmanLineup.resolve(count, overrides = model.prefs.batmanOverrides, isPlayable = ::playable, regionFor = ::region)
         resolved = true
         for (i in 0 until count) {
@@ -65,60 +64,118 @@ internal class BatmanSession(context: Context, private val model: AntennaViewMod
             load(i)
         }
     }
-    private val loadJobs = mutableMapOf<Int, Job>()
     private fun load(index: Int) {
+        val activeScope = playbackJobs.scope?.takeIf { active } ?: return
         loadJobs.remove(index)?.cancel()
         val slot = slots[index]
         val player = players[index]
         player.stop()
-        if (slot == null || !active) return
+        if (slot == null) return
         model.repository.channel(slot.id)?.let(player::play)
-        loadJobs[index] = scope.launch {
+        loadJobs[index] = activeScope.launch {
             var started = false
             var pendingSince = now()
+            launch {
+                var wasPlaying = false
+                var loggedPlaying = false
+                player.state.collect { state ->
+                    val playing = state.status == PlaybackStatus.Playing && state.isPlaying
+                    if (playing || wasPlaying) pendingSince = now()
+                    wasPlaying = playing
+                    if (playing) {
+                        started = true
+                        if (!loggedPlaying) {
+                            loggedPlaying = true
+                            logTileOutcome(index, slot.id, "Playing")
+                        }
+                    }
+                }
+            }
             while (true) {
                 delay(1000)
-                val status = player.state.value.status
-                if (status == PlaybackStatus.Playing && player.state.value.isPlaying) {
-                    started = true; pendingSince = now()
-                } else if (status is PlaybackStatus.Unavailable || now() - pendingSince > if (started) 20_000 else 30_000) {
+                val state = player.state.value
+                val playing = state.status == PlaybackStatus.Playing && state.isPlaying
+                val currentTime = now()
+                if (playing) { started = true; pendingSince = currentTime }
+                if (BatmanTileWatchdog.decide(started, playing, state.status is PlaybackStatus.Unavailable,
+                        currentTime - pendingSince) == BatmanTileWatchdog.Decision.Replace) {
+                    logTileOutcome(index, slot.id, "Unavailable")
                     replaceFailed(index); break
                 }
             }
         }
     }
+    private fun logTileOutcome(index: Int, id: String, outcome: String) {
+        val state = players[index].state.value
+        Log.i("ANTENNA_BATMAN", "tile=$index id=$id state=$outcome routedVia=${state.routedVia ?: "direct"} height=${state.height ?: 0}")
+    }
     private fun replaceFailed(index: Int) {
+        if (!active) return
         val slot = slots[index] ?: return
         failed += slot.id
         val excluded = slots.mapNotNull { it?.id } + failed
         val entry = chooseBatmanReplacement(slot.region, excluded, ::playable)
-        if (entry == null) { slots[index] = null; players[index].stop(); return }
-        Log.i("ANTENNA_BATMAN", "replace index=$index from=${slot.id} to=${entry.id}")
+        if (entry == null) {
+            loadJobs.remove(index)?.cancel()
+            slots[index] = null; players[index].stop(); return
+        }
         slots[index] = BatmanSlot(index, entry.id, entry.region, entry.language, false)
         load(index)
     }
     fun choose(index: Int, id: String) {
+        if (playbackJobs.released) return
         model.prefs.batmanOverrides = model.prefs.batmanOverrides + (index to id)
         slots[index] = BatmanSlot(index, id, region(id), "", true)
         load(index)
     }
-    fun reset() { model.prefs.batmanOverrides = emptyMap(); failed.clear(); resolve() }
-    fun captions(on: Boolean) { model.prefs.batmanCaptions = on; players.forEach { it.setCaptions(on) } }
+    fun reset() {
+        if (playbackJobs.released) return
+        model.prefs.batmanOverrides = emptyMap(); failed.clear(); resolved = false; resolve()
+    }
+    fun captions(on: Boolean) {
+        if (playbackJobs.released) return
+        model.prefs.batmanCaptions = on; players.forEach { it.setCaptions(on) }
+    }
     fun sound(index: Int): Boolean {
+        if (playbackJobs.released) return false
         audible = if (audible == index) null else index
         governor.noteFocus(index, now())
         players.forEachIndexed { i, player -> player.setMuted(forceMuted || audible != i) }
         return audible == index
     }
     fun enlarge(index: Int?) {
+        if (playbackJobs.released) return
         enlarged = index; governor.exempt = index
         players.forEachIndexed { i, player ->
             if (i == index) player.clearCaps() else { player.setTileCap(width, height); player.setPeakBitrate(governor.cap(i)) }
         }
     }
-    fun stop() { active = false; loadJobs.values.forEach { it.cancel() }; players.forEach { it.stop() } }
-    fun start() { if (!active) { active = true; slots.indices.forEach(::load) } }
-    fun release() { jobs.forEach { it.cancel() }; loadJobs.values.forEach { it.cancel() }; players.forEach { it.release() } }
+    fun stop() {
+        if (playbackJobs.released) return
+        playbackJobs.stop()
+        loadJobs.clear()
+        players.forEach { it.stop() }
+    }
+    fun start() {
+        if (!playbackJobs.start()) return
+        val activeScope = playbackJobs.scope ?: return
+        if (resolved) slots.indices.forEach(::load)
+        else activeScope.launch {
+            // Decision: wait at most 20 seconds for the catalog before resolving the lineup.
+            val deadline = now() + 20_000
+            val lineupIds = BatmanLineup.defaultEntries.map { it.id }.toSet()
+            while (!model.repository.ready.value && model.repository.catalog.value.channels.none { it.id in lineupIds } && now() < deadline) delay(100)
+            resolve()
+        }
+        activeScope.launch {
+            while (true) { delay(5000); applyCaps(governor.tick(now())) }
+        }
+    }
+    fun release() {
+        if (!playbackJobs.release()) return
+        loadJobs.clear()
+        players.forEach { it.onStall = null; it.release() }
+    }
 }
 
 internal fun chooseBatmanReplacement(region: String, excluded: List<String>, isPlayable: (String) -> Boolean): BatmanLineupEntry? =

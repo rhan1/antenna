@@ -1,6 +1,8 @@
 package io.github.rhan1.antenna.ui
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import io.github.rhan1.antenna.core.BatmanLineup
 import org.junit.Test
 
 class BatmanSessionLogicTest {
@@ -9,5 +11,24 @@ class BatmanSessionLogicTest {
         val candidates = setOf("NBCNewsNOW.us@SD", "RecordNews.br@SD", "MilenioTelevision.mx@SD")
         assertEquals("NBCNewsNOW.us@SD", chooseBatmanReplacement("United States", wall) { it in candidates }?.id)
         assertEquals("RecordNews.br@SD", chooseBatmanReplacement("United States", wall + "NBCNewsNOW.us@SD") { it in candidates }?.id)
+    }
+
+    @Test fun ukTileThreeFallsBackToSkyThenSouthKoreaOnSixteenTileWall() {
+        val core = BatmanLineup.resolve(20, isPlayable = { true }).slots.map { it.id }
+        val wall = core.take(16)
+        assertEquals(16, wall.size)
+        assertEquals("BBCNews.uk@NorthAmerica", wall[3])
+        // Decision: unshown core feeds are unavailable in this fixture; spare-country ordering is unchanged.
+        val unavailableCountries = BatmanLineup.coreCountries.drop(16).toSet()
+        val unavailable = BatmanLineup.defaultEntries.filter { it.region in unavailableCountries }.map { it.id }.toSet()
+        val isPlayable: (String) -> Boolean = { it !in unavailable }
+        val sky = chooseBatmanReplacement("United Kingdom", wall, isPlayable)
+        assertEquals("SkyNews.ie@SD", sky?.id)
+        val next = chooseBatmanReplacement("United Kingdom", wall + sky!!.id, isPlayable)
+        assertEquals("ArirangTV.kr@HD", next?.id)
+        assertEquals("South Korea", next?.region)
+        // Positive control: an available unshown core country still precedes the extras.
+        assertEquals("NHKWorldJapan.jp@HD", chooseBatmanReplacement("United Kingdom", wall + sky.id) { true }?.id)
+        assertNull(chooseBatmanReplacement("United Kingdom", wall) { false })
     }
 }
