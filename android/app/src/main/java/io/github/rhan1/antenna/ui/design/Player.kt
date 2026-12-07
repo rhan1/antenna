@@ -147,8 +147,8 @@ internal fun HoverBar(
             color = Color.White, fontSize = spec.t(12f), fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
         HoverMiddle(spec, channels.zip(labels), nowNextText, fullScreen, onPlay, Modifier.weight(1f))
         NativeButton(spec, "Guide", false, surfaceHeight = BAR_CONTROL_HEIGHT, onClick = onGuide)
-        Box(Modifier.size(48.dp).testTag("bat-button-bar").semantics { contentDescription = "Batman mode" }.clickable(onClick = onBatman), contentAlignment = Alignment.Center) {
-            Box(Modifier.size(BAR_CONTROL_HEIGHT).nativeSurface(), contentAlignment = Alignment.Center) { BatSymbol(Modifier.size(spec.d(16f))) }
+        BarIcon(contentDescription = "Batman mode", onClick = onBatman, modifier = Modifier.testTag("bat-button-bar")) {
+            BatSymbol(Modifier.size(spec.d(16f)))
         }
         BarIcon(if (isFavorite) Icons.Filled.Star else Icons.Filled.StarBorder,
             if (isFavorite) "Remove from Favorites" else "Add to Favorites",
@@ -169,10 +169,23 @@ private fun RecentPill(spec: Spec, label: String, onClick: () -> Unit) {
 
 @Composable
 private fun BarIcon(icon: ImageVector, label: String, tint: Color, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    BarIcon(contentDescription = label, onClick = onClick, modifier = modifier) {
+        Icon(icon, null, tint = tint, modifier = Modifier.size(18.dp))
+    }
+}
+
+@Composable
+private fun BarIcon(contentDescription: String, onClick: () -> Unit, modifier: Modifier = Modifier, icon: @Composable () -> Unit) {
     // A square chip the pills' height; the 48 dp touch target is invisible padding around it.
-    Box(modifier.size(48.dp).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
+    Box(
+        modifier
+            .size(48.dp)
+            .semantics { this.contentDescription = contentDescription }
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
         Box(Modifier.size(BAR_CONTROL_HEIGHT).nativeSurface(), contentAlignment = Alignment.Center) {
-            Icon(icon, label, tint = tint, modifier = Modifier.size(18.dp))
+            icon()
         }
     }
 }

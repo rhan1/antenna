@@ -41,6 +41,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -242,19 +243,15 @@ private fun GuideHeader(spec: Spec, repository: AntennaRepository, current: Chan
                     FlowRow(Modifier.padding(top = spec.d(4f)), horizontalArrangement = Arrangement.spacedBy(spec.d(10f)), verticalArrangement = Arrangement.spacedBy(spec.d(8f))) {
                         // Decision: the bat button stays reachable with nothing playing (the wall needs no channel); Favorite and Full screen do not.
                         if (current != null) {
-                            HeaderButton(spec, if (isFavorite) "Favorited" else "Favorite", onFavorite, active = isFavorite) {
+                            HeaderButton(spec, if (isFavorite) "Favorited" else "Favorite", onFavorite, Modifier.testTag("header-favorite"), active = isFavorite, surfaceTag = "header-favorite-surface") {
                                 Icon(if (isFavorite) Icons.Filled.Star else Icons.Filled.StarBorder, null, tint = if (isFavorite) Color.Black else Color.White, modifier = Modifier.size(spec.d(14f)))
                             }
-                            HeaderButton(spec, "Full screen", onFullScreen) { Icon(Icons.Filled.OpenInFull, null, tint = Color.White, modifier = Modifier.size(spec.d(13f))) }
-                        }
-                        Box(Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp).testTag("bat-button")
-                            .semantics { contentDescription = "Batman mode" }.clickable(onClick = onBatman), contentAlignment = Alignment.Center) {
-                            Row(Modifier.nativeSurface().padding(horizontal = spec.d(12f), vertical = spec.d(8f)), verticalAlignment = Alignment.CenterVertically) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Text(" ", fontSize = spec.t(13f), fontWeight = FontWeight.Medium, color = Color.Transparent, maxLines = 1)
-                                    BatSymbol(Modifier.size(spec.d(16f)))
-                                }
+                            HeaderButton(spec, "Full screen", onFullScreen, Modifier.testTag("header-fullscreen"), surfaceTag = "header-fullscreen-surface") {
+                                Icon(Icons.Filled.OpenInFull, null, tint = Color.White, modifier = Modifier.size(spec.d(13f)))
                             }
+                        }
+                        HeaderButton(spec, null, onBatman, Modifier.testTag("bat-button"), contentDescription = "Batman mode", surfaceTag = "bat-button-surface") {
+                            BatSymbol(Modifier.size(spec.d(16f)))
                         }
                     }
             }
@@ -277,12 +274,41 @@ private fun GuideHeader(spec: Spec, repository: AntennaRepository, current: Chan
 }
 
 @Composable
-private fun HeaderButton(spec: Spec, label: String, onClick: () -> Unit, active: Boolean = false, icon: @Composable () -> Unit) {
-    Box(Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
-        Row(Modifier.nativeSurface(active).padding(horizontal = spec.d(12f), vertical = spec.d(8f)),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(spec.d(5f))) {
-            icon()
-            Text(label, color = spec.buttonText(active), fontSize = spec.t(13f), fontWeight = FontWeight.Medium, maxLines = 1)
+private fun HeaderButton(
+    spec: Spec,
+    label: String?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    active: Boolean = false,
+    contentDescription: String? = null,
+    surfaceTag: String? = null,
+    icon: @Composable () -> Unit,
+) {
+    Box(
+        modifier
+            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+            .then(if (contentDescription != null) Modifier.semantics { this.contentDescription = contentDescription } else Modifier)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Row(
+            Modifier
+                .then(if (surfaceTag != null) Modifier.testTag(surfaceTag) else Modifier)
+                .nativeSurface(active)
+                .padding(horizontal = spec.d(12f), vertical = spec.d(8f)),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(if (label != null) spec.d(5f) else 0.dp),
+        ) {
+            if (label != null) {
+                icon()
+                Text(label, color = spec.buttonText(active), fontSize = spec.t(13f), fontWeight = FontWeight.Medium, maxLines = 1)
+            } else {
+                // Keep the exact line height of labeled HeaderButtons without exposing placeholder text to semantics.
+                Box(contentAlignment = Alignment.Center) {
+                    Text("M", Modifier.clearAndSetSemantics {}, color = Color.Transparent, fontSize = spec.t(13f), fontWeight = FontWeight.Medium, maxLines = 1)
+                    icon()
+                }
+            }
         }
     }
 }
@@ -382,7 +408,7 @@ private fun MenuPill(spec: Spec, label: String, selected: String?, selectedName:
 }
 
 @Composable
-private fun MenuRow(spec: Spec, label: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+internal fun MenuRow(spec: Spec, label: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Row(modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(onClick = onClick).padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(label, Modifier.weight(1f), fontSize = spec.t(13f), color = Color.White, maxLines = 1)
