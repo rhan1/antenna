@@ -44,9 +44,9 @@ sealed interface PlaybackStatus {
 data class PlayerState(val channel: Channel? = null, val status: PlaybackStatus = PlaybackStatus.Idle, val height: Int? = null, val codec: String? = null, val muted: Boolean = false, val routedVia: String? = null, val isPlaying: Boolean = false)
 
 @androidx.annotation.OptIn(UnstableApi::class)
-class AntennaPlayer(context: Context, private val router: StreamRouter, private val availability: (Channel) -> List<StreamAvailability>, private val onPlaybackResult: (channelId: String, succeeded: Boolean, httpStatus: Int?) -> Unit, private val scope: CoroutineScope, private val tile: Boolean = false) {
+class AntennaPlayer(context: Context, private val router: StreamRouter, private val availability: (Channel) -> List<StreamAvailability>, private val onPlaybackResult: (channelId: String, succeeded: Boolean, httpStatus: Int?) -> Unit, private val scope: CoroutineScope, private val tile: Boolean = false, val audioTap: TileAudioTap? = null) {
     private val selector = DefaultTrackSelector(context)
-    private val engine = ExoPlayer.Builder(context, DefaultRenderersFactory(context).setEnableDecoderFallback(true)).setTrackSelector(selector).build()
+    private val engine = ExoPlayer.Builder(context, (if (tile && audioTap != null) audioTap.renderersFactory(context) else DefaultRenderersFactory(context)).setEnableDecoderFallback(true)).setTrackSelector(selector).build()
     val exoPlayer: Player = engine
     private val mutableState = MutableStateFlow(PlayerState())
     val state: StateFlow<PlayerState> = mutableState.asStateFlow()
