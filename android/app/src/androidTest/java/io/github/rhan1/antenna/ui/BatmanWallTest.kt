@@ -27,6 +27,12 @@ class BatmanWallTest {
     @Test fun wallRoundTrip() {
         compose.waitUntil(60_000) { compose.onAllNodesWithTag("bat-button").fetchSemanticsNodes().isNotEmpty() }
         val model = compose.runOnUiThread { ViewModelProvider(compose.activity)[AntennaViewModel::class.java] }
+        // Start from the default lineup: an interrupted earlier run can leave a replaced tile behind.
+        val savedOverrides = compose.runOnUiThread { model.prefs.batmanOverrides.also { model.prefs.batmanOverrides = emptyMap() } }
+        try { roundTrip(model) } finally { compose.runOnUiThread { model.prefs.batmanOverrides = savedOverrides } }
+    }
+
+    private fun roundTrip(model: AntennaViewModel) {
         val before = compose.runOnUiThread { model.current.value?.id }
         val wasPlaying = compose.runOnUiThread { model.player.state.value.status.let { it == io.github.rhan1.antenna.player.PlaybackStatus.Playing || it == io.github.rhan1.antenna.player.PlaybackStatus.Loading || it is io.github.rhan1.antenna.player.PlaybackStatus.Connecting } }
         compose.onNodeWithTag("bat-button").performClick()
