@@ -46,10 +46,7 @@ The tablet app looks and works like the Mac app, adapted for touch: the same gui
 
 ### Batman mode
 
-Tap the bat symbol in the guide header or player bar for an edge-to-edge wall of live news using the Mac lineup.
-The number of tiles is limited by the screen and device decoders (a tablet can fit 4 × 4 = 16).
-Tap a tile for sound and a teal border; double-tap to enlarge it.
-Long-press for Replace channel…, Show captions, or Reset lineup. The CC chip toggles captions, and Back returns to the previous screen.
+Tap the bat symbol (no label) in the guide header or on the player bar for the Mac's wall of live news channels, edge to edge and in the same lineup and order (see [Batman mode](#batman-mode)). The tile count is what fits the screen (4 × 4 = 16 on a 2960 × 1848 tablet), lowered to what the tablet's video decoders can play at once; each tile is capped to its own size and steps its quality down when tiles stall. Tap a tile for sound (a teal border marks it), tap again to mute; double-tap to enlarge it at full quality; long-press for **Replace channel…**, **Show captions** and **Reset lineup**. The **CC** chip shows the channels' own captions; on Android 13 or newer with an on-device speech recognizer, the tile you are listening to gets live captions when its channel sends none (recognized on the tablet, never in the cloud). Back, or the bat chip, returns to the screen and channel you came from.
 
 ### Build and install
 
