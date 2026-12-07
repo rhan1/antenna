@@ -106,7 +106,9 @@ fun AntennaApp(model: AntennaViewModel, activity: Activity) {
     var wallOpen by remember { mutableStateOf(false) }
     val enterWall = { model.enterWall(); wallOpen = true }
     val exitWall = { wallOpen = false; model.exitWall() }
-    DisposableEffect(wallOpen) { onDispose { if (wallOpen) model.exitWall() } }
+    // Only when the whole screen leaves composition with the wall up; keyed on Unit so opening the wall never re-runs it.
+    val wallOpenNow by rememberUpdatedState(wallOpen)
+    DisposableEffect(Unit) { onDispose { if (wallOpenNow) model.exitWall() } }
     var showSwipeHint by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(fullScreen) {
         showSwipeHint = fullScreen && !model.prefs.fullScreenSwipeHintShown
