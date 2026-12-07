@@ -12,11 +12,16 @@ import io.github.rhan1.antenna.core.BatmanLineup
 import io.github.rhan1.antenna.core.BatmanSlot
 import io.github.rhan1.antenna.core.BatmanLineupEntry
 import io.github.rhan1.antenna.core.BatmanTileWatchdog
+import io.github.rhan1.antenna.core.BatmanCaptionPolicy
 import io.github.rhan1.antenna.core.StreamStatus
 import io.github.rhan1.antenna.player.AntennaPlayer
 import io.github.rhan1.antenna.player.PlaybackStatus
 import io.github.rhan1.antenna.player.PlaybackJobs
 import io.github.rhan1.antenna.player.newDirectPlaybackClient
+import io.github.rhan1.antenna.player.TileAudioTap
+import io.github.rhan1.antenna.player.TileTranscriber
+import androidx.media3.common.Player
+import androidx.media3.common.text.CueGroup
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -27,8 +32,19 @@ import java.util.Locale
 internal class BatmanSession(context: Context, private val model: AntennaViewModel, private val scope: CoroutineScope,
     val count: Int, private val width: Int, private val height: Int, private val forceMuted: Boolean) {
     private val directClient = newDirectPlaybackClient()
+    /** On-device speech only (never the network recognizer); every tile gets an idle audio tap when it exists. */
+    val onDeviceSpeech = TileTranscriber.isAvailable(context)
     val players = List(count) { AntennaPlayer(context, model.router, model.repository.availability::availability,
-        { _, _, _ -> }, scope, tile = true, directClient = directClient) }
+        { _, _, _ -> }, scope, tile = true, directClient = directClient, audioTap = if (onDeviceSpeech) TileAudioTap() else null) }
+    /** Live transcript of the audible uncaptioned tile (Mac: BatmanController.updateTranscription). */
+    var liveCaption by mutableStateOf("")
+        private set
+    var liveCaptionIndex by mutableStateOf<Int?>(null)
+        private set
+    private val transcriber = if (onDeviceSpeech) TileTranscriber(context) { text -> liveCaption = text } else null
+    private val broadcastCues = BooleanArray(count)
+    private var captionsSince = now()
+    private var audibleSince = now()
     val slots = mutableStateListOf<BatmanSlot?>().apply { repeat(count) { add(null) } }
     var resolved by mutableStateOf(false)
         private set
@@ -51,6 +67,9 @@ internal class BatmanSession(context: Context, private val model: AntennaViewMod
             player.setTileCap(width, height)
             player.setCaptions(model.prefs.batmanCaptions)
             player.onStall = { if (active) applyCaps(governor.noteStall(i, now())) }
+            player.exoPlayer.addListener(object : Player.Listener {
+                override fun onCues(cueGroup: CueGroup) { if (cueGroup.cues.isNotEmpty()) broadcastCues[i] = true }
+            })
         }
         start()
     }
@@ -69,6 +88,7 @@ internal class BatmanSession(context: Context, private val model: AntennaViewMod
         loadJobs.remove(index)?.cancel()
         val slot = slots[index]
         val player = players[index]
+        broadcastCues[index] = false
         player.stop()
         if (slot == null) return
         model.repository.channel(slot.id)?.let(player::play)
@@ -135,10 +155,29 @@ internal class BatmanSession(context: Context, private val model: AntennaViewMod
     fun captions(on: Boolean) {
         if (playbackJobs.released) return
         model.prefs.batmanCaptions = on; players.forEach { it.setCaptions(on) }
+        if (on) captionsSince = now()
+        updateTranscription()
+    }
+    /** Transcribes the audible tile only when captions are on and it showed no broadcast captions within the grace period. */
+    private fun updateTranscription() {
+        val engine = transcriber ?: return
+        val index = audible
+        val should = index != null && players[index].state.value.isPlaying && BatmanCaptionPolicy.shouldTranscribe(
+            model.prefs.batmanCaptions, index, index, broadcastCues[index], now() - maxOf(captionsSince, audibleSince), onDeviceSpeech)
+        if (should && index != null) {
+            if (liveCaptionIndex != index) {
+                engine.start(players[index], slots[index]?.language?.takeIf { it.isNotEmpty() })
+                liveCaptionIndex = index
+                Log.i("ANTENNA_BATMAN", "transcribe tile=$index on-device")
+            }
+        } else if (liveCaptionIndex != null) {
+            engine.stop(); liveCaptionIndex = null; liveCaption = ""
+        }
     }
     fun sound(index: Int): Boolean {
         if (playbackJobs.released) return false
         audible = if (audible == index) null else index
+        audibleSince = now()
         governor.noteFocus(index, now())
         players.forEachIndexed { i, player -> player.setMuted(forceMuted || audible != i) }
         return audible == index
@@ -153,6 +192,7 @@ internal class BatmanSession(context: Context, private val model: AntennaViewMod
     fun stop() {
         if (playbackJobs.released) return
         playbackJobs.stop()
+        transcriber?.stop(); liveCaptionIndex = null; liveCaption = ""
         loadJobs.clear()
         players.forEach { it.stop() }
     }
@@ -170,10 +210,14 @@ internal class BatmanSession(context: Context, private val model: AntennaViewMod
         activeScope.launch {
             while (true) { delay(5000); applyCaps(governor.tick(now())) }
         }
+        activeScope.launch {
+            while (true) { delay(1000); updateTranscription() }
+        }
     }
     fun release() {
         if (!playbackJobs.release()) return
         loadJobs.clear()
+        transcriber?.release()
         players.forEach { it.onStall = null; it.release() }
     }
 }

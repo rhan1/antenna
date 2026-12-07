@@ -204,6 +204,12 @@ internal fun BatmanWall(model: AntennaViewModel, activity: Activity, onExit: () 
                                     nameNonce++
                                 },
                                 onDoubleTap = { enlarged = if (enlarged == i) null else i }, onLongPress = { menu = true }) })
+                            if (captions && session.liveCaptionIndex == i && session.liveCaption.isNotEmpty()) {
+                                // On-device live captions for the audible tile without broadcast captions (subtitle look).
+                                Text(session.liveCaption, Modifier.align(Alignment.BottomCenter).padding(horizontal = 8.dp, vertical = 10.dp)
+                                    .background(Color.Black.copy(alpha = .7f)).padding(horizontal = 6.dp, vertical = 2.dp).testTag("batman-live-caption-$i"),
+                                    color = Color.White, fontSize = if (isEnlarged) 20.sp else 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            }
                             if (audible == i) Box(Modifier.fillMaxSize().border(2.dp, AntennaColors.teal))
                             if (status == "Loading") CircularProgressIndicator(Modifier.align(Alignment.Center).size(24.dp), color = AntennaColors.teal)
                             if (status == "Unavailable" || status == "Connecting") Text(status, Modifier.align(Alignment.Center), color = Color.White, fontSize = 12.sp)
