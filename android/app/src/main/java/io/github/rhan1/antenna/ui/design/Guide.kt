@@ -102,6 +102,10 @@ fun AntennaApp(model: AntennaViewModel, activity: Activity) {
         value = withContext(Dispatchers.Default) { repository.filtered(filter, favorites, routingActive) }
     }
     var fullScreen by rememberSaveable { mutableStateOf(false) }
+    var wallOpen by remember { mutableStateOf(false) }
+    val enterWall = { model.enterWall(); wallOpen = true }
+    val exitWall = { wallOpen = false; model.exitWall() }
+    DisposableEffect(wallOpen) { onDispose { if (wallOpen) model.exitWall() } }
     var showSwipeHint by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(fullScreen) {
         showSwipeHint = fullScreen && !model.prefs.fullScreenSwipeHintShown
@@ -151,11 +155,11 @@ fun AntennaApp(model: AntennaViewModel, activity: Activity) {
             } catch (e: CancellationException) { throw e } catch (_: Exception) { }
         }
     }
-    DisposableEffect(activity, fullScreen) {
-        setImmersive(activity, fullScreen)
+    DisposableEffect(activity, fullScreen, wallOpen) {
+        setImmersive(activity, fullScreen || wallOpen)
         onDispose { setImmersive(activity, false) }
     }
-    BackHandler(settingsOpen || fullScreen) { if (settingsOpen) settingsOpen = false else fullScreen = false }
+    BackHandler(!wallOpen && (settingsOpen || fullScreen)) { if (settingsOpen) settingsOpen = false else fullScreen = false }
 
     val currentPrograms = current?.let { programs[it.id] }.orEmpty()
     val (now, next) = GuideSchedule.nowNext(currentPrograms, clock)
@@ -171,10 +175,12 @@ fun AntennaApp(model: AntennaViewModel, activity: Activity) {
         Player(spec, model.player, current, nowNextText, barChannels, current?.id in favorites, fullScreen, docked,
             onPlay = model::play, onGuide = { fullScreen = false }, onToggleFavorite = { current?.let { model.toggleFavorite(it.id) } },
             onToggleFullScreen = { fullScreen = !fullScreen }, onToggleMute = model::toggleMute,
+            onBatman = enterWall,
             onPrevious = { adjacent(-1) }, onNext = { adjacent(1) }, modifier = modifier, showSwipeHint = showSwipeHint)
     }
     Surface(Modifier.fillMaxSize(), color = spec.windowColor, contentColor = Color.White) {
         when {
+            wallOpen -> BatmanWall(model, activity, exitWall)
             settingsOpen -> Settings(spec, model.router) { settingsOpen = false }
             fullScreen -> picture(Modifier.fillMaxSize(), false)
             else -> BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
@@ -182,7 +188,7 @@ fun AntennaApp(model: AntennaViewModel, activity: Activity) {
                 val pictureWidth = minOf(spec.pictureWidth, maxWidth - 40.dp)
                 val header: @Composable (Modifier) -> Unit = { modifier ->
                     GuideHeader(spec, repository, current, now, programs, clock, current?.id in favorites,
-                        onFavorite = { current?.let { model.toggleFavorite(it.id) } }, onFullScreen = { fullScreen = true }, modifier)
+                        onFavorite = { current?.let { model.toggleFavorite(it.id) } }, onFullScreen = { fullScreen = true }, onBatman = enterWall, modifier)
                 }
                 Column(Modifier.fillMaxSize()) {
                     if (stackHeader) {
@@ -215,7 +221,7 @@ fun AntennaApp(model: AntennaViewModel, activity: Activity) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun GuideHeader(spec: Spec, repository: AntennaRepository, current: Channel?, now: GuideProgram?, programs: Map<String, List<GuideProgram>>,
-    clock: Long, isFavorite: Boolean, onFavorite: () -> Unit, onFullScreen: () -> Unit, modifier: Modifier) {
+    clock: Long, isFavorite: Boolean, onFavorite: () -> Unit, onFullScreen: () -> Unit, onBatman: () -> Unit, modifier: Modifier) {
     val availabilityRevision by repository.availability.updates.collectAsState()
     BoxWithConstraints(modifier) {
         val upNextWidth = (maxWidth * .34f).coerceIn(spec.d(170f), spec.d(250f))
@@ -232,13 +238,22 @@ private fun GuideHeader(spec: Spec, repository: AntennaRepository, current: Chan
                     }
                     val facts = remember(repository, current, availabilityRevision, repository.catalog.value, repository.directory.value) { factsLine(repository, current) }
                     if (facts.isNotEmpty()) Text(facts, color = Color.White.copy(alpha = .85f), fontSize = spec.t(13f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                } else Text("Nothing playing", color = Color.White.copy(alpha = .6f), fontSize = spec.t(20f), fontWeight = FontWeight.SemiBold)
                     FlowRow(Modifier.padding(top = spec.d(4f)), horizontalArrangement = Arrangement.spacedBy(spec.d(10f)), verticalArrangement = Arrangement.spacedBy(spec.d(8f))) {
                         HeaderButton(spec, if (isFavorite) "Favorited" else "Favorite", onFavorite, active = isFavorite) {
                             Icon(if (isFavorite) Icons.Filled.Star else Icons.Filled.StarBorder, null, tint = if (isFavorite) Color.Black else Color.White, modifier = Modifier.size(spec.d(14f)))
                         }
                         HeaderButton(spec, "Full screen", onFullScreen) { Icon(Icons.Filled.OpenInFull, null, tint = Color.White, modifier = Modifier.size(spec.d(13f))) }
+                        Box(Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp).testTag("bat-button")
+                            .semantics { contentDescription = "Batman mode" }.clickable(onClick = onBatman), contentAlignment = Alignment.Center) {
+                            Row(Modifier.nativeSurface().padding(horizontal = spec.d(12f), vertical = spec.d(8f)), verticalAlignment = Alignment.CenterVertically) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text(" ", fontSize = spec.t(13f), fontWeight = FontWeight.Medium, color = Color.Transparent, maxLines = 1)
+                                    BatSymbol(Modifier.size(spec.d(16f)))
+                                }
+                            }
+                        }
                     }
-                } else Text("Nothing playing", color = Color.White.copy(alpha = .6f), fontSize = spec.t(20f), fontWeight = FontWeight.SemiBold)
             }
             Column(Modifier.width(upNextWidth).fillMaxHeight().clip(RoundedCornerShape(spec.d(12f))).background(spec.panelColor).padding(spec.d(16f)),
                 verticalArrangement = Arrangement.spacedBy(spec.d(8f))) {

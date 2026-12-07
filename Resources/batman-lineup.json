@@ -1,0 +1,374 @@
+{
+  "coreCount": 20,
+  "countries": [
+    {
+      "name": "United States",
+      "channels": [
+        {
+          "id": "CNNInternational.us@NorthAmerica",
+          "language": "en"
+        },
+        {
+          "id": "CNNInternational.us@Europe",
+          "language": "en"
+        },
+        {
+          "id": "NBCNewsNOW.us@SD",
+          "language": "en"
+        },
+        {
+          "id": "CBSNews247.us@SD",
+          "language": "en"
+        }
+      ]
+    },
+    {
+      "name": "Mexico",
+      "channels": [
+        {
+          "id": "ImagenTV.mx@SD",
+          "language": "es"
+        },
+        {
+          "id": "MilenioTelevision.mx@SD",
+          "language": "es"
+        }
+      ]
+    },
+    {
+      "name": "Brazil",
+      "channels": [
+        {
+          "id": "RecordNews.br@SD",
+          "language": "pt"
+        }
+      ]
+    },
+    {
+      "name": "United Kingdom",
+      "channels": [
+        {
+          "id": "BBCNews.uk@NorthAmerica",
+          "language": "en"
+        },
+        {
+          "id": "SkyNews.ie@SD",
+          "language": "en"
+        }
+      ]
+    },
+    {
+      "name": "France",
+      "channels": [
+        {
+          "id": "France24.fr@English",
+          "language": "en"
+        },
+        {
+          "id": "France24.fr@French",
+          "language": "fr"
+        },
+        {
+          "id": "Franceinfo.fr@SD",
+          "language": "fr"
+        },
+        {
+          "id": "BFMTV.fr@SD",
+          "language": "fr"
+        }
+      ]
+    },
+    {
+      "name": "Germany",
+      "channels": [
+        {
+          "id": "tagesschau24.de@SD",
+          "language": "de"
+        },
+        {
+          "id": "DW.de@English",
+          "language": "en"
+        }
+      ]
+    },
+    {
+      "name": "Russia",
+      "channels": [
+        {
+          "id": "RT.ru@HD",
+          "language": "en"
+        },
+        {
+          "id": "RT.ru@SD",
+          "language": "en"
+        },
+        {
+          "id": "360News.ru@SD",
+          "language": "ru"
+        }
+      ]
+    },
+    {
+      "name": "Ukraine",
+      "channels": [
+        {
+          "id": "Channel24.ua@SD",
+          "language": "uk"
+        }
+      ]
+    },
+    {
+      "name": "Qatar",
+      "channels": [
+        {
+          "id": "AlJazeera.qa@Arabic",
+          "language": "ar"
+        },
+        {
+          "id": "AlJazeera.qa@English",
+          "language": "en"
+        },
+        {
+          "id": "AlJazeeraMubasher.qa@SD",
+          "language": "ar"
+        }
+      ]
+    },
+    {
+      "name": "Saudi Arabia",
+      "channels": [
+        {
+          "id": "AlEkhbariya.sa@SD",
+          "language": "ar"
+        },
+        {
+          "id": "AlHadath.sa@SD",
+          "language": "ar"
+        },
+        {
+          "id": "Alarabiya.ae@SD",
+          "language": "ar"
+        }
+      ]
+    },
+    {
+      "name": "Israel",
+      "channels": [
+        {
+          "id": "i24NEWSEnglishWorld.il@SD",
+          "language": "en"
+        },
+        {
+          "id": "Kan11.il@SD",
+          "language": "he"
+        }
+      ]
+    },
+    {
+      "name": "Turkey",
+      "channels": [
+        {
+          "id": "TRTHaber.tr@SD",
+          "language": "tr"
+        },
+        {
+          "id": "NTV.tr@SD",
+          "language": "tr"
+        }
+      ]
+    },
+    {
+      "name": "Iran",
+      "channels": [
+        {
+          "id": "PressTV.ir@SD",
+          "language": "en"
+        }
+      ]
+    },
+    {
+      "name": "South Africa",
+      "channels": [
+        {
+          "id": "LN24SA.za@SD",
+          "language": "en"
+        },
+        {
+          "id": "SABCNews.za@SD",
+          "language": "en"
+        }
+      ]
+    },
+    {
+      "name": "Egypt",
+      "channels": [
+        {
+          "id": "AlGhadTV.eg@SD",
+          "language": "ar"
+        },
+        {
+          "id": "MBCMasr.eg@SD",
+          "language": "ar"
+        }
+      ]
+    },
+    {
+      "name": "China",
+      "channels": [
+        {
+          "id": "CGTN.cn@SD",
+          "language": "en"
+        }
+      ]
+    },
+    {
+      "name": "Japan",
+      "channels": [
+        {
+          "id": "NHKWorldJapan.jp@HD",
+          "language": "en"
+        },
+        {
+          "id": "NHKWorldJapan.jp@SD",
+          "language": "en"
+        }
+      ]
+    },
+    {
+      "name": "India",
+      "channels": [
+        {
+          "id": "IndiaToday.in@SD",
+          "language": "en"
+        },
+        {
+          "id": "NDTV24x7.in@SD",
+          "language": "en"
+        },
+        {
+          "id": "AajTak.in@HD",
+          "language": "hi"
+        }
+      ]
+    },
+    {
+      "name": "Singapore",
+      "channels": [
+        {
+          "id": "CNAInternational.sg@SD",
+          "language": "en"
+        },
+        {
+          "id": "CNA.sg@SD",
+          "language": "en"
+        }
+      ]
+    },
+    {
+      "name": "Australia",
+      "channels": [
+        {
+          "id": "ABCNews.au@Sydney",
+          "language": "en"
+        }
+      ]
+    },
+    {
+      "name": "South Korea",
+      "channels": [
+        {
+          "id": "ArirangTV.kr@HD",
+          "language": "en"
+        }
+      ]
+    },
+    {
+      "name": "Nigeria",
+      "channels": [
+        {
+          "id": "NewsCentral.ng@SD",
+          "language": "en"
+        },
+        {
+          "id": "LN247.ng@SD",
+          "language": "en"
+        }
+      ]
+    },
+    {
+      "name": "Indonesia",
+      "channels": [
+        {
+          "id": "CNNIndonesia.id@SD",
+          "language": "id"
+        }
+      ]
+    },
+    {
+      "name": "Spain",
+      "channels": [
+        {
+          "id": "24Horas.es@SD",
+          "language": "es"
+        }
+      ]
+    },
+    {
+      "name": "Kenya",
+      "channels": [
+        {
+          "id": "K24.ke@SD",
+          "language": "en"
+        }
+      ]
+    },
+    {
+      "name": "Italy",
+      "channels": [
+        {
+          "id": "RaiNews24.it@HD",
+          "language": "it"
+        },
+        {
+          "id": "TGCom24.it@SD",
+          "language": "it"
+        }
+      ]
+    }
+  ],
+  "layoutCases": [
+    {
+      "width": 1800,
+      "height": 1169,
+      "columns": 4,
+      "rows": 5
+    },
+    {
+      "width": 2220,
+      "height": 1386,
+      "columns": 5,
+      "rows": 5
+    },
+    {
+      "width": 1512,
+      "height": 982,
+      "columns": 3,
+      "rows": 3
+    },
+    {
+      "width": 3840,
+      "height": 2160,
+      "columns": 5,
+      "rows": 5
+    },
+    {
+      "name": "Android tablet 2960x1848 px @ 280 dpi (1.75x): grid chosen in dp, tiles laid out in whole pixels",
+      "width": 1691.4285714285713,
+      "height": 1056,
+      "pixelWidth": 2960,
+      "pixelHeight": 1848,
+      "columns": 4,
+      "rows": 4
+    }
+  ]
+}

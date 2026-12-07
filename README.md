@@ -44,6 +44,13 @@ The tablet app looks and works like the Mac app, adapted for touch: the same gui
 
 ![The Android tablet guide, landscape](docs/shots/tablet-guide.png)
 
+### Batman mode
+
+Tap the bat symbol in the guide header or player bar for an edge-to-edge wall of live news using the Mac lineup.
+The number of tiles is limited by the screen and device decoders (a tablet can fit 4 × 4 = 16).
+Tap a tile for sound and a teal border; double-tap to enlarge it.
+Long-press for Replace channel…, Show captions, or Reset lineup. The CC chip toggles captions, and Back returns to the previous screen.
+
 ### Build and install
 
 On a Mac, install JDK 17 and the Android SDK command-line tools:
@@ -77,6 +84,8 @@ Open the **Settings gear → Region routing**. Choose **NordVPN** and enter your
 Routing is stream-only: only Antenna's video traffic uses the proxy. Credentials are stored encrypted on the tablet and never leave it.
 
 ### Tests
+
+The Batman lineup and layout cases live in `Resources/batman-lineup.json`, checked by both `swift test` and the Android unit tests so the two apps cannot drift.
 
 With JDK 17 and the Android SDK configured:
 

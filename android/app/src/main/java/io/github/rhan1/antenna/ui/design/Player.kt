@@ -29,6 +29,7 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -58,6 +59,7 @@ internal fun Player(
     onPlay: (Channel) -> Unit, onGuide: () -> Unit, onToggleFavorite: () -> Unit, onToggleFullScreen: () -> Unit,
     onToggleMute: () -> Unit, onPrevious: () -> Unit, onNext: () -> Unit, modifier: Modifier = Modifier,
     showSwipeHint: Boolean = false,
+    onBatman: () -> Unit = {},
 ) {
     val state by player.state.collectAsState()
     val statusName = playbackStatusName(state.status)
@@ -111,6 +113,7 @@ internal fun Player(
         if (barVisible) HoverBar(spec, current, nowNextText, barChannels, isFavorite, fullScreen,
             onPlay = { channel -> interact { onPlay(channel) } }, onGuide = { interact(onGuide) },
             onToggleFavorite = { interact(onToggleFavorite) }, onToggleFullScreen = { interact(onToggleFullScreen) },
+            onBatman = onBatman,
             modifier = Modifier.align(Alignment.TopCenter).padding(10.dp).fillMaxWidth().height(56.dp)
                 .clip(RoundedCornerShape(14.dp)).border(.5.dp, AntennaColors.glassStroke, RoundedCornerShape(14.dp)))
         if (barVisible || state.muted) {
@@ -135,7 +138,7 @@ internal fun Player(
 @Composable
 internal fun HoverBar(
     spec: Spec, current: Channel?, nowNextText: String?, channels: List<Channel>, isFavorite: Boolean, fullScreen: Boolean,
-    onPlay: (Channel) -> Unit, onGuide: () -> Unit, onToggleFavorite: () -> Unit, onToggleFullScreen: () -> Unit, modifier: Modifier,
+    onPlay: (Channel) -> Unit, onGuide: () -> Unit, onToggleFavorite: () -> Unit, onToggleFullScreen: () -> Unit, modifier: Modifier, onBatman: () -> Unit = {},
 ) {
     val labels = remember(channels) { pillLabels(channels.map { it.name }) }
     Row(modifier.background(AntennaColors.material).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically,
@@ -144,6 +147,9 @@ internal fun HoverBar(
             color = Color.White, fontSize = spec.t(12f), fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
         HoverMiddle(spec, channels.zip(labels), nowNextText, fullScreen, onPlay, Modifier.weight(1f))
         NativeButton(spec, "Guide", false, surfaceHeight = BAR_CONTROL_HEIGHT, onClick = onGuide)
+        Box(Modifier.size(48.dp).testTag("bat-button-bar").semantics { contentDescription = "Batman mode" }.clickable(onClick = onBatman), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(BAR_CONTROL_HEIGHT).nativeSurface(), contentAlignment = Alignment.Center) { BatSymbol(Modifier.size(spec.d(16f))) }
+        }
         BarIcon(if (isFavorite) Icons.Filled.Star else Icons.Filled.StarBorder,
             if (isFavorite) "Remove from Favorites" else "Add to Favorites",
             if (isFavorite) AntennaColors.teal else Color.White, onToggleFavorite)

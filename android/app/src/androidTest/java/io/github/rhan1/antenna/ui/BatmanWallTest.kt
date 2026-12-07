@@ -1,0 +1,64 @@
+package io.github.rhan1.antenna.ui
+
+import android.util.Log
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.*
+import androidx.lifecycle.ViewModelProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import kotlin.math.ceil
+
+@RunWith(AndroidJUnit4::class)
+class BatmanWallTest {
+    @get:Rule val compose = mutedComposeRule()
+
+    private fun text(tag: String) = compose.onAllNodesWithTag(tag).fetchSemanticsNodes().firstOrNull()
+        ?.config?.getOrNull(SemanticsProperties.Text)?.joinToString("") { it.text }.orEmpty()
+    private fun state(tag: String) = compose.onAllNodesWithTag(tag).fetchSemanticsNodes().firstOrNull()
+        ?.config?.getOrNull(SemanticsProperties.StateDescription).orEmpty()
+    private fun count(key: String) = Regex("$key=(\\d+)").find(text("batman-wall"))?.groupValues?.get(1)?.toIntOrNull() ?: 0
+    private fun back() = compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+
+    @Test fun wallRoundTrip() {
+        compose.waitUntil(60_000) { compose.onAllNodesWithTag("bat-button").fetchSemanticsNodes().isNotEmpty() }
+        val model = compose.runOnUiThread { ViewModelProvider(compose.activity)[AntennaViewModel::class.java] }
+        val before = compose.runOnUiThread { model.current.value?.id }
+        val wasPlaying = compose.runOnUiThread { model.player.state.value.status.let { it == io.github.rhan1.antenna.player.PlaybackStatus.Playing || it == io.github.rhan1.antenna.player.PlaybackStatus.Loading || it is io.github.rhan1.antenna.player.PlaybackStatus.Connecting } }
+        compose.onNodeWithTag("bat-button").performClick()
+        compose.waitUntil(60_000) { count("tiles") > 0 }
+        val tiles = count("tiles")
+        try { compose.waitUntil(60_000) { count("playing") >= ceil(tiles * .8).toInt() } } catch (_: ComposeTimeoutException) { }
+        val playing = count("playing")
+        Log.i("ANTENNA_TEST", "batman_playing tiles=$tiles playing=$playing")
+        assertTrue(playing >= 1)
+        compose.onNodeWithTag("batman-tile-0").performTouchInput { click() }
+        compose.mainClock.advanceTimeBy(350)
+        assertTrue(state("batman-tile-0").contains("audible"))
+        compose.onNodeWithTag("batman-tile-0").performTouchInput { click() }
+        compose.mainClock.advanceTimeBy(350)
+        assertFalse(state("batman-tile-0").contains("audible"))
+        val target = if (tiles > 1) 1 else 0
+        compose.onNodeWithTag("batman-tile-$target").performTouchInput { doubleClick() }
+        assertTrue(state("batman-tile-$target").contains("enlarged"))
+        back()
+        compose.waitUntil(10_000) { !state("batman-tile-$target").contains("enlarged") }
+        if (compose.runOnUiThread { model.prefs.batmanCaptions }) compose.onNodeWithTag("batman-cc").performClick()
+        compose.onNodeWithTag("batman-cc").performClick()
+        assertTrue(compose.runOnUiThread { model.prefs.batmanCaptions })
+        back()
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("batman-wall").fetchSemanticsNodes().isEmpty() }
+        assertEquals(before, compose.runOnUiThread { model.current.value?.id })
+        if (wasPlaying) compose.waitUntil(30_000) { text("player-status") in listOf("Loading", "Connecting", "Playing") }
+        compose.onNodeWithTag("bat-button").performClick()
+        compose.waitUntil(60_000) { count("tiles") > 0 }
+        assertTrue(compose.runOnUiThread { model.prefs.batmanCaptions })
+        compose.onNodeWithTag("batman-cc").assertIsSelected()
+        compose.onNodeWithTag("batman-cc").performClick()
+        back()
+        Log.i("ANTENNA_TEST", "batman OK tiles=$tiles playing=$playing")
+    }
+}

@@ -12,7 +12,7 @@ import androidx.compose.ui.graphics.PathOperation
 
 /**
  * Antenna's bat symbol (original artwork), the same outline as the Mac's `BatShape`: a compact bat cut out of a
- * round disc of light. Not shown on the tablet yet; it is here so Batman mode can use the matching symbol.
+ * round disc of light, shared by the tablet's guide, player, and wall controls.
  */
 @Composable
 internal fun BatSymbol(modifier: Modifier = Modifier, color: Color = Color.White) {

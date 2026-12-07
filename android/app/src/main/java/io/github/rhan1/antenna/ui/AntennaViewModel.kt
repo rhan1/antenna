@@ -37,6 +37,8 @@ class AntennaViewModel(application: Application) : AndroidViewModel(application)
     private var launchLogged = false
     private var started = false
     private var released = false
+    private var wallOpen = false
+    private var resumeAfterWall = false
 
     fun configureLaunch(muted: Boolean, channelId: String?) {
         if (configured) return
@@ -52,7 +54,7 @@ class AntennaViewModel(application: Application) : AndroidViewModel(application)
     }
 
     private fun resolveLaunch() {
-        if (!started || released) return
+        if (!started || released || wallOpen) return
         val resolver = launchResolver ?: return
         resolver.update(repository.ready.value, repository::channel)?.let { select(it.channel) }
         if (!launchLogged) resolver.resolution?.let {
@@ -66,7 +68,7 @@ class AntennaViewModel(application: Application) : AndroidViewModel(application)
         started = true
         val previous = mutableCurrent.value
         resolveLaunch()
-        if (previous != null && mutableCurrent.value === previous) player.play(previous)
+        if (!wallOpen && previous != null && mutableCurrent.value === previous) player.play(previous)
     }
 
     fun stop() {
@@ -81,7 +83,22 @@ class AntennaViewModel(application: Application) : AndroidViewModel(application)
 
     private fun select(channel: Channel) {
         mutableCurrent.value = channel
-        if (started && !released) player.play(channel)
+        if (started && !released && !wallOpen) player.play(channel)
+    }
+
+    fun enterWall() {
+        if (wallOpen) return
+        val status = player.state.value.status
+        resumeAfterWall = status == io.github.rhan1.antenna.player.PlaybackStatus.Playing ||
+            status == io.github.rhan1.antenna.player.PlaybackStatus.Loading || status is io.github.rhan1.antenna.player.PlaybackStatus.Connecting
+        wallOpen = true
+        player.stop()
+    }
+    fun exitWall() {
+        if (!wallOpen) return
+        wallOpen = false
+        if (resumeAfterWall && started) mutableCurrent.value?.let(player::play)
+        resumeAfterWall = false
     }
 
     fun prioritizeQuality(channels: List<Channel>) { repository.availability.prioritize(channels) }

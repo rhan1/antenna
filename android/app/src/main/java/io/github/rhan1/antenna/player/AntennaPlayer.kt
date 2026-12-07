@@ -41,10 +41,10 @@ sealed interface PlaybackStatus {
     data class Unavailable(val message: String) : PlaybackStatus
 }
 
-data class PlayerState(val channel: Channel? = null, val status: PlaybackStatus = PlaybackStatus.Idle, val height: Int? = null, val codec: String? = null, val muted: Boolean = false, val routedVia: String? = null)
+data class PlayerState(val channel: Channel? = null, val status: PlaybackStatus = PlaybackStatus.Idle, val height: Int? = null, val codec: String? = null, val muted: Boolean = false, val routedVia: String? = null, val isPlaying: Boolean = false)
 
 @androidx.annotation.OptIn(UnstableApi::class)
-class AntennaPlayer(context: Context, private val router: StreamRouter, private val availability: (Channel) -> List<StreamAvailability>, private val onPlaybackResult: (channelId: String, succeeded: Boolean, httpStatus: Int?) -> Unit, private val scope: CoroutineScope) {
+class AntennaPlayer(context: Context, private val router: StreamRouter, private val availability: (Channel) -> List<StreamAvailability>, private val onPlaybackResult: (channelId: String, succeeded: Boolean, httpStatus: Int?) -> Unit, private val scope: CoroutineScope, private val tile: Boolean = false) {
     private val selector = DefaultTrackSelector(context)
     private val engine = ExoPlayer.Builder(context, DefaultRenderersFactory(context).setEnableDecoderFallback(true)).setTrackSelector(selector).build()
     val exoPlayer: Player = engine
@@ -64,15 +64,23 @@ class AntennaPlayer(context: Context, private val router: StreamRouter, private 
     private var elapsedMs = 0L
     private var playingSince: Long? = null
     private var capHeight: Int? = null
+    var onStall: (() -> Unit)? = null
+    private var tileWidth = 0
+    private var tileHeight = 0
+    private var peakBitrate = 0L
+    private var captions = false
 
     init {
         resetQuality()
-        engine.setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
+        engine.setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), !tile)
+        if (tile) setMuted(true)
         engine.addListener(object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 updateClock(isPlaying)
+                mutableState.value = state.value.copy(isPlaying = isPlaying)
             }
             override fun onPlaybackStateChanged(playbackState: Int) {
+                if (tile && playbackState == Player.STATE_BUFFERING && state.value.status == PlaybackStatus.Playing) onStall?.invoke()
                 if (playbackState == Player.STATE_READY) {
                     val channel = state.value.channel ?: return
                     val format = engine.videoFormat
@@ -110,7 +118,27 @@ class AntennaPlayer(context: Context, private val router: StreamRouter, private 
 
     private fun resetQuality() {
         capHeight = null
-        selector.setParameters(selector.buildUponParameters().setForceHighestSupportedBitrate(true).clearViewportSizeConstraints().clearVideoSizeConstraints().setExceedVideoConstraintsIfNecessary(true).setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true))
+        selector.setParameters(selector.buildUponParameters().setForceHighestSupportedBitrate(!tile).clearViewportSizeConstraints().clearVideoSizeConstraints().setExceedVideoConstraintsIfNecessary(true).setTrackTypeDisabled(C.TRACK_TYPE_TEXT, !captions))
+        if (tile && tileWidth > 0 && tileHeight > 0) setTileCap(tileWidth, tileHeight)
+        if (tile) setPeakBitrate(peakBitrate)
+    }
+    fun setTileCap(widthPx: Int, heightPx: Int) {
+        tileWidth = widthPx; tileHeight = heightPx
+        selector.setParameters(selector.buildUponParameters().setForceHighestSupportedBitrate(false)
+            .setMaxVideoSize(widthPx, heightPx).setViewportSize(widthPx, heightPx, true).setExceedVideoConstraintsIfNecessary(true))
+    }
+    fun setPeakBitrate(bps: Long) {
+        peakBitrate = bps
+        selector.setParameters(selector.buildUponParameters().setMaxVideoBitrate(if (bps <= 0) Int.MAX_VALUE else bps.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()))
+    }
+    fun clearCaps() {
+        selector.setParameters(selector.buildUponParameters().clearVideoSizeConstraints().clearViewportSizeConstraints()
+            .setMaxVideoBitrate(Int.MAX_VALUE).setForceHighestSupportedBitrate(true))
+    }
+    fun setCaptions(on: Boolean) {
+        captions = on
+        selector.setParameters(selector.buildUponParameters().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, !on)
+            .setPreferredTextLanguage(null).setSelectUndeterminedTextLanguage(on))
     }
     private fun startStream(client: OkHttpClient) {
         val channel = state.value.channel ?: return

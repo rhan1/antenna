@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import org.json.JSONObject
 
 class AppPrefs(context: Context) {
     private val prefs = context.getSharedPreferences("antenna", Context.MODE_PRIVATE)
@@ -23,6 +24,23 @@ class AppPrefs(context: Context) {
     var muted: Boolean
         get() = prefs.getBoolean("muted", false)
         set(value) { prefs.edit().putBoolean("muted", value).apply() }
+    var batmanCaptions: Boolean
+        get() = prefs.getBoolean("batmanCaptions", false)
+        set(value) { prefs.edit().putBoolean("batmanCaptions", value).apply() }
+    var batmanOverrides: Map<Int, String>
+        get() = runCatching {
+            val obj = JSONObject(prefs.getString("batmanLineupOverrides", "{}") ?: "{}")
+            obj.keys().asSequence().mapNotNull { key ->
+                val index = key.toIntOrNull() ?: return@mapNotNull null
+                (obj.opt(key) as? String)?.let { index to it }
+            }.toMap()
+        }.getOrDefault(emptyMap())
+        set(value) {
+            val editor = prefs.edit()
+            if (value.isEmpty()) editor.remove("batmanLineupOverrides")
+            else editor.putString("batmanLineupOverrides", JSONObject().apply { value.forEach { (index, id) -> put(index.toString(), id) } }.toString())
+            editor.apply()
+        }
     var fullScreenSwipeHintShown: Boolean
         get() = prefs.getBoolean("fullScreenSwipeHintShown", false)
         set(value) { prefs.edit().putBoolean("fullScreenSwipeHintShown", value).apply() }
