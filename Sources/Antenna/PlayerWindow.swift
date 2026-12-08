@@ -77,6 +77,7 @@ final class PlayerRootView: NSView {
     private let muteButton: MuteButtonView
     private let barHost: PassThroughHostingView<HoverBarView>
     private let unavailableHost: PassThroughHostingView<RegionStatusView>
+    private var statusScale: CGFloat = 1
     private let castHost: PassThroughHostingView<CastStatusView>
     private let overlayState = OverlayState()
     private var cancellables: Set<AnyCancellable> = []
@@ -117,7 +118,7 @@ final class PlayerRootView: NSView {
         videoView = VideoView(controller: model.playerController)
         muteButton = MuteButtonView()
         barHost = PassThroughHostingView(rootView: HoverBarView(model: model, overlay: overlayState, openGuide: {}, quickSwitch: {}, toggleFullScreen: {}, toggleBatman: {}))
-        unavailableHost = PassThroughHostingView(rootView: RegionStatusView(controller: model.playerController, retry: {}))
+        unavailableHost = PassThroughHostingView(rootView: RegionStatusView(controller: model.playerController, reload: {}))
         castHost = PassThroughHostingView(rootView: CastStatusView(session: model.casting))
         super.init(frame: .zero)
         wantsLayer = true
@@ -129,7 +130,7 @@ final class PlayerRootView: NSView {
                                         quickSwitch: { [weak self] in self?.onQuickSwitch() },
                                         toggleFullScreen: { [weak self] in self?.onToggleFullScreen() },
                                         toggleBatman: { [weak self] in self?.onToggleBatman() })
-        unavailableHost.rootView = RegionStatusView(controller: model.playerController, retry: { [weak model] in model?.playerController.retry() })
+        unavailableHost.rootView = RegionStatusView(controller: model.playerController, reload: { [weak model] in model?.playerController.reload() })
         muteButton.onToggle = { [weak model] in model?.toggleMute() }
 
         for v in [videoView, barHost, unavailableHost, castHost, muteButton] as [NSView] { addSubview(v) }
@@ -167,7 +168,12 @@ final class PlayerRootView: NSView {
         muteButton.frame = NSRect(x: safe.maxX - margin - side, y: safe.maxY - margin - side, width: side, height: side)
         let barHeight = min(safe.height, max(26, (floatingControlSize.height * 0.075).rounded()) * scale)
         barHost.frame = NSRect(x: safe.minX, y: safe.minY, width: safe.width, height: barHeight)
-        let u = NSSize(width: min(bounds.width, 360), height: 100)
+        if scale != statusScale {
+            statusScale = scale
+            unavailableHost.rootView = RegionStatusView(controller: model.playerController, scale: scale,
+                                                        reload: { [weak model] in model?.playerController.reload() })
+        }
+        let u = NSSize(width: min(bounds.width, 360 * scale), height: 100 * scale)
         unavailableHost.frame = NSRect(x: (bounds.width - u.width) / 2, y: (bounds.height - u.height) / 2, width: u.width, height: u.height)
         castHost.frame = unavailableHost.frame
         updateOverlays(animated: false)
@@ -180,7 +186,7 @@ final class PlayerRootView: NSView {
         muteButton.isHidden = !HoverZone.showsMuteButton(pointerInside: pointerInside, muted: model.muted)
         castHost.isHidden = !model.casting.isActive && model.casting.notice == nil
         videoView.isHidden = model.casting.isActive
-        unavailableHost.isHidden = model.casting.isActive || model.casting.notice != nil || (!model.playerController.isUnavailable && model.playerController.connectingCountry == nil)
+        unavailableHost.isHidden = model.casting.isActive || model.casting.notice != nil || (!model.playerController.showsReloadButton && model.playerController.connectingCountry == nil)
         let safe = isPlayerFullScreen ? FullScreenLayout.safeRect(in: bounds, insets: fullScreenSafeInsets) : bounds
         let safePointer = pointer.map { CGPoint(x: $0.x - safe.minX, y: $0.y - safe.minY) }
         let wantBar = !isDocked && pointerInside && HoverZone.showsBar(at: safePointer, in: safe.size)
@@ -657,19 +663,5 @@ struct RecentsAndNowNextLayout: Layout {
                            proposal: ProposedViewSize(width: p.textWidth, height: bounds.height))
             }
         }
-    }
-}
-
-struct UnavailableView: View {
-    var retry: () -> Void
-    var body: some View {
-        VStack(spacing: 6) {
-            Text("Channel unavailable")
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(.white.opacity(0.9))
-            Button("Retry", action: retry)
-                .controlSize(.small)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }

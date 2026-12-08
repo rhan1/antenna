@@ -134,6 +134,10 @@ Press **Cmd-B**, click the bat button (a bat cut out of a small round disc, no l
 - **Blocked channels:** with region routing on (see [Blocked channels and VPNs](#blocked-channels-and-vpns)), blocked channels play on the wall too, each tile through its own server in the channel's country, several countries at once. Routing through a system VPN command is not used for tiles, because it would switch the whole Mac.
 - A tile whose channel stops working is replaced by another channel from the same country (or a country not yet on the wall); "Unavailable" appears only when the lineup runs out.
 
+## Dead feeds
+
+When the network changes (for example a VPN switch) while a channel plays, Antenna reloads it once after a short settle delay (at most once per 5 s). A feed that stays stalled for 8 s also reloads itself once. If the feed is still dead, a centered **Reload** button appears over the picture (it never shows during normal playback). **View > Reload Channel** (Cmd-R) reloads the current channel at any time.
+
 ## Cast to a TV
 
 Click the AirPlay-shaped **Cast** button immediately to the left of Full Screen, **Cast** beside **Pop out player** in the guide, or **Channel > Cast To**. The same menu groups AirPlay and Chromecast / Google TV. Choose **AirPlay…** to open Apple's native receiver picker, or choose a discovered Chromecast by name. Allow the macOS **Local Network** permission prompt so Antenna can find TVs and send them your selected channel. The Mac and TV must be on the same network.
