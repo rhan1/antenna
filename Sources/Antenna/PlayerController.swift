@@ -72,7 +72,18 @@ final class PlayerController: ObservableObject {
         guard let channel, channel.streams.indices.contains(currentStreamIndex) else { return nil }
         return channel.streams[currentStreamIndex]
     }
-    @Published private(set) var phase: PlaybackStateMachine.Phase = .idle
+    @Published private(set) var phase: PlaybackStateMachine.Phase = .idle {
+        didSet { if phase != oldValue { recoveryObserve() } }
+    }
+    /// True while the feed is dead (stalled 3 s or more, unavailable, or an automatic reload failed): the one Reload overlay.
+    @Published private(set) var showsReloadButton = false
+    private var recovery = FeedRecoveryPolicy()
+    private var recoveryTimer: Timer?
+    private var pathMonitor: NetworkPathMonitoring?
+    private var pendingReload: DispatchWorkItem?
+    private var requestedChannel: Channel?
+    private var sampledTime: Double = -1
+    private static func now() -> TimeInterval { ProcessInfo.processInfo.systemUptime }
     @Published private(set) var channel: Channel?
     /// Frames of the current item, pulled by VideoView.
     private(set) var videoOutput: AVPlayerItemVideoOutput?
@@ -105,6 +116,65 @@ final class PlayerController: ObservableObject {
     /// Seconds from the last load to the first frame playing.
     private(set) var startupSeconds: Double?
 
+    /// Starts the once-a-second recovery check and, outside self-tests, the network-path watch.
+    /// `monitor` is injectable so a test can feed fake path events.
+    func startRecovery(monitor: NetworkPathMonitoring?) {
+        recoveryTimer?.invalidate()
+        recoveryTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.recoveryObserve() }
+        }
+        pathMonitor?.stop()
+        pathMonitor = monitor
+        monitor?.start { [weak self] snapshot in
+            Task { @MainActor in self?.pathChanged(snapshot) }
+        }
+    }
+
+    func pathChanged(_ snapshot: NetworkPathSnapshot) {
+        perform(recovery.pathChanged(snapshot, at: Self.now()))
+    }
+
+    private func recoveryObserve() {
+        let time = playbackClock
+        let advancing = time != sampledTime && time >= 0
+        sampledTime = time
+        let now = Self.now()
+        perform(recovery.observe(phase: phase, advancing: advancing, at: now))
+        let shows = recovery.showsButton(at: now)
+        if shows != showsReloadButton { showsReloadButton = shows }
+    }
+
+    /// Media position of the engine in use; -1 when there is none.
+    private var playbackClock: Double {
+        if engineName == "mpv" { return mpvEngine?.snapshot.secondsAdvanced ?? -1 }
+        guard player.currentItem != nil else { return -1 }
+        let t = player.currentTime().seconds
+        return t.isFinite ? t : -1
+    }
+
+    private func perform(_ actions: [FeedRecoveryPolicy.Action]) {
+        for action in actions {
+            guard case .reload(let delay) = action else { continue }
+            pendingReload?.cancel()
+            let work = DispatchWorkItem { [weak self] in
+                guard let self, self.requestedChannel != nil else { return }
+                self.reload(manual: false)
+            }
+            pendingReload = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+        }
+    }
+
+    /// Reloads the current channel as a fresh start (same stream choice and region routing logic, same window).
+    /// `manual` (the button, View > Reload Channel) also earns the automatic reload budget back.
+    func reload(manual: Bool = true) {
+        guard let channel = requestedChannel else { return }
+        pendingReload?.cancel(); pendingReload = nil
+        if manual { recovery.channelStarted() } else { recovery.automaticReloadRan() }
+        begin(channel)
+        recoveryObserve()
+    }
+
     init() {
         player.automaticallyWaitsToMinimizeStalling = true
         player.preventsDisplaySleepDuringVideoPlayback = true
@@ -117,6 +187,13 @@ final class PlayerController: ObservableObject {
     var isUnavailable: Bool { phase == .unavailable }
 
     func play(_ channel: Channel) {
+        requestedChannel = channel
+        pendingReload?.cancel(); pendingReload = nil
+        recovery.channelStarted()
+        begin(channel)
+    }
+
+    private func begin(_ channel: Channel) {
         playSessionCount += 1
         var channel = channel
         channel.streams = MPVEnginePolicy.streams(for: channel, mpvAvailable: MPVEngine.isAvailable)
@@ -134,12 +211,14 @@ final class PlayerController: ObservableObject {
 
     func retry() {
         guard channel != nil else { return }
+        recovery.channelStarted()
         routedAttempts.removeAll(); routedRecovery.removeAll(); unavailableReason = nil
         apply(machine.handle(.retryTapped))
     }
 
     /// Stops playback completely (no audio from a closed window).
     func stop() {
+        pendingReload?.cancel(); pendingReload = nil
         apply(machine.handle(.stop))
         regionRouter?.stop()
     }

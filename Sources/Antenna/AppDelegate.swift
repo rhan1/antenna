@@ -112,6 +112,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                          forceMuted: options.muted, availabilityStore: AvailabilityStore(cacheDirectory: dataDir, isSelfTest: options.isSelfTest, checkAvailability: options.checkAvailability))
         model.isSelfTest = options.isSelfTest
         model.playerController.selfTest = options.isSelfTest
+        // Self-tests never watch the real network: path changes there are injected, never observed.
+        model.playerController.startRecovery(monitor: options.isSelfTest ? nil : SystemNetworkPathMonitor())
         if options.isSelfTest, let path = options.regionFixtureCatalog,
            let bytes = try? Data(contentsOf: URL(fileURLWithPath: path)) {
             let decoder = JSONDecoder(); decoder.dateDecodingStrategy = .iso8601
@@ -425,6 +427,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         batmanCaptionsMenuItem?.state = model.prefs.batmanCaptions ? .on : .off
     }
 
+    @objc func reloadChannel(_ sender: Any?) {
+        guard !model.casting.isActive else { return }
+        model.playerController.reload()
+    }
     @objc func actualSize(_ sender: Any?) { resizePlayer(to: FrameRules.defaultSize) }
     @objc func doubleSize(_ sender: Any?) { resizePlayer(to: CGSize(width: FrameRules.defaultSize.width * 2, height: FrameRules.defaultSize.height * 2)) }
 
@@ -475,6 +481,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let view = NSMenu(title: "View")
         view.addItem(withTitle: "Actual Size (668 x 376)", action: #selector(actualSize(_:)), keyEquivalent: "0")
         view.addItem(withTitle: "Double Size", action: #selector(doubleSize(_:)), keyEquivalent: "")
+        view.addItem(.separator())
+        let reload = view.addItem(withTitle: "Reload Channel", action: #selector(reloadChannel(_:)), keyEquivalent: "r")
+        reload.target = self
         view.addItem(.separator())
         let fullScreen = view.addItem(withTitle: "Enter Full Screen", action: #selector(togglePlayerFullScreen(_:)), keyEquivalent: "f")
         fullScreen.keyEquivalentModifierMask = [.control, .command]
