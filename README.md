@@ -37,6 +37,7 @@ Requires Android 10 (API 29) or newer. Built and tested on an Android 16 tablet.
 
 The tablet app looks and works like the Mac app, adapted for touch: the same guide layout (live picture top-left, channel details and UP NEXT beside it, filters, and the channel grid with a red now line), the same buttons and colors, and every control at least 48 dp. It includes favorites, a full-quality player including 4K where the device can decode it, and automatic return to the last channel you watched.
 
+- **Dead feeds** reload once by themselves after a network or VPN change or an 8-second stall; if the feed is still dead, a **Reload** button appears in the middle of the picture.
 - **Filters** scroll sideways in one row (the search box has the buttons' height); the gear at the end opens Settings. The channel count is in the grid's header ("Today · 12,229 channels").
 - **Country** opens a sheet from the bottom with the search field ready: type a few letters (or a code like UK) and press Enter for the top match.
 - **Top bar:** tap the picture to show the channel name, Now/Next, your recent channels, Guide, the favorite star and full screen (every button the same height). It hides after six seconds. In full screen it shows Now/Next and as many recent channels as fit, as on the Mac.

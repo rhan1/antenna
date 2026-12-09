@@ -98,6 +98,7 @@ fun AntennaApp(model: AntennaViewModel, activity: Activity) {
     val availabilityRevision by repository.availability.updates.collectAsState()
     val routing by model.routingSettings.settings.collectAsState()
     val current by model.current.collectAsState()
+    val showReload by model.showReload.collectAsState()
     val routingActive = routing.hasProvider && routing.routeBlocked
     val rows by produceState(emptyList<Channel>(), filter, favorites, catalog, directory, index, availabilityRevision, routingActive) {
         value = withContext(Dispatchers.Default) { repository.filtered(filter, favorites, routingActive) }
@@ -178,7 +179,7 @@ fun AntennaApp(model: AntennaViewModel, activity: Activity) {
         Player(spec, model.player, current, nowNextText, barChannels, current?.id in favorites, fullScreen, docked,
             onPlay = model::play, onGuide = { fullScreen = false }, onToggleFavorite = { current?.let { model.toggleFavorite(it.id) } },
             onToggleFullScreen = { fullScreen = !fullScreen }, onToggleMute = model::toggleMute,
-            onBatman = enterWall,
+            onBatman = enterWall, showReload = showReload, onReload = model::reload,
             onPrevious = { adjacent(-1) }, onNext = { adjacent(1) }, modifier = modifier, showSwipeHint = showSwipeHint)
     }
     Surface(Modifier.fillMaxSize(), color = spec.windowColor, contentColor = Color.White) {

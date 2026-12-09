@@ -1,22 +1,30 @@
 package io.github.rhan1.antenna.ui
 
 import android.app.Application
+import android.os.SystemClock
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.rhan1.antenna.AntennaLog
 import io.github.rhan1.antenna.core.Channel
+import io.github.rhan1.antenna.core.FeedPhase
+import io.github.rhan1.antenna.core.FeedRecoveryPolicy
 import io.github.rhan1.antenna.core.LaunchResolver
 import io.github.rhan1.antenna.data.AntennaRepository
 import io.github.rhan1.antenna.player.AntennaPlayer
+import io.github.rhan1.antenna.player.NetworkMonitor
+import io.github.rhan1.antenna.player.SystemNetworkMonitor
+import io.github.rhan1.antenna.player.PlaybackStatus
 import io.github.rhan1.antenna.routing.AppStreamRouter
 import io.github.rhan1.antenna.routing.RoutingSettingsStore
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 
 /** Owns one app session, including the channel that Player.stop deliberately clears. */
-class AntennaViewModel(application: Application) : AndroidViewModel(application) {
+class AntennaViewModel @JvmOverloads constructor(application: Application, private val networkMonitor: NetworkMonitor = SystemNetworkMonitor(application)) : AndroidViewModel(application) {
     val repository = AntennaRepository(application)
     val prefs = repository.prefs
     val routingSettings = RoutingSettingsStore(application)
@@ -39,6 +47,74 @@ class AntennaViewModel(application: Application) : AndroidViewModel(application)
     private var released = false
     private var wallOpen = false
     private var resumeAfterWall = false
+    private val recovery = FeedRecoveryPolicy()
+    private val mutableShowReload = MutableStateFlow(false)
+    val showReload = mutableShowReload.asStateFlow()
+    private var recoveryJob: Job? = null
+    private var pendingReload: Job? = null
+    private var sampledPosition: Long? = null
+
+    private fun startRecovery() {
+        if (!started || released || wallOpen || recoveryJob != null) return
+        networkMonitor.start { snapshot ->
+            if (started && !released && !wallOpen) perform(recovery.pathChanged(snapshot, SystemClock.elapsedRealtime()))
+        }
+        recoveryJob = viewModelScope.launch {
+            while (true) {
+                observeRecovery()
+                delay(1000)
+            }
+        }
+    }
+
+    private fun stopRecovery() {
+        networkMonitor.stop()
+        recoveryJob?.cancel(); recoveryJob = null
+        pendingReload?.cancel(); pendingReload = null
+        sampledPosition = null
+        mutableShowReload.value = false
+        recovery.observe(FeedPhase.IDLE, false, SystemClock.elapsedRealtime())
+    }
+
+    private fun observeRecovery() {
+        val state = player.state.value
+        val position = player.streamPositionMs()
+        val advancing = sampledPosition?.let { position > it } == true
+        sampledPosition = position
+        val phase = when (state.status) {
+            PlaybackStatus.Idle -> FeedPhase.IDLE
+            PlaybackStatus.Loading, is PlaybackStatus.Connecting -> FeedPhase.LOADING
+            PlaybackStatus.Playing -> if (state.isPlaying) FeedPhase.PLAYING else FeedPhase.STALLED
+            is PlaybackStatus.Unavailable -> FeedPhase.UNAVAILABLE
+        }
+        val now = SystemClock.elapsedRealtime()
+        perform(recovery.observe(phase, advancing, now))
+        mutableShowReload.value = recovery.showsButton(now)
+    }
+
+    private fun perform(actions: List<FeedRecoveryPolicy.Action>) {
+        for (action in actions) {
+            pendingReload?.cancel()
+            pendingReload = viewModelScope.launch {
+                delay(action.after)
+                if (started && !released && !wallOpen) mutableCurrent.value?.let {
+                    recovery.automaticReloadRan()
+                    sampledPosition = null
+                    player.play(it)
+                    observeRecovery()
+                }
+            }
+        }
+    }
+
+    fun reload() {
+        val channel = mutableCurrent.value ?: return
+        pendingReload?.cancel(); pendingReload = null
+        recovery.channelStarted()
+        sampledPosition = null
+        mutableShowReload.value = false
+        if (started && !released && !wallOpen) player.play(channel)
+    }
 
     fun configureLaunch(muted: Boolean, channelId: String?) {
         if (configured) return
@@ -69,10 +145,12 @@ class AntennaViewModel(application: Application) : AndroidViewModel(application)
         val previous = mutableCurrent.value
         resolveLaunch()
         if (!wallOpen && previous != null && mutableCurrent.value === previous) player.play(previous)
+        startRecovery()
     }
 
     fun stop() {
         started = false
+        stopRecovery()
         if (!released) player.stop()
     }
 
@@ -82,6 +160,10 @@ class AntennaViewModel(application: Application) : AndroidViewModel(application)
     }
 
     private fun select(channel: Channel) {
+        pendingReload?.cancel(); pendingReload = null
+        recovery.channelStarted()
+        sampledPosition = null
+        mutableShowReload.value = false
         mutableCurrent.value = channel
         if (started && !released && !wallOpen) player.play(channel)
     }
@@ -92,6 +174,7 @@ class AntennaViewModel(application: Application) : AndroidViewModel(application)
         resumeAfterWall = status == io.github.rhan1.antenna.player.PlaybackStatus.Playing ||
             status == io.github.rhan1.antenna.player.PlaybackStatus.Loading || status is io.github.rhan1.antenna.player.PlaybackStatus.Connecting
         wallOpen = true
+        stopRecovery()
         player.stop()
     }
     fun exitWall() {
@@ -99,6 +182,7 @@ class AntennaViewModel(application: Application) : AndroidViewModel(application)
         wallOpen = false
         if (resumeAfterWall && started) mutableCurrent.value?.let(player::play)
         resumeAfterWall = false
+        startRecovery()
     }
 
     fun prioritizeQuality(channels: List<Channel>) { repository.availability.prioritize(channels) }
@@ -117,6 +201,7 @@ class AntennaViewModel(application: Application) : AndroidViewModel(application)
     fun release() {
         if (!released) {
             released = true
+            stopRecovery()
             player.release()
         }
     }

@@ -244,6 +244,12 @@ class AntennaPlayer(
     private fun updateFormat() { val f = engine.videoFormat; mutableState.value = state.value.copy(height = f?.height?.takeIf { it > 0 }, codec = f?.sampleMimeType) }
     private fun updateClock(playing: Boolean) { val now = SystemClock.elapsedRealtime(); playingSince?.let { elapsedMs += now - it }; playingSince = if (playing) now else null }
     private fun elapsedNow(): Long = elapsedMs + (playingSince?.let { SystemClock.elapsedRealtime() - it } ?: 0)
+    /** Position on the stream's own clock: a live window slides, so its start within the period is added back. */
+    fun streamPositionMs(): Long {
+        val timeline = engine.currentTimeline
+        if (timeline.isEmpty) return engine.currentPosition
+        return engine.currentPosition + timeline.getWindow(engine.currentMediaItemIndex, androidx.media3.common.Timeline.Window()).positionInFirstPeriodMs
+    }
     fun setMuted(muted: Boolean) {
         if (released) return
         engine.volume = if (muted) 0f else 1f; mutableState.value = state.value.copy(muted = muted)

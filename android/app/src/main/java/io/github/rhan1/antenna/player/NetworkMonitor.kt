@@ -1,0 +1,61 @@
+package io.github.rhan1.antenna.player
+
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.LinkProperties
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.os.Handler
+import android.os.Looper
+import io.github.rhan1.antenna.core.NetworkPathSnapshot
+
+interface NetworkMonitor {
+    fun start(onChange: (NetworkPathSnapshot) -> Unit)
+    fun stop()
+}
+
+class SystemNetworkMonitor(context: Context) : NetworkMonitor {
+    private val connectivity = context.getSystemService(ConnectivityManager::class.java)
+    private val handler = Handler(Looper.getMainLooper())
+    private var callback: ConnectivityManager.NetworkCallback? = null
+    private var generation = 0
+
+    override fun start(onChange: (NetworkPathSnapshot) -> Unit) {
+        stop()
+        val activeGeneration = ++generation
+        fun publish() {
+            handler.post {
+                if (activeGeneration != generation) return@post
+                val network = connectivity.activeNetwork
+                val capabilities = network?.let(connectivity::getNetworkCapabilities)
+                val interfaces = mutableListOf<String>()
+                network?.let(connectivity::getLinkProperties)?.interfaceName?.let(interfaces::add)
+                val transports = listOf(
+                    NetworkCapabilities.TRANSPORT_CELLULAR to "cellular",
+                    NetworkCapabilities.TRANSPORT_WIFI to "wifi",
+                    NetworkCapabilities.TRANSPORT_BLUETOOTH to "bluetooth",
+                    NetworkCapabilities.TRANSPORT_ETHERNET to "ethernet",
+                    NetworkCapabilities.TRANSPORT_VPN to "vpn",
+                    NetworkCapabilities.TRANSPORT_WIFI_AWARE to "wifi_aware",
+                    NetworkCapabilities.TRANSPORT_LOWPAN to "lowpan",
+                )
+                transports.filter { capabilities?.hasTransport(it.first) == true }.forEach { interfaces.add(it.second) }
+                onChange(NetworkPathSnapshot(capabilities?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true, interfaces))
+            }
+        }
+        val listener = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) = publish()
+            override fun onLost(network: Network) = publish()
+            override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) = publish()
+            override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) = publish()
+        }
+        callback = listener
+        connectivity.registerDefaultNetworkCallback(listener)
+    }
+
+    override fun stop() {
+        generation++
+        callback?.let { try { connectivity.unregisterNetworkCallback(it) } catch (_: IllegalArgumentException) { } }
+        callback = null
+    }
+}

@@ -11,6 +11,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CloseFullscreen
 import androidx.compose.material.icons.filled.OpenInFull
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
@@ -60,6 +61,7 @@ internal fun Player(
     onToggleMute: () -> Unit, onPrevious: () -> Unit, onNext: () -> Unit, modifier: Modifier = Modifier,
     showSwipeHint: Boolean = false,
     onBatman: () -> Unit = {},
+    showReload: Boolean = false, onReload: () -> Unit = {},
 ) {
     val state by player.state.collectAsState()
     val statusName = playbackStatusName(state.status)
@@ -107,8 +109,24 @@ internal fun Player(
         when (val status = state.status) {
             PlaybackStatus.Loading -> CircularProgressIndicator(Modifier.align(Alignment.Center), color = AntennaColors.teal)
             is PlaybackStatus.Connecting -> Text("Connecting via ${status.countryName}…", Modifier.align(Alignment.Center), color = Color.White, fontSize = spec.t(12f))
-            is PlaybackStatus.Unavailable -> Text("Channel unavailable", Modifier.align(Alignment.Center), color = Color.White, fontSize = spec.t(12f))
             else -> Unit
+        }
+        // The one dead-feed overlay (Mac: a caption and a centered Reload button), visible without touching.
+        if (showReload) {
+            val scale = if (fullScreen) 1.5f else 1f
+            Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(6.dp * scale)) {
+                Text("Stream stopped", color = Color.White, fontSize = spec.t(12f * scale), fontWeight = FontWeight.Medium)
+                Box(Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                    .testTag("reload-button").semantics { contentDescription = "Reload channel" }
+                    .clickable(onClick = onReload), contentAlignment = Alignment.Center) {
+                    Row(Modifier.height(BAR_CONTROL_HEIGHT * scale).nativeSurface().padding(horizontal = 10.dp * scale),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp * scale)) {
+                        Icon(Icons.Filled.Refresh, null, tint = Color.White, modifier = Modifier.size(18.dp * scale))
+                        Text("Reload", color = Color.White, fontSize = spec.t(12f * scale))
+                    }
+                }
+            }
         }
         if (barVisible) HoverBar(spec, current, nowNextText, barChannels, isFavorite, fullScreen,
             onPlay = { channel -> interact { onPlay(channel) } }, onGuide = { interact(onGuide) },
@@ -123,7 +141,7 @@ internal fun Player(
                     .then(if (fullScreen) Modifier.windowInsetsPadding(WindowInsets.safeDrawing) else Modifier)
                     .padding(10.dp))
         }
-        if (state.status != PlaybackStatus.Playing) {
+        if (state.status != PlaybackStatus.Playing && !showReload) {
             Text(statusName, Modifier.align(Alignment.BottomStart).padding(10.dp)
                 .clip(RoundedCornerShape(8.dp)).background(AntennaColors.material).padding(6.dp),
                 color = AntennaColors.secondaryLabel, fontSize = spec.t(9f))
