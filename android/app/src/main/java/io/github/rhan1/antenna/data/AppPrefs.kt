@@ -2,6 +2,7 @@ package io.github.rhan1.antenna.data
 
 import android.content.Context
 import io.github.rhan1.antenna.core.GuideFilterState
+import io.github.rhan1.antenna.core.PinnedChannelsStore
 import io.github.rhan1.antenna.core.PopularityHistoryStore
 import io.github.rhan1.antenna.core.PopularityKeyValue
 import io.github.rhan1.antenna.core.Seed
@@ -44,11 +45,13 @@ class AppPrefs(context: Context) {
     var fullScreenSwipeHintShown: Boolean
         get() = prefs.getBoolean("fullScreenSwipeHintShown", false)
         set(value) { prefs.edit().putBoolean("fullScreenSwipeHintShown", value).apply() }
-    val history = PopularityHistoryStore(object : PopularityKeyValue {
+    private val keyValue = object : PopularityKeyValue {
         override fun get(key: String) = prefs.getString(key, null)
         override fun put(key: String, value: String) { prefs.edit().putString(key, value).apply() }
         override fun remove(key: String) { prefs.edit().remove(key).apply() }
-    })
+    }
+    val history = PopularityHistoryStore(keyValue)
+    val pins = PinnedChannelsStore(keyValue)
     fun setFavorites(value: List<String>) { mutableFavorites.value = value; prefs.edit().putString("favorites", json.encodeToString(value)).apply() }
     fun setFilter(value: GuideFilterState) { mutableFilter.value = value; prefs.edit().putString("filter", json.encodeToString(value)).apply() }
     fun noteWatched(id: String) = history.noteWatched(id)

@@ -92,6 +92,7 @@ fun AntennaApp(model: AntennaViewModel, activity: Activity) {
     val repository = model.repository
     val filter by model.prefs.filter.collectAsState()
     val favorites by model.prefs.favorites.collectAsState()
+    val pinned by model.prefs.pins.pinned.collectAsState()
     val catalog by repository.catalog.collectAsState()
     val directory by repository.directory.collectAsState()
     val index by repository.index.collectAsState()
@@ -168,7 +169,11 @@ fun AntennaApp(model: AntennaViewModel, activity: Activity) {
     val currentPrograms = current?.let { programs[it.id] }.orEmpty()
     val (now, next) = GuideSchedule.nowNext(currentPrograms, clock)
     val nowNextText = now?.let { "Now: ${it.title}" + (next?.let { n -> " · Next: ${n.title} ${timeLabel(n.startMillis)}" } ?: "") }
-    val barChannels = barItems(recents, favorites, current?.id, 30).mapNotNull { id -> repository.channel(id) }
+    // A pin saved from the offline list can resolve to the catalog's id for the same channel: compare resolved ids, unpin the saved one.
+    val pinnedChannels = pinned.mapNotNull { id -> repository.channel(id) }.distinctBy { it.id }
+    val pinnedIds = pinnedChannels.map { it.id } + pinned
+    val togglePin: (String) -> Unit = { id -> model.prefs.pins.toggle(pinned.firstOrNull { it == id || repository.channel(it)?.id == id } ?: id) }
+    val barChannels = barItems(recents, favorites, current?.id, 30, pinnedIds).mapNotNull { id -> repository.channel(id) }
     val adjacent: (Int) -> Unit = { delta ->
         if (rows.isNotEmpty()) {
             val i = rows.indexOfFirst { it.id == current?.id }
@@ -180,6 +185,7 @@ fun AntennaApp(model: AntennaViewModel, activity: Activity) {
             onPlay = model::play, onGuide = { fullScreen = false }, onToggleFavorite = { current?.let { model.toggleFavorite(it.id) } },
             onToggleFullScreen = { fullScreen = !fullScreen }, onToggleMute = model::toggleMute,
             onBatman = enterWall, showReload = showReload, onReload = model::reload,
+            pinnedChannels = pinnedChannels, isPinned = current?.id in pinnedIds, onTogglePin = togglePin,
             onPrevious = { adjacent(-1) }, onNext = { adjacent(1) }, modifier = modifier, showSwipeHint = showSwipeHint)
     }
     Surface(Modifier.fillMaxSize(), color = spec.windowColor, contentColor = Color.White) {
