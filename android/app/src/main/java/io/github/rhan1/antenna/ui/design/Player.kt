@@ -310,11 +310,11 @@ internal fun pillLabels(names: List<String>): List<String> {
 /** Port of the Mac's RecentChannels.barItems (favorites fill a short history up to three; pinned channels have their own pills). */
 internal fun barItems(recents: List<String>, favorites: List<String>, current: String?, limit: Int = 30,
                       pinned: List<String> = emptyList()): List<String> {
-    val items = recents.distinct().filter { it != current }.toMutableList()
+    val items = recents.distinct().filter { it != current && it !in pinned }.toMutableList()
     if (items.size < 3) {
         val seen = items.toMutableSet()
         for (id in favorites) {
-            if (id == current || !seen.add(id)) continue
+            if (id == current || id in pinned || !seen.add(id)) continue
             items.add(id)
             if (items.size == 3) break
         }
