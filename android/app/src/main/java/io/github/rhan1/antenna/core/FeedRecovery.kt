@@ -1,0 +1,97 @@
+package io.github.rhan1.antenna.core
+
+data class NetworkPathSnapshot(val satisfied: Boolean, var interfaces: List<String>) {
+    init { interfaces = interfaces.sorted() }
+}
+
+enum class FeedPhase { IDLE, LOADING, PLAYING, STALLED, UNAVAILABLE }
+
+class FeedRecoveryPolicy {
+    data class Action(val after: Long)
+
+    companion object {
+        const val settleDelay = 1_500L
+        const val debounce = 5_000L
+        const val stallReloadAfter = 8_000L
+        const val buttonAfter = 3_000L
+        const val healthyAfter = 10_000L
+    }
+
+    private var phase = FeedPhase.IDLE
+    private var lastSnapshot: NetworkPathSnapshot? = null
+    private var lastPathReload: Long? = null
+    private var deadSince: Long? = null
+    private var healthySince: Long? = null
+    private var autoReloadUsed = false
+    private var failedAfterAuto = false
+
+    fun channelStarted() {
+        clearDead()
+        autoReloadUsed = false
+        failedAfterAuto = false
+    }
+
+    fun automaticReloadRan() {
+        clearDead()
+        failedAfterAuto = false
+    }
+
+    private fun clearDead() {
+        deadSince = null
+        healthySince = null
+    }
+
+    fun observe(phase: FeedPhase, advancing: Boolean, nowMs: Long): List<Action> {
+        this.phase = phase
+        when (phase) {
+            FeedPhase.PLAYING -> if (advancing) {
+                deadSince = null
+                failedAfterAuto = false
+                if (healthySince == null) healthySince = nowMs
+                if (nowMs - healthySince!! >= healthyAfter) autoReloadUsed = false
+            } else {
+                healthySince = null
+                if (deadSince == null) deadSince = nowMs
+            }
+            FeedPhase.STALLED -> {
+                healthySince = null
+                if (deadSince == null) deadSince = nowMs
+            }
+            FeedPhase.LOADING, FeedPhase.IDLE -> clearDead()
+            FeedPhase.UNAVAILABLE -> {
+                clearDead()
+                if (autoReloadUsed) failedAfterAuto = true
+            }
+        }
+        val since = deadSince
+        if (since != null && nowMs - since >= stallReloadAfter) {
+            if (autoReloadUsed) {
+                failedAfterAuto = true
+            } else {
+                autoReloadUsed = true
+                clearDead()
+                return listOf(Action(0))
+            }
+        }
+        return emptyList()
+    }
+
+    fun pathChanged(snapshot: NetworkPathSnapshot, nowMs: Long): List<Action> {
+        val previous = lastSnapshot
+        lastSnapshot = snapshot
+        if (previous == null || previous == snapshot || !snapshot.satisfied) return emptyList()
+        when (phase) {
+            FeedPhase.LOADING, FeedPhase.PLAYING, FeedPhase.STALLED -> Unit
+            FeedPhase.IDLE, FeedPhase.UNAVAILABLE -> return emptyList()
+        }
+        val last = lastPathReload
+        if (last != null && nowMs - last < debounce) return emptyList()
+        lastPathReload = nowMs
+        return listOf(Action(settleDelay))
+    }
+
+    fun showsButton(nowMs: Long): Boolean {
+        if (phase == FeedPhase.UNAVAILABLE || failedAfterAuto) return true
+        return deadSince?.let { nowMs - it >= buttonAfter } ?: false
+    }
+}

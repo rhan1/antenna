@@ -11,6 +11,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CloseFullscreen
 import androidx.compose.material.icons.filled.OpenInFull
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
@@ -29,6 +30,7 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -58,6 +60,8 @@ internal fun Player(
     onPlay: (Channel) -> Unit, onGuide: () -> Unit, onToggleFavorite: () -> Unit, onToggleFullScreen: () -> Unit,
     onToggleMute: () -> Unit, onPrevious: () -> Unit, onNext: () -> Unit, modifier: Modifier = Modifier,
     showSwipeHint: Boolean = false,
+    onBatman: () -> Unit = {},
+    showReload: Boolean = false, onReload: () -> Unit = {},
 ) {
     val state by player.state.collectAsState()
     val statusName = playbackStatusName(state.status)
@@ -105,12 +109,29 @@ internal fun Player(
         when (val status = state.status) {
             PlaybackStatus.Loading -> CircularProgressIndicator(Modifier.align(Alignment.Center), color = AntennaColors.teal)
             is PlaybackStatus.Connecting -> Text("Connecting via ${status.countryName}…", Modifier.align(Alignment.Center), color = Color.White, fontSize = spec.t(12f))
-            is PlaybackStatus.Unavailable -> Text("Channel unavailable", Modifier.align(Alignment.Center), color = Color.White, fontSize = spec.t(12f))
             else -> Unit
+        }
+        // The one dead-feed overlay (Mac: a caption and a centered Reload button), visible without touching.
+        if (showReload) {
+            val scale = if (fullScreen) 1.5f else 1f
+            Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(6.dp * scale)) {
+                Text("Stream stopped", color = Color.White, fontSize = spec.t(12f * scale), fontWeight = FontWeight.Medium)
+                Box(Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                    .testTag("reload-button").semantics { contentDescription = "Reload channel" }
+                    .clickable(onClick = onReload), contentAlignment = Alignment.Center) {
+                    Row(Modifier.height(BAR_CONTROL_HEIGHT * scale).nativeSurface().padding(horizontal = 10.dp * scale),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp * scale)) {
+                        Icon(Icons.Filled.Refresh, null, tint = Color.White, modifier = Modifier.size(18.dp * scale))
+                        Text("Reload", color = Color.White, fontSize = spec.t(12f * scale))
+                    }
+                }
+            }
         }
         if (barVisible) HoverBar(spec, current, nowNextText, barChannels, isFavorite, fullScreen,
             onPlay = { channel -> interact { onPlay(channel) } }, onGuide = { interact(onGuide) },
             onToggleFavorite = { interact(onToggleFavorite) }, onToggleFullScreen = { interact(onToggleFullScreen) },
+            onBatman = onBatman,
             modifier = Modifier.align(Alignment.TopCenter).padding(10.dp).fillMaxWidth().height(56.dp)
                 .clip(RoundedCornerShape(14.dp)).border(.5.dp, AntennaColors.glassStroke, RoundedCornerShape(14.dp)))
         if (barVisible || state.muted) {
@@ -120,7 +141,7 @@ internal fun Player(
                     .then(if (fullScreen) Modifier.windowInsetsPadding(WindowInsets.safeDrawing) else Modifier)
                     .padding(10.dp))
         }
-        if (state.status != PlaybackStatus.Playing) {
+        if (state.status != PlaybackStatus.Playing && !showReload) {
             Text(statusName, Modifier.align(Alignment.BottomStart).padding(10.dp)
                 .clip(RoundedCornerShape(8.dp)).background(AntennaColors.material).padding(6.dp),
                 color = AntennaColors.secondaryLabel, fontSize = spec.t(9f))
@@ -135,7 +156,7 @@ internal fun Player(
 @Composable
 internal fun HoverBar(
     spec: Spec, current: Channel?, nowNextText: String?, channels: List<Channel>, isFavorite: Boolean, fullScreen: Boolean,
-    onPlay: (Channel) -> Unit, onGuide: () -> Unit, onToggleFavorite: () -> Unit, onToggleFullScreen: () -> Unit, modifier: Modifier,
+    onPlay: (Channel) -> Unit, onGuide: () -> Unit, onToggleFavorite: () -> Unit, onToggleFullScreen: () -> Unit, modifier: Modifier, onBatman: () -> Unit = {},
 ) {
     val labels = remember(channels) { pillLabels(channels.map { it.name }) }
     Row(modifier.background(AntennaColors.material).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically,
@@ -144,6 +165,9 @@ internal fun HoverBar(
             color = Color.White, fontSize = spec.t(12f), fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
         HoverMiddle(spec, channels.zip(labels), nowNextText, fullScreen, onPlay, Modifier.weight(1f))
         NativeButton(spec, "Guide", false, surfaceHeight = BAR_CONTROL_HEIGHT, onClick = onGuide)
+        BarIcon(contentDescription = "Batman mode", onClick = onBatman, modifier = Modifier.testTag("bat-button-bar")) {
+            BatSymbol(Modifier.size(spec.d(16f)))
+        }
         BarIcon(if (isFavorite) Icons.Filled.Star else Icons.Filled.StarBorder,
             if (isFavorite) "Remove from Favorites" else "Add to Favorites",
             if (isFavorite) AntennaColors.teal else Color.White, onToggleFavorite)
@@ -163,10 +187,23 @@ private fun RecentPill(spec: Spec, label: String, onClick: () -> Unit) {
 
 @Composable
 private fun BarIcon(icon: ImageVector, label: String, tint: Color, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    BarIcon(contentDescription = label, onClick = onClick, modifier = modifier) {
+        Icon(icon, null, tint = tint, modifier = Modifier.size(18.dp))
+    }
+}
+
+@Composable
+private fun BarIcon(contentDescription: String, onClick: () -> Unit, modifier: Modifier = Modifier, icon: @Composable () -> Unit) {
     // A square chip the pills' height; the 48 dp touch target is invisible padding around it.
-    Box(modifier.size(48.dp).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
+    Box(
+        modifier
+            .size(48.dp)
+            .semantics { this.contentDescription = contentDescription }
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
         Box(Modifier.size(BAR_CONTROL_HEIGHT).nativeSurface(), contentAlignment = Alignment.Center) {
-            Icon(icon, label, tint = tint, modifier = Modifier.size(18.dp))
+            icon()
         }
     }
 }

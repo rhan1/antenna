@@ -69,7 +69,10 @@ android {
         }
     }
     // AGP creates tests for one build type per invocation.
-    testBuildType = if (gradle.startParameter.taskNames.any { it.substringAfterLast(':') == "testReleaseUnitTest" }) "release" else "debug"
+    testBuildType = if (gradle.startParameter.taskNames.any {
+        val task = it.substringAfterLast(':')
+        task == "testReleaseUnitTest" || task.endsWith("ReleaseAndroidTest")
+    }) "release" else "debug"
     buildFeatures { compose = true }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

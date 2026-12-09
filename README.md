@@ -37,12 +37,17 @@ Requires Android 10 (API 29) or newer. Built and tested on an Android 16 tablet.
 
 The tablet app looks and works like the Mac app, adapted for touch: the same guide layout (live picture top-left, channel details and UP NEXT beside it, filters, and the channel grid with a red now line), the same buttons and colors, and every control at least 48 dp. It includes favorites, a full-quality player including 4K where the device can decode it, and automatic return to the last channel you watched.
 
+- **Dead feeds** reload once by themselves after a network or VPN change or an 8-second stall; if the feed is still dead, a **Reload** button appears in the middle of the picture.
 - **Filters** scroll sideways in one row (the search box has the buttons' height); the gear at the end opens Settings. The channel count is in the grid's header ("Today · 12,229 channels").
 - **Country** opens a sheet from the bottom with the search field ready: type a few letters (or a code like UK) and press Enter for the top match.
 - **Top bar:** tap the picture to show the channel name, Now/Next, your recent channels, Guide, the favorite star and full screen (every button the same height). It hides after six seconds. In full screen it shows Now/Next and as many recent channels as fit, as on the Mac.
 - **Full screen:** swipe up or down on the picture to change to the next or previous channel in the guide (a hint appears the first time).
 
 ![The Android tablet guide, landscape](docs/shots/tablet-guide.png)
+
+### Batman mode
+
+Tap the bat symbol (no label) in the guide header or on the player bar for the Mac's wall of live news channels, edge to edge and in the same lineup and order (see [Batman mode](#batman-mode)). The tile count is what fits the screen by the Mac's rule, with every tile at least 400 dp wide (on a 2960 × 1848 tablet, 3 × 3 = 9 at 320 dpi or 4 × 4 = 16 at 280 dpi), lowered to what the tablet's video decoders can play at once; each tile is capped to its own size and steps its quality down when tiles stall. Tap a tile for sound (a teal border marks it), tap again to mute; double-tap to enlarge it at full quality; long-press for **Replace channel…**, **Show captions** and **Reset lineup**. The **CC** chip shows the channels' own captions; on Android 13 or newer, the tile you are listening to gets live captions when its channel sends none, recognized on the tablet and never in the cloud, if the speech model for that language is already installed (Antenna never downloads one). Back, or the bat chip, returns to the screen and channel you came from.
 
 ### Build and install
 
@@ -77,6 +82,8 @@ Open the **Settings gear → Region routing**. Choose **NordVPN** and enter your
 Routing is stream-only: only Antenna's video traffic uses the proxy. Credentials are stored encrypted on the tablet and never leave it.
 
 ### Tests
+
+The Batman lineup and layout cases live in `Resources/batman-lineup.json`, checked by both `swift test` and the Android unit tests so the two apps cannot drift.
 
 With JDK 17 and the Android SDK configured:
 

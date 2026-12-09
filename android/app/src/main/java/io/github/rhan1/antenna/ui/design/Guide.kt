@@ -41,6 +41,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -97,11 +98,18 @@ fun AntennaApp(model: AntennaViewModel, activity: Activity) {
     val availabilityRevision by repository.availability.updates.collectAsState()
     val routing by model.routingSettings.settings.collectAsState()
     val current by model.current.collectAsState()
+    val showReload by model.showReload.collectAsState()
     val routingActive = routing.hasProvider && routing.routeBlocked
     val rows by produceState(emptyList<Channel>(), filter, favorites, catalog, directory, index, availabilityRevision, routingActive) {
         value = withContext(Dispatchers.Default) { repository.filtered(filter, favorites, routingActive) }
     }
     var fullScreen by rememberSaveable { mutableStateOf(false) }
+    var wallOpen by remember { mutableStateOf(false) }
+    val enterWall = { model.enterWall(); wallOpen = true }
+    val exitWall = { wallOpen = false; model.exitWall() }
+    // Only when the whole screen leaves composition with the wall up; keyed on Unit so opening the wall never re-runs it.
+    val wallOpenNow by rememberUpdatedState(wallOpen)
+    DisposableEffect(Unit) { onDispose { if (wallOpenNow) model.exitWall() } }
     var showSwipeHint by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(fullScreen) {
         showSwipeHint = fullScreen && !model.prefs.fullScreenSwipeHintShown
@@ -151,11 +159,11 @@ fun AntennaApp(model: AntennaViewModel, activity: Activity) {
             } catch (e: CancellationException) { throw e } catch (_: Exception) { }
         }
     }
-    DisposableEffect(activity, fullScreen) {
-        setImmersive(activity, fullScreen)
+    DisposableEffect(activity, fullScreen, wallOpen) {
+        setImmersive(activity, fullScreen || wallOpen)
         onDispose { setImmersive(activity, false) }
     }
-    BackHandler(settingsOpen || fullScreen) { if (settingsOpen) settingsOpen = false else fullScreen = false }
+    BackHandler(!wallOpen && (settingsOpen || fullScreen)) { if (settingsOpen) settingsOpen = false else fullScreen = false }
 
     val currentPrograms = current?.let { programs[it.id] }.orEmpty()
     val (now, next) = GuideSchedule.nowNext(currentPrograms, clock)
@@ -171,10 +179,12 @@ fun AntennaApp(model: AntennaViewModel, activity: Activity) {
         Player(spec, model.player, current, nowNextText, barChannels, current?.id in favorites, fullScreen, docked,
             onPlay = model::play, onGuide = { fullScreen = false }, onToggleFavorite = { current?.let { model.toggleFavorite(it.id) } },
             onToggleFullScreen = { fullScreen = !fullScreen }, onToggleMute = model::toggleMute,
+            onBatman = enterWall, showReload = showReload, onReload = model::reload,
             onPrevious = { adjacent(-1) }, onNext = { adjacent(1) }, modifier = modifier, showSwipeHint = showSwipeHint)
     }
     Surface(Modifier.fillMaxSize(), color = spec.windowColor, contentColor = Color.White) {
         when {
+            wallOpen -> BatmanWall(model, activity, exitWall)
             settingsOpen -> Settings(spec, model.router) { settingsOpen = false }
             fullScreen -> picture(Modifier.fillMaxSize(), false)
             else -> BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
@@ -182,7 +192,7 @@ fun AntennaApp(model: AntennaViewModel, activity: Activity) {
                 val pictureWidth = minOf(spec.pictureWidth, maxWidth - 40.dp)
                 val header: @Composable (Modifier) -> Unit = { modifier ->
                     GuideHeader(spec, repository, current, now, programs, clock, current?.id in favorites,
-                        onFavorite = { current?.let { model.toggleFavorite(it.id) } }, onFullScreen = { fullScreen = true }, modifier)
+                        onFavorite = { current?.let { model.toggleFavorite(it.id) } }, onFullScreen = { fullScreen = true }, onBatman = enterWall, modifier)
                 }
                 Column(Modifier.fillMaxSize()) {
                     if (stackHeader) {
@@ -215,7 +225,7 @@ fun AntennaApp(model: AntennaViewModel, activity: Activity) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun GuideHeader(spec: Spec, repository: AntennaRepository, current: Channel?, now: GuideProgram?, programs: Map<String, List<GuideProgram>>,
-    clock: Long, isFavorite: Boolean, onFavorite: () -> Unit, onFullScreen: () -> Unit, modifier: Modifier) {
+    clock: Long, isFavorite: Boolean, onFavorite: () -> Unit, onFullScreen: () -> Unit, onBatman: () -> Unit, modifier: Modifier) {
     val availabilityRevision by repository.availability.updates.collectAsState()
     BoxWithConstraints(modifier) {
         val upNextWidth = (maxWidth * .34f).coerceIn(spec.d(170f), spec.d(250f))
@@ -232,13 +242,21 @@ private fun GuideHeader(spec: Spec, repository: AntennaRepository, current: Chan
                     }
                     val facts = remember(repository, current, availabilityRevision, repository.catalog.value, repository.directory.value) { factsLine(repository, current) }
                     if (facts.isNotEmpty()) Text(facts, color = Color.White.copy(alpha = .85f), fontSize = spec.t(13f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    FlowRow(Modifier.padding(top = spec.d(4f)), horizontalArrangement = Arrangement.spacedBy(spec.d(10f)), verticalArrangement = Arrangement.spacedBy(spec.d(8f))) {
-                        HeaderButton(spec, if (isFavorite) "Favorited" else "Favorite", onFavorite, active = isFavorite) {
-                            Icon(if (isFavorite) Icons.Filled.Star else Icons.Filled.StarBorder, null, tint = if (isFavorite) Color.Black else Color.White, modifier = Modifier.size(spec.d(14f)))
-                        }
-                        HeaderButton(spec, "Full screen", onFullScreen) { Icon(Icons.Filled.OpenInFull, null, tint = Color.White, modifier = Modifier.size(spec.d(13f))) }
-                    }
                 } else Text("Nothing playing", color = Color.White.copy(alpha = .6f), fontSize = spec.t(20f), fontWeight = FontWeight.SemiBold)
+                    FlowRow(Modifier.padding(top = spec.d(4f)), horizontalArrangement = Arrangement.spacedBy(spec.d(10f)), verticalArrangement = Arrangement.spacedBy(spec.d(8f))) {
+                        // Decision: the bat button stays reachable with nothing playing (the wall needs no channel); Favorite and Full screen do not.
+                        if (current != null) {
+                            HeaderButton(spec, if (isFavorite) "Favorited" else "Favorite", onFavorite, Modifier.testTag("header-favorite"), active = isFavorite, surfaceTag = "header-favorite-surface") {
+                                Icon(if (isFavorite) Icons.Filled.Star else Icons.Filled.StarBorder, null, tint = if (isFavorite) Color.Black else Color.White, modifier = Modifier.size(spec.d(14f)))
+                            }
+                            HeaderButton(spec, "Full screen", onFullScreen, Modifier.testTag("header-fullscreen"), surfaceTag = "header-fullscreen-surface") {
+                                Icon(Icons.Filled.OpenInFull, null, tint = Color.White, modifier = Modifier.size(spec.d(13f)))
+                            }
+                        }
+                        HeaderButton(spec, null, onBatman, Modifier.testTag("bat-button"), contentDescription = "Batman mode", surfaceTag = "bat-button-surface") {
+                            BatSymbol(Modifier.size(spec.d(16f)))
+                        }
+                    }
             }
             Column(Modifier.width(upNextWidth).fillMaxHeight().clip(RoundedCornerShape(spec.d(12f))).background(spec.panelColor).padding(spec.d(16f)),
                 verticalArrangement = Arrangement.spacedBy(spec.d(8f))) {
@@ -259,12 +277,41 @@ private fun GuideHeader(spec: Spec, repository: AntennaRepository, current: Chan
 }
 
 @Composable
-private fun HeaderButton(spec: Spec, label: String, onClick: () -> Unit, active: Boolean = false, icon: @Composable () -> Unit) {
-    Box(Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
-        Row(Modifier.nativeSurface(active).padding(horizontal = spec.d(12f), vertical = spec.d(8f)),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(spec.d(5f))) {
-            icon()
-            Text(label, color = spec.buttonText(active), fontSize = spec.t(13f), fontWeight = FontWeight.Medium, maxLines = 1)
+private fun HeaderButton(
+    spec: Spec,
+    label: String?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    active: Boolean = false,
+    contentDescription: String? = null,
+    surfaceTag: String? = null,
+    icon: @Composable () -> Unit,
+) {
+    Box(
+        modifier
+            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+            .then(if (contentDescription != null) Modifier.semantics { this.contentDescription = contentDescription } else Modifier)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Row(
+            Modifier
+                .then(if (surfaceTag != null) Modifier.testTag(surfaceTag) else Modifier)
+                .nativeSurface(active)
+                .padding(horizontal = spec.d(12f), vertical = spec.d(8f)),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(if (label != null) spec.d(5f) else 0.dp),
+        ) {
+            if (label != null) {
+                icon()
+                Text(label, color = spec.buttonText(active), fontSize = spec.t(13f), fontWeight = FontWeight.Medium, maxLines = 1)
+            } else {
+                // Keep the exact line height of labeled HeaderButtons without exposing placeholder text to semantics.
+                Box(contentAlignment = Alignment.Center) {
+                    Text("M", Modifier.clearAndSetSemantics {}, color = Color.Transparent, fontSize = spec.t(13f), fontWeight = FontWeight.Medium, maxLines = 1)
+                    icon()
+                }
+            }
         }
     }
 }
@@ -364,7 +411,7 @@ private fun MenuPill(spec: Spec, label: String, selected: String?, selectedName:
 }
 
 @Composable
-private fun MenuRow(spec: Spec, label: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+internal fun MenuRow(spec: Spec, label: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Row(modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(onClick = onClick).padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(label, Modifier.weight(1f), fontSize = spec.t(13f), color = Color.White, maxLines = 1)

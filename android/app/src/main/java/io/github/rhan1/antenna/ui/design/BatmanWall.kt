@@ -1,0 +1,510 @@
+package io.github.rhan1.antenna.ui.design
+
+import android.app.Activity
+import android.graphics.Color as AndroidColor
+import android.graphics.Typeface
+import android.util.Log
+import android.view.View
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.key.*
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.CaptionStyleCompat
+import androidx.media3.ui.PlayerView
+import androidx.media3.ui.SubtitleView
+import androidx.media3.common.util.UnstableApi
+import io.github.rhan1.antenna.MainActivity
+import io.github.rhan1.antenna.core.BatmanLayout
+import io.github.rhan1.antenna.core.Channel
+import io.github.rhan1.antenna.core.GuideFilterState
+import io.github.rhan1.antenna.player.DecoderBudgets
+import io.github.rhan1.antenna.player.PlaybackStatus
+import io.github.rhan1.antenna.ui.AntennaViewModel
+import io.github.rhan1.antenna.ui.BatmanSession
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+
+private const val TILE_CAPTION_TEXT_SIZE_FRACTION = 0.06f
+
+private fun tileCaptionStyle() = CaptionStyleCompat(
+    AndroidColor.WHITE,
+    AndroidColor.argb(178, 0, 0, 0),
+    AndroidColor.TRANSPARENT,
+    CaptionStyleCompat.EDGE_TYPE_OUTLINE,
+    AndroidColor.BLACK,
+    Typeface.DEFAULT_BOLD,
+)
+
+@androidx.annotation.OptIn(UnstableApi::class)
+@Composable
+internal fun BatmanWall(model: AntennaViewModel, activity: Activity, onExit: () -> Unit) {
+    val spec = remember { Spec() }
+    val density = LocalDensity.current
+    val scope = rememberCoroutineScope()
+    var budget by remember { mutableStateOf<io.github.rhan1.antenna.player.DecoderBudget?>(null) }
+    var enlarged by remember { mutableStateOf<Int?>(null) }
+    var audible by remember { mutableStateOf<Int?>(null) }
+    var captions by remember { mutableStateOf(model.prefs.batmanCaptions) }
+    var picker by remember { mutableStateOf<Int?>(null) }
+    var namedTile by remember { mutableStateOf<Int?>(null) }
+    var nameNonce by remember { mutableIntStateOf(0) }
+    val owner = LocalLifecycleOwner.current
+    LaunchedEffect(namedTile, nameNonce) {
+        if (namedTile != null) {
+            delay(3000)
+            namedTile = null
+        }
+    }
+    LaunchedEffect(enlarged) {
+        if (enlarged != null) {
+            namedTile = enlarged
+            nameNonce++
+        } else {
+            namedTile = null
+        }
+    }
+    BackHandler { if (enlarged != null) enlarged = null else onExit() }
+    BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
+        val widthPx = with(density) { maxWidth.roundToPx() }
+        val heightPx = with(density) { maxHeight.roundToPx() }
+        val base = BatmanLayout.grid(maxWidth.value.toDouble(), maxHeight.value.toDouble())
+        LaunchedEffect(Unit) {
+            budget = withContext(Dispatchers.Default) { DecoderBudgets.measure((widthPx / base.columns).coerceAtLeast(1), (heightPx / base.rows).coerceAtLeast(1)) }
+        }
+        val measured = budget
+        if (measured != null) {
+            val grid = BatmanLayout.gridForBudget(maxWidth.value.toDouble(), maxHeight.value.toDouble(), measured.budget)
+            val rects = BatmanLayout.tileRects(grid.columns, grid.rows, widthPx.toDouble(), heightPx.toDouble())
+            val session = remember(grid.columns, grid.rows, widthPx, heightPx) { BatmanSession(activity, model, scope, rects.size,
+                (widthPx / grid.columns).coerceAtLeast(1), (heightPx / grid.rows).coerceAtLeast(1), (activity as? MainActivity)?.forceMuted == true) }
+            LaunchedEffect(session) {
+                audible = null
+                namedTile = null
+                Log.i("ANTENNA_BATMAN", "budget=${measured.budget} grid=${grid.columns}x${grid.rows} tiles=${rects.size} reason=${measured.reason}")
+            }
+            LaunchedEffect(session, enlarged) {
+                if ((enlarged ?: 0) !in rects.indices) enlarged = null
+                session.enlarge(enlarged)
+            }
+            DisposableEffect(session, owner) {
+                val observer = LifecycleEventObserver { _, event ->
+                    if (event == Lifecycle.Event.ON_STOP) session.stop()
+                    if (event == Lifecycle.Event.ON_START) session.start()
+                }
+                owner.lifecycle.addObserver(observer)
+                onDispose { owner.lifecycle.removeObserver(observer); session.release() }
+            }
+            val catalog by model.repository.catalog.collectAsState()
+            val directory by model.repository.directory.collectAsState()
+            val flagsByCode = remember(catalog) { catalog.countries.associate { it.code to it.flag } }
+            val states = session.players.map { it.state.collectAsState().value }
+            val playing = states.count { it.isPlaying }
+            Box(Modifier.fillMaxSize().testTag("batman-wall").semantics { text = AnnotatedString("tiles=${rects.size} playing=$playing") }) {
+                rects.forEachIndexed { i, rect ->
+                    key(i) {
+                    if (enlarged == null || enlarged == i) {
+                        val x = if (enlarged == i) 0 else rect.x.toInt()
+                        val y = if (enlarged == i) 0 else rect.y.toInt()
+                        val w = if (enlarged == i) widthPx else rect.width.toInt()
+                        val h = if (enlarged == i) heightPx else rect.height.toInt()
+                        var menu by remember { mutableStateOf(false) }
+                        val state = states[i]
+                        val status = if (session.slots[i] == null && state.status == PlaybackStatus.Idle) {
+                            if (session.resolved) "Unavailable" else "Loading"
+                        } else if (state.status == PlaybackStatus.Playing && !state.isPlaying) "Loading" else playbackStatusName(state.status)
+                        val slotChannel = session.slots[i]?.let { slot -> model.repository.channel(slot.id) }
+                        val tileLabel = slotChannel?.let { channel ->
+                            val countryCode = directory.details[channel.id]?.country ?: channel.country
+                            val flag = flagsByCode[countryCode].orEmpty()
+                            listOf(flag, channel.name).filter { it.isNotEmpty() }.joinToString(" ")
+                        }.orEmpty()
+                        val isEnlarged = enlarged == i
+                        Box(Modifier.offset { IntOffset(x, y) }.size(with(density) { w.toDp() }, with(density) { h.toDp() })
+                            .testTag("batman-tile-$i").semantics {
+                                text = AnnotatedString(status)
+                                stateDescription = listOfNotNull(if (audible == i) "audible" else null, if (isEnlarged) "enlarged" else null).joinToString(" ")
+                            }) {
+                            AndroidView(
+                                factory = { context ->
+                                    PlayerView(context).apply {
+                                        player = session.players[i].exoPlayer
+                                        useController = false
+                                        resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                                        subtitleView?.apply {
+                                            setApplyEmbeddedStyles(false)
+                                            setApplyEmbeddedFontSizes(false)
+                                            setStyle(tileCaptionStyle())
+                                            setFractionalTextSize(if (isEnlarged) SubtitleView.DEFAULT_TEXT_SIZE_FRACTION else TILE_CAPTION_TEXT_SIZE_FRACTION)
+                                            visibility = if (captions) View.VISIBLE else View.GONE
+                                        }
+                                    }
+                                },
+                                update = { view ->
+                                    val target = session.players[i].exoPlayer
+                                    if (view.player !== target) view.player = target
+                                    view.subtitleView?.apply {
+                                        setFractionalTextSize(
+                                            if (isEnlarged) SubtitleView.DEFAULT_TEXT_SIZE_FRACTION else TILE_CAPTION_TEXT_SIZE_FRACTION,
+                                        )
+                                        visibility = if (captions) View.VISIBLE else View.GONE
+                                    }
+                                },
+                                onRelease = { it.player = null },
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                            Box(Modifier.fillMaxSize().pointerInput(session, i, enlarged) { detectTapGestures(
+                                onTap = {
+                                    audible = if (session.sound(i)) i else null
+                                    namedTile = i
+                                    nameNonce++
+                                },
+                                onDoubleTap = { enlarged = if (enlarged == i) null else i }, onLongPress = { menu = true }) })
+                            if (captions && session.liveCaptionIndex == i && session.liveCaption.isNotEmpty()) {
+                                // On-device live captions for the audible tile without broadcast captions (subtitle look).
+                                Text(session.liveCaption, Modifier.align(Alignment.BottomCenter).padding(horizontal = 8.dp, vertical = 10.dp)
+                                    .background(Color.Black.copy(alpha = .7f)).padding(horizontal = 6.dp, vertical = 2.dp).testTag("batman-live-caption-$i"),
+                                    color = Color.White, fontSize = if (isEnlarged) 20.sp else 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            }
+                            if (audible == i) Box(Modifier.fillMaxSize().border(2.dp, AntennaColors.teal))
+                            if (status == "Loading") CircularProgressIndicator(Modifier.align(Alignment.Center).size(24.dp), color = AntennaColors.teal)
+                            if (status == "Unavailable" || status == "Connecting") Text(status, Modifier.align(Alignment.Center), color = Color.White, fontSize = 12.sp)
+                            if (namedTile == i && tileLabel.isNotEmpty()) {
+                                Box(
+                                    Modifier
+                                        .align(Alignment.BottomStart)
+                                        .padding(8.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(AntennaColors.material)
+                                        .nativeSurface()
+                                        .padding(horizontal = spec.d(8f), vertical = spec.d(4f))
+                                        .testTag("batman-tile-label-$i"),
+                                ) {
+                                    Text(
+                                        tileLabel,
+                                        color = Color.White,
+                                        fontSize = spec.t(11f),
+                                        fontWeight = FontWeight.Medium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                            if (menu) {
+                                val menuShape = RoundedCornerShape(spec.d(8f))
+                                Popup(
+                                    alignment = Alignment.Center,
+                                    onDismissRequest = { menu = false },
+                                    properties = PopupProperties(focusable = true),
+                                ) {
+                                    Column(
+                                        Modifier
+                                            .width(spec.d(240f))
+                                            .clip(menuShape)
+                                            .background(spec.popoverColor)
+                                            .border(1.dp, Color.White.copy(alpha = .1f), menuShape)
+                                            .padding(vertical = spec.d(5f))
+                                            .testTag("batman-tile-menu"),
+                                    ) {
+                                        MenuRow(spec, "Replace channel…", false) { menu = false; picker = i }
+                                        MenuRow(spec, "Show captions", captions) { captions = !captions; session.captions(captions); menu = false }
+                                        Box(
+                                            Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 12.dp, vertical = spec.d(4f))
+                                                .height(0.5.dp)
+                                                .background(AntennaColors.separator),
+                                        )
+                                        MenuRow(spec, "Reset lineup", false) { session.reset(); menu = false }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    }
+                }
+                Row(
+                    Modifier.align(Alignment.TopEnd).padding(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        Modifier
+                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                            .testTag("batman-cc")
+                            .semantics { selected = captions; contentDescription = "Show captions" }
+                            .clickable { captions = !captions; session.captions(captions) },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Box(
+                            Modifier
+                                .height(32.dp)
+                                .widthIn(min = 32.dp)
+                                .testTag("batman-cc-surface")
+                                .clip(RoundedCornerShape(8.dp))
+                                .then(if (!captions) Modifier.background(AntennaColors.material) else Modifier)
+                                .nativeSurface(captions)
+                                .padding(horizontal = 6.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                "CC",
+                                color = spec.buttonText(captions),
+                                fontSize = spec.t(11f),
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                    Box(
+                        Modifier
+                            .size(48.dp)
+                            .testTag("batman-exit")
+                            .semantics { contentDescription = "Batman mode" }
+                            .clickable(onClick = onExit),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Box(
+                            Modifier
+                                .size(32.dp)
+                                .testTag("batman-exit-surface")
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(AntennaColors.material)
+                                .nativeSurface(),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            BatSymbol(Modifier.size(16.dp))
+                        }
+                    }
+                }
+            }
+            picker?.let { index ->
+                BatmanChannelPicker(
+                    spec = spec,
+                    model = model,
+                    flagsByCode = flagsByCode,
+                    selectedId = session.slots.getOrNull(index)?.id,
+                    onPick = { id -> session.choose(index, id); picker = null },
+                    onDismiss = { picker = null },
+                )
+            }
+        }
+    }
+}
+
+/** Searchable replacement channel sheet styled to match CountryPicker. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun BatmanChannelPicker(
+    spec: Spec,
+    model: AntennaViewModel,
+    flagsByCode: Map<String, String>,
+    selectedId: String?,
+    onPick: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val keyboard = LocalSoftwareKeyboardController.current
+    val pick: (String) -> Unit = { id -> keyboard?.hide(); onPick(id) }
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheet,
+        shape = RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp),
+        containerColor = AntennaColors.secondaryBackground,
+        contentColor = Color.White,
+        scrimColor = Color.Black.copy(alpha = .45f),
+    ) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .heightIn(max = 520.dp)
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 16.dp)
+                .testTag("batman-picker"),
+        ) {
+            Text("Replace channel", fontSize = spec.t(15f), color = Color.White, modifier = Modifier.padding(bottom = 10.dp))
+            BatmanChannelPickerBody(
+                spec = spec,
+                model = model,
+                flagsByCode = flagsByCode,
+                selectedId = selectedId,
+                onPick = pick,
+                sheetShown = sheet.currentValue == SheetValue.Expanded && !sheet.isAnimationRunning,
+            )
+        }
+    }
+}
+
+@Composable
+private fun BatmanChannelPickerBody(
+    spec: Spec,
+    model: AntennaViewModel,
+    flagsByCode: Map<String, String>,
+    selectedId: String?,
+    onPick: (String) -> Unit,
+    sheetShown: Boolean,
+) {
+    var query by remember { mutableStateOf("") }
+    var highlighted by remember { mutableIntStateOf(-1) }
+    val favorites by model.prefs.favorites.collectAsState()
+    val routing by model.routingSettings.settings.collectAsState()
+    val catalog by model.repository.catalog.collectAsState()
+    val directory by model.repository.directory.collectAsState()
+    val availabilityRevision by model.repository.availability.updates.collectAsState()
+    val routingActive = routing.hasProvider && routing.routeBlocked
+    val channels by produceState(
+        emptyList<Channel>(),
+        query, favorites, routingActive, catalog, directory, availabilityRevision,
+    ) {
+        value = withContext(Dispatchers.Default) {
+            model.repository.filtered(GuideFilterState(searchText = query), favorites, routingActive).take(200)
+        }
+    }
+    val focus = remember { FocusRequester() }
+    var searchFocused by remember { mutableStateOf(false) }
+    val keyboard = LocalSoftwareKeyboardController.current
+    val window = LocalWindowInfo.current
+    val list = rememberLazyListState()
+    val submit: () -> Unit = {
+        val target = channels.getOrNull(highlighted) ?: channels.firstOrNull()
+        target?.let { onPick(it.id) }
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(10.dp))
+                .background(AntennaColors.fill)
+                .padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Icon(Icons.Filled.Search, null, tint = AntennaColors.secondaryLabel, modifier = Modifier.size(14.dp))
+            BasicTextField(
+                value = query,
+                onValueChange = { query = it; highlighted = if (it.isEmpty()) -1 else 0 },
+                singleLine = true,
+                textStyle = TextStyle(color = Color.White, fontSize = spec.t(13f)),
+                cursorBrush = SolidColor(AntennaColors.teal),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { submit() }, onGo = { submit() }, onSearch = { submit() }),
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 48.dp)
+                    .testTag("batman-picker-search")
+                    .semantics { contentDescription = "Search channels" }
+                    .focusRequester(focus)
+                    .onFocusChanged { searchFocused = it.isFocused }
+                    .onPreviewKeyEvent { e ->
+                        if (e.type != KeyEventType.KeyDown) false else when (e.key) {
+                            Key.DirectionDown -> {
+                                if (channels.isNotEmpty()) highlighted = (highlighted + 1).coerceAtMost(channels.size - 1)
+                                true
+                            }
+                            Key.DirectionUp -> {
+                                if (channels.isNotEmpty()) highlighted = (highlighted - 1).coerceAtLeast(0)
+                                true
+                            }
+                            Key.Enter, Key.NumPadEnter -> { submit(); true }
+                            else -> false
+                        }
+                    },
+                decorationBox = { inner ->
+                    Box(contentAlignment = Alignment.CenterStart) {
+                        if (query.isEmpty()) Text("Search channels", color = AntennaColors.tertiaryLabel, fontSize = spec.t(13f))
+                        inner()
+                    }
+                },
+            )
+        }
+        LazyColumn(Modifier.fillMaxWidth().weight(1f).testTag("batman-picker-list"), state = list) {
+            itemsIndexed(channels, key = { _, c -> c.id }) { i, channel ->
+                val countryCode = directory.details[channel.id]?.country ?: channel.country
+                val flag = flagsByCode[countryCode].orEmpty()
+                val label = listOf(flag, channel.name).filter { it.isNotEmpty() }.joinToString(" ")
+                BatmanPickerRow(spec, label, channel.id == selectedId, i == highlighted, channel.id) { onPick(channel.id) }
+            }
+            if (channels.isEmpty() && query.isNotEmpty()) item {
+                Text("No channel matches “$query”", Modifier.padding(8.dp), color = AntennaColors.secondaryLabel, fontSize = spec.t(13f))
+            }
+        }
+    }
+    LaunchedEffect(sheetShown, window.isWindowFocused) {
+        if (!sheetShown || !window.isWindowFocused) return@LaunchedEffect
+        // Frame waits keep retries tied to composition/layout rather than a fixed animation delay.
+        repeat(8) {
+            withFrameNanos { }
+            try { focus.requestFocus() } catch (_: IllegalStateException) { /* Retry after attachment. */ }
+            if (searchFocused) {
+                keyboard?.show()
+                return@LaunchedEffect
+            }
+        }
+    }
+    LaunchedEffect(highlighted, channels) {
+        if (highlighted in channels.indices) list.animateScrollToItem(highlighted)
+    }
+}
+
+@Composable
+private fun BatmanPickerRow(spec: Spec, label: String, selected: Boolean, highlighted: Boolean, id: String, onClick: () -> Unit) {
+    val active = selected || highlighted
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .testTag("batman-picker-row-$id")
+            .clip(RoundedCornerShape(8.dp))
+            .background(if (active) AntennaColors.teal else Color.Transparent)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, Modifier.weight(1f), color = if (active) Color.Black else Color.White, fontSize = spec.t(13f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (selected) Icon(Icons.Filled.Check, "Selected", tint = if (active) Color.Black else AntennaColors.teal, modifier = Modifier.size(14.dp))
+    }
+}
