@@ -23,6 +23,7 @@ struct LaunchOptions {
     var fullScreenCycles: Int?
     var fullScreenAt: Double?
     var seedRecents: [String]?
+    var seedPins: [String]?
     var frame: CGRect?
     var frameUsesAppKitCoordinates = false
     var out: String?
@@ -132,6 +133,7 @@ struct LaunchOptions {
             case "--fullscreen-cycle": o.fullScreenCycles = value().flatMap(Int.init) ?? 0
             case "--full-screen-at": o.fullScreenAt = value().flatMap(Double.init)
             case "--seed-recents": o.seedRecents = value()?.split(separator: ",").map(String.init)
+            case "--seed-pins": o.seedPins = value()?.split(separator: ",").map(String.init)
             case "--appkit-frame": o.frameUsesAppKitCoordinates = true
             case "--frame":
                 if let v = value() {
@@ -224,6 +226,7 @@ struct LaunchOptions {
             o.batmanViaButton = false
             o.fullScreenAt = nil
             o.seedRecents = nil
+            o.seedPins = nil
         }
         return o
     }

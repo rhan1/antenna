@@ -12,6 +12,7 @@ public final class Preferences: @unchecked Sendable {
         static let muted = "muted"
         static let volume = "volume"
         static let recents = "recents"
+        static let pinned = "pinned"
         static let frame = "playerFrame"
     }
 
@@ -80,6 +81,14 @@ public final class Preferences: @unchecked Sendable {
         get { RecentChannels.normalized(defaults.stringArray(forKey: Key.recents) ?? []) }
         set { defaults.set(RecentChannels.normalized(newValue), forKey: Key.recents) }
     }
+
+    /// Channels pinned to the hover bar, oldest pin first.
+    public var pinned: [String] {
+        get { PinnedChannels.normalized(defaults.stringArray(forKey: Key.pinned) ?? []) }
+        set { defaults.set(PinnedChannels.normalized(newValue), forKey: Key.pinned) }
+    }
+
+    public func togglePinned(_ id: String) { pinned = PinnedChannels.toggled(id, in: pinned) }
 
     /// Saved player frame in global top-left-origin coordinates.
     public var savedFrame: CGRect? {

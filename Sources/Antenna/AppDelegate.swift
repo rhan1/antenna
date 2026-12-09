@@ -107,6 +107,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let schedule = ScheduleService(providers: guideStore.map { [GuideSourcesScheduleProvider(store: $0)] } ?? [])
         let prefs = Preferences(defaults: defaults)
         if options.isSelfTest, let recents = options.seedRecents { prefs.recents = recents }
+        if options.isSelfTest, let pins = options.seedPins { prefs.pinned = pins }
         model = AppModel(prefs: prefs, store: store, schedule: schedule,
                          logos: LogoCache(directory: dataDir.appendingPathComponent("Logos", isDirectory: true)),
                          forceMuted: options.muted, availabilityStore: AvailabilityStore(cacheDirectory: dataDir, isSelfTest: options.isSelfTest, checkAvailability: options.checkAvailability))
@@ -378,6 +379,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         if playerWindow?.isVisible != true && guideController?.isOpen != true { showPlayerWindow(activate: true) }
     }
 
+    @objc func playPinnedItem(_ sender: NSMenuItem) {
+        model.playPinned(sender.tag)
+        if playerWindow?.isVisible != true && guideController?.isOpen != true { showPlayerWindow(activate: true) }
+    }
+
     @objc func toggleMuteItem(_ sender: Any?) { model.toggleMute() }
     @objc func showSettings(_ sender: Any?) { regionSettings?.show() }
 
@@ -519,8 +525,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     private func favoriteItems(withShortcuts: Bool) -> [NSMenuItem] {
-        model.favoriteChannels.prefix(9).enumerated().map { i, ch in
-            let item = NSMenuItem(title: ch.name, action: #selector(playFavoriteItem(_:)), keyEquivalent: withShortcuts ? "\(i + 1)" : "")
+        // Pins own Cmd-1 to Cmd-4; a number no pin uses still plays that favorite.
+        let pinCount = model.pinnedChannels.count
+        return model.favoriteChannels.prefix(9).enumerated().map { i, ch in
+            let item = NSMenuItem(title: ch.name, action: #selector(playFavoriteItem(_:)), keyEquivalent: withShortcuts && i >= pinCount ? "\(i + 1)" : "")
+            item.target = self
+            item.tag = i
+            item.state = ch.id == model.current?.id ? .on : .off
+            return item
+        }
+    }
+
+    private func pinnedItems() -> [NSMenuItem] {
+        model.pinnedChannels.enumerated().map { i, ch in
+            let item = NSMenuItem(title: ch.name, action: #selector(playPinnedItem(_:)), keyEquivalent: "\(i + 1)")
             item.target = self
             item.tag = i
             item.state = ch.id == model.current?.id ? .on : .off
@@ -537,6 +555,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         cast.submenu = castController.menu()
         menu.addItem(cast)
         menu.addItem(.separator())
+        let pins = pinnedItems()
+        if !pins.isEmpty {
+            for item in pins { menu.addItem(item) }
+            menu.addItem(.separator())
+        }
         for item in favoriteItems(withShortcuts: true) { menu.addItem(item) }
         menu.addItem(.separator())
         let isFav = model.current.map { model.isFavorite($0.id) } ?? false
@@ -883,6 +906,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             "secondaryDisplay": playerWindow.flatMap { ScreenGeometry.display(containing: $0.frame) }.map { $0.frame.origin != .zero } ?? false,
             "hoverBarChannels": model.hoverBarChannels.map(\.id),
             "recents": model.recents,
+            "pinned": model.pinned,
             "playing": playing,
             "presentationWidth": Int(size.width),
             "presentationHeight": Int(size.height),

@@ -501,6 +501,10 @@ final class GuideGridView: NSView {
         fav.representedObject = c.id
         fav.target = self
         menu.addItem(fav)
+        let pin = NSMenuItem(title: app.isPinned(c.id) ? "Unpin from Bar" : "Pin to Bar", action: #selector(menuTogglePinned(_:)), keyEquivalent: "")
+        pin.representedObject = c.id
+        pin.target = self
+        menu.addItem(pin)
         menu.addItem(RegionMenu.item(channel: c, model: app))
         let copy = NSMenuItem(title: "Copy Stream URL", action: #selector(menuCopyURL(_:)), keyEquivalent: "")
         copy.representedObject = c.streams.first?.url.absoluteString
@@ -519,6 +523,10 @@ final class GuideGridView: NSView {
 
     @objc private func menuToggleFavorite(_ item: NSMenuItem) {
         if let id = item.representedObject as? String { app.toggleFavorite(id); needsDisplay = true }
+    }
+
+    @objc private func menuTogglePinned(_ item: NSMenuItem) {
+        if let id = item.representedObject as? String { app.togglePinned(id) }
     }
 
     @objc private func menuCopyURL(_ item: NSMenuItem) {
