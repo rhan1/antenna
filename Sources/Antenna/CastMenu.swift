@@ -39,7 +39,6 @@ final class CastMenuController: NSObject, NSMenuDelegate {
             item.isEnabled = false
             menu.addItem(item)
         }
-        heading("AirPlay")
         let airPlay = NSMenuItem(title: "AirPlay…", action: #selector(selectAirPlay(_:)), keyEquivalent: "")
         airPlay.target = self
         airPlay.isEnabled = !sessionIsSelfTest
