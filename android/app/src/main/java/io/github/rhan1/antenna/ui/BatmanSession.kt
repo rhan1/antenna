@@ -41,7 +41,10 @@ internal class BatmanSession(context: Context, private val model: AntennaViewMod
         private set
     var liveCaptionIndex by mutableStateOf<Int?>(null)
         private set
-    private val transcriber = if (onDeviceSpeech) TileTranscriber(context) { text -> liveCaption = text } else null
+    private val transcriber = if (onDeviceSpeech) TileTranscriber(context) { text ->
+        if (liveCaption.isEmpty() && text.isNotEmpty()) Log.i("ANTENNA_BATMAN", "live caption shown tile=$liveCaptionIndex chars=${text.length}")
+        liveCaption = text
+    } else null
     private val broadcastCues = BooleanArray(count)
     private var captionsSince = now()
     private var audibleSince = now()

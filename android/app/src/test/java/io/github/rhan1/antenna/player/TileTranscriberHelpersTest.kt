@@ -126,10 +126,23 @@ class TileTranscriberHelpersTest {
 
     @Test
     fun languageResolutionUsesSlotLanguageOrDeviceDefault() {
-        assertEquals("en", TranscriberErrorPolicy.resolveLanguage("en", Locale.FRANCE))
-        assertEquals("ar", TranscriberErrorPolicy.resolveLanguage(" ar ", Locale.US))
+        assertEquals("en-US", TranscriberErrorPolicy.resolveLanguage("en", Locale.FRANCE))
+        assertEquals("ar-EG", TranscriberErrorPolicy.resolveLanguage(" ar ", Locale.US))
         assertEquals("en-US", TranscriberErrorPolicy.resolveLanguage("en_US", Locale.FRANCE))
         assertEquals("fr-FR", TranscriberErrorPolicy.resolveLanguage("", Locale.FRANCE))
         assertEquals("en-US", TranscriberErrorPolicy.resolveLanguage(null, Locale.US))
+    }
+
+    @Test
+    fun picksInstalledModelForTheLanguage() {
+        val installed = listOf("de-DE", "en-GB", "en-US", "iw-IL")
+        assertEquals("en-US", TranscriberErrorPolicy.pickInstalled("en-US", installed))
+        assertEquals("en-GB", TranscriberErrorPolicy.pickInstalled("en-AU", installed))
+        assertEquals("iw-IL", TranscriberErrorPolicy.pickInstalled("he-IL", installed))
+        assertEquals(null, TranscriberErrorPolicy.pickInstalled("ar-EG", installed))
+        assertEquals(null, TranscriberErrorPolicy.pickInstalled("en-US", emptyList()))
+        // Every language in the lineup resolves to a tag with a region.
+        for (language in io.github.rhan1.antenna.core.BatmanLineup.defaultEntries.map { it.language }.toSet())
+            assertEquals(language, true, '-' in TranscriberErrorPolicy.resolveLanguage(language, Locale.US))
     }
 }

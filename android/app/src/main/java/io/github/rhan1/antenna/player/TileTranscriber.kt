@@ -9,6 +9,8 @@ import android.os.Handler
 import android.os.Looper
 import android.os.ParcelFileDescriptor
 import android.speech.RecognitionListener
+import android.speech.RecognitionSupport
+import android.speech.RecognitionSupportCallback
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import androidx.annotation.RequiresApi
@@ -66,11 +68,23 @@ internal object TranscriberErrorPolicy {
         else -> TranscriberErrorAction.STOP
     }
 
+    /** Regions for the lineup's bare language codes: the recognizer rejects "en" (error 12) but takes "en-US". */
+    private val defaultRegions = mapOf("en" to "US", "es" to "US", "pt" to "BR", "fr" to "FR", "de" to "DE", "ru" to "RU", "uk" to "UA",
+        "ar" to "EG", "he" to "IL", "iw" to "IL", "tr" to "TR", "fa" to "IR", "zh" to "CN", "ja" to "JP", "hi" to "IN", "ko" to "KR",
+        "id" to "ID", "in" to "ID", "it" to "IT")
+
+    /** The slot's language as a full BCP-47 tag, or the device's own when the slot has none. */
     fun resolveLanguage(slotLanguage: String?, defaultLocale: Locale = Locale.getDefault()): String {
-        // Decision: normalize non-blank slot language tags (e.g. "en", "ar", "en_US" -> "en-US"),
-        // falling back to the device default BCP-47 tag when the slot language is unknown.
         val cleaned = slotLanguage?.trim()?.replace('_', '-').orEmpty()
-        return cleaned.ifEmpty { defaultLocale.toLanguageTag() }
+        if (cleaned.isEmpty()) return defaultLocale.toLanguageTag()
+        return if ('-' in cleaned) cleaned else defaultRegions[cleaned.lowercase(Locale.ROOT)]?.let { "$cleaned-$it" } ?: cleaned
+    }
+
+    /** The installed on-device model to use for [requested]: the exact tag, else another region of the same language, else none. */
+    fun pickInstalled(requested: String, installed: List<String>): String? {
+        fun base(tag: String) = tag.substringBefore('-').lowercase(Locale.ROOT).let { if (it == "iw") "he" else if (it == "in") "id" else it }
+        return installed.firstOrNull { it.replace('_', '-').equals(requested, ignoreCase = true) }
+            ?: installed.firstOrNull { base(it.replace('_', '-')) == base(requested) }
     }
 }
 
@@ -185,6 +199,7 @@ private class Api33Transcriber(
     private var pipeSession: PipeSession? = null
     private var activePlayer: AntennaPlayer? = null
     private var activeLanguage: String? = null
+    private var requestedLanguage: String? = null
     private var running = false
     private var released = false
     private var sessionGeneration = 0L
@@ -206,18 +221,50 @@ private class Api33Transcriber(
                 return@onMain
             }
             val resolvedLanguage = TranscriberErrorPolicy.resolveLanguage(language)
-            if (running && activePlayer === player && activeLanguage == resolvedLanguage) return@onMain
+            if (running && activePlayer === player && requestedLanguage == resolvedLanguage) return@onMain
             stopOnMain(clearText = true)
             activePlayer = player
+            requestedLanguage = resolvedLanguage
             activeLanguage = resolvedLanguage
             running = true
             consecutiveErrors = 0
-            startSessionOnMain(recreateRecognizer = false)
+            chooseInstalledLanguage(resolvedLanguage)
         }
     }
 
     fun stop() {
         onMain { stopOnMain(clearText = true) }
+    }
+
+    /** Starts with the installed on-device model for the language; never downloads a model by itself. */
+    private fun chooseInstalledLanguage(requested: String) {
+        val generation = ++sessionGeneration
+        val sr = try {
+            SpeechRecognizer.createOnDeviceSpeechRecognizer(appContext)
+        } catch (e: RuntimeException) {
+            AntennaLog.event("on-device recognizer init failed: ${e.message}")
+            stopOnMain(clearText = true)
+            return
+        }
+        recognizer = sr
+        val query = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+            .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            .putExtra(RecognizerIntent.EXTRA_LANGUAGE, requested)
+        sr.checkRecognitionSupport(query, { mainHandler.post(it) }, object : RecognitionSupportCallback {
+            override fun onSupportResult(support: RecognitionSupport) {
+                if (!isCurrent(generation)) return
+                val pick = TranscriberErrorPolicy.pickInstalled(requested, support.installedOnDeviceLanguages)
+                AntennaLog.event("on-device speech requested=$requested using=${pick ?: "none"} installed=${support.installedOnDeviceLanguages} supported=${support.supportedOnDeviceLanguages.size} pending=${support.pendingOnDeviceLanguages}")
+                if (pick == null) { stopOnMain(clearText = true); return }
+                activeLanguage = pick
+                startSessionOnMain(recreateRecognizer = false)
+            }
+            override fun onError(error: Int) {
+                if (!isCurrent(generation)) return
+                AntennaLog.event("on-device speech support check failed: error=$error; trying $requested")
+                startSessionOnMain(recreateRecognizer = false)
+            }
+        })
     }
 
     fun release() {
@@ -240,6 +287,7 @@ private class Api33Transcriber(
         destroyRecognizer()
         activePlayer = null
         activeLanguage = null
+        requestedLanguage = null
         consecutiveErrors = 0
         captionBuffer.clear()
         if (clearText && lastEmittedText.isNotEmpty()) {

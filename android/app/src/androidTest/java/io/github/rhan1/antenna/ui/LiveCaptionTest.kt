@@ -32,14 +32,24 @@ class LiveCaptionTest {
             compose.onNodeWithTag("bat-button").performClick()
             compose.waitUntil(90_000) { text("batman-tile-0") == "Playing" }
             compose.onNodeWithTag("batman-tile-0").performTouchInput { click() }
-            var caption = ""
-            try {
-                compose.waitUntil(120_000) { text("batman-live-caption-0").also { if (it.isNotEmpty()) caption = it }.isNotEmpty() }
-            } catch (_: ComposeTimeoutException) { }
-            Log.i("ANTENNA_TEST", "live_caption chars=${caption.length} text=${caption.take(80)}")
-            assertTrue("no live caption text within 120 s", caption.isNotEmpty())
+            compose.mainClock.advanceTimeBy(350)
+            assertTrue("tile 0 is audible", compose.onNodeWithTag("batman-tile-0").fetchSemanticsNode().config
+                .getOrNull(SemanticsProperties.StateDescription).orEmpty().contains("audible"))
+            // Poll the app's own log instead of the UI: several live videos never let a slow emulator go idle.
+            val deadline = android.os.SystemClock.elapsedRealtime() + 120_000
+            var line = ""
+            while (line.isEmpty() && android.os.SystemClock.elapsedRealtime() < deadline) {
+                // The wall's timers run on the test's virtual clock: move it along with real time.
+                repeat(3) { Thread.sleep(1_000); compose.mainClock.advanceTimeBy(1_000) }
+                line = shell("logcat -d -s ANTENNA_BATMAN:I ANTENNA:I").lines().lastOrNull { "live caption shown" in it || "using=none" in it || "transcription unavailable" in it }.orEmpty()
+            }
+            Log.i("ANTENNA_TEST", "live_caption result=${line.substringAfter(": ")}")
+            assertTrue("no live caption within 120 s: $line", "live caption shown" in line)
         } finally {
             compose.runOnUiThread { model.prefs.batmanCaptions = captions; model.prefs.batmanOverrides = overrides }
         }
     }
+
+    private fun shell(command: String) = android.os.ParcelFileDescriptor.AutoCloseInputStream(
+        androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(command)).use { String(it.readBytes()) }
 }
