@@ -34,7 +34,7 @@ class BatmanWallTest {
 
     private fun roundTrip(model: AntennaViewModel) {
         // The launch channel is provisional (a seed id) until the catalog is ready; record it after that.
-        compose.waitUntil(120_000) { compose.runOnUiThread { model.repository.ready.value } }
+        compose.waitUntil(420_000) { compose.runOnUiThread { model.repository.ready.value } } // first catalog download on a slow emulator
         compose.waitForIdle()
         val before = compose.runOnUiThread { model.current.value?.id }
         val wasPlaying = compose.runOnUiThread { model.player.state.value.status.let { it == io.github.rhan1.antenna.player.PlaybackStatus.Playing || it == io.github.rhan1.antenna.player.PlaybackStatus.Loading || it is io.github.rhan1.antenna.player.PlaybackStatus.Connecting } }

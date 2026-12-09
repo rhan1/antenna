@@ -66,17 +66,11 @@ class BatSymbolButtonsTest {
         }
 
         // Windowed (docked) player bar reveals on tap and includes the same bat chip left of the star.
-        compose.onNodeWithTag("player-status").performTouchInput { click() }
-        compose.waitUntil(10_000) {
-            compose.onAllNodesWithTag("bat-button-bar").fetchSemanticsNodes().isNotEmpty()
-        }
+        revealBar { true }
         assertPlayerBarBatChipLeftOfStar()
 
         compose.onNodeWithTag("header-fullscreen").performClick()
-        compose.waitUntil(10_000) {
-            compose.onAllNodesWithTag("bat-button-bar").fetchSemanticsNodes().isNotEmpty() &&
-                compose.onAllNodesWithContentDescription("Exit full screen").fetchSemanticsNodes().isNotEmpty()
-        }
+        revealBar { compose.onAllNodesWithContentDescription("Exit full screen").fetchSemanticsNodes().isNotEmpty() }
 
         val batBar = assertPlayerBarBatChipLeftOfStar()
         val exitFullScreen = compose.onNodeWithContentDescription("Exit full screen").fetchSemanticsNode()
@@ -86,6 +80,16 @@ class BatSymbolButtonsTest {
         )
 
         compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+    }
+
+    /** The bar hides itself after 6 s; tap (off-center: a dead feed shows Reload in the middle) until it is up. */
+    private fun revealBar(ready: () -> Boolean) {
+        fun shown() = compose.onAllNodesWithTag("bat-button-bar").fetchSemanticsNodes().isNotEmpty() && ready()
+        repeat(8) {
+            try { compose.waitUntil(3_000) { shown() }; return } catch (_: ComposeTimeoutException) { }
+            compose.onNodeWithTag("player-status").performTouchInput { click(androidx.compose.ui.geometry.Offset(width * .15f, height * .7f)) }
+        }
+        assertTrue("player bar never appeared", shown())
     }
 
     private fun assertPlayerBarBatChipLeftOfStar(): androidx.compose.ui.semantics.SemanticsNode {
