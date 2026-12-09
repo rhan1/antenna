@@ -6,7 +6,7 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.*
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import io.github.rhan1.antenna.player.TileTranscriber
+import android.speech.SpeechRecognizer
 import org.junit.Assert.*
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
@@ -22,7 +22,7 @@ class LiveCaptionTest {
         ?.config?.getOrNull(SemanticsProperties.Text)?.joinToString("") { it.text }.orEmpty()
 
     @Test fun audibleTileGetsOnDeviceCaptions() {
-        assumeTrue("no on-device recognizer", TileTranscriber.isAvailable(compose.activity))
+        assumeTrue("no on-device recognizer", SpeechRecognizer.isOnDeviceRecognitionAvailable(compose.activity))
         compose.waitUntil(60_000) { compose.onAllNodesWithTag("bat-button").fetchSemanticsNodes().isNotEmpty() }
         val model = compose.runOnUiThread { ViewModelProvider(compose.activity)[AntennaViewModel::class.java] }
         compose.waitUntil(420_000) { compose.runOnUiThread { model.repository.ready.value } }
