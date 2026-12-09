@@ -145,8 +145,8 @@ class AntennaPlayer(
         // Decision: keep the existing fallback for feeds without a smaller rendition, matching the Mac preferred limits.
         selector.setParameters(selector.buildUponParameters()
             .setForceHighestSupportedBitrate(tileCaps.expanded)
-            .setMaxVideoSize(tileCaps.maxWidth, tileCaps.maxHeight)
-            .setViewportSize(tileCaps.maxWidth, tileCaps.maxHeight, true)
+            .setMaxVideoSize(Int.MAX_VALUE, tileCaps.maxHeight)
+            .setViewportSize(tileCaps.viewportWidth, tileCaps.viewportHeight, false)
             .setMaxVideoBitrate(tileCaps.maxBitrate)
             .setExceedVideoConstraintsIfNecessary(true))
     }

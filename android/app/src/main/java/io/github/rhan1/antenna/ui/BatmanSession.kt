@@ -12,6 +12,7 @@ import io.github.rhan1.antenna.core.BatmanLineup
 import io.github.rhan1.antenna.core.BatmanSlot
 import io.github.rhan1.antenna.core.BatmanLineupEntry
 import io.github.rhan1.antenna.core.BatmanTileWatchdog
+import io.github.rhan1.antenna.core.BatmanWallPolicy
 import io.github.rhan1.antenna.core.BatmanCaptionPolicy
 import io.github.rhan1.antenna.core.StreamStatus
 import io.github.rhan1.antenna.player.AntennaPlayer
@@ -30,7 +31,8 @@ import kotlinx.coroutines.launch
 import java.util.Locale
 
 internal class BatmanSession(context: Context, private val model: AntennaViewModel, private val scope: CoroutineScope,
-    val count: Int, private val width: Int, private val height: Int, private val forceMuted: Boolean) {
+    val count: Int, private val width: Int, private val height: Int, private val forceMuted: Boolean,
+    carried: List<BatmanSlot>? = null, private val gridSize: (Int) -> Int = { it }) {
     private val directClient = newDirectPlaybackClient()
     /** On-device speech only (never the network recognizer); every tile gets an idle audio tap when it exists. */
     val onDeviceSpeech = TileTranscriber.isAvailable(context)
@@ -55,6 +57,10 @@ internal class BatmanSession(context: Context, private val model: AntennaViewMod
     private val playbackJobs = PlaybackJobs(scope)
     private val loadJobs = mutableMapOf<Int, Job>()
     private val governor = BandwidthGovernor(count)
+    private val policy = BatmanWallPolicy(count)
+    /** Set once when this wall should give way to a smaller complete grid. */
+    var shrinkTo by mutableStateOf<Int?>(null)
+        private set
     private val active get() = playbackJobs.active
     private var audible: Int? = null
     private var enlarged: Int? = null
@@ -69,12 +75,25 @@ internal class BatmanSession(context: Context, private val model: AntennaViewMod
         players.forEachIndexed { i, player ->
             player.setTileCap(width, height)
             player.setCaptions(model.prefs.batmanCaptions)
-            player.onStall = { if (active) applyCaps(governor.noteStall(i, now())) }
+            player.onStall = { if (active) { policy.noteStall(i, now()); applyCaps(governor.noteStall(i, now())) } }
             player.exoPlayer.addListener(object : Player.Listener {
                 override fun onCues(cueGroup: CueGroup) { if (cueGroup.cues.isNotEmpty()) broadcastCues[i] = true }
             })
         }
+        // A wall that stepped down keeps the channels that already worked.
+        if (carried != null && carried.size == count) { carried.forEachIndexed { i, slot -> slots[i] = slot }; resolved = true }
         start()
+    }
+    /** The channels for a smaller wall of [size] tiles: the audible one, then playing ones, in their order on the wall. */
+    fun carry(size: Int): List<BatmanSlot> = carriedTiles(slots.map { it != null }, players.map { it.state.value.isPlaying }, audible, size)
+        .mapIndexed { i, old -> slots[old]!!.copy(index = i) }
+    private fun checkSize() {
+        if (!resolved || shrinkTo != null) return
+        val playing = players.count { it.state.value.isPlaying }
+        val usable = slots.count { it != null }
+        val next = policy.nextLimit(usable, playing, now(), gridSize) ?: return
+        Log.i("ANTENNA_BATMAN", "step down tiles=$count to=$next usable=$usable playing=$playing stalls=${governor.stalls.sum()}")
+        shrinkTo = next
     }
     private fun applyCaps(indices: List<Int>) = indices.forEach { players[it].setPeakBitrate(governor.cap(it)) }
     fun resolve() {
@@ -107,6 +126,7 @@ internal class BatmanSession(context: Context, private val model: AntennaViewMod
                     wasPlaying = playing
                     if (playing) {
                         started = true
+                        policy.notePlaying(index)
                         if (!loggedPlaying) {
                             loggedPlaying = true
                             logTileOutcome(index, slot.id, "Playing")
@@ -136,6 +156,7 @@ internal class BatmanSession(context: Context, private val model: AntennaViewMod
         if (!active) return
         val slot = slots[index] ?: return
         failed += slot.id
+        policy.noteFailure(index)
         val excluded = slots.mapNotNull { it?.id } + failed
         val entry = chooseBatmanReplacement(slot.region, excluded, ::playable)
         if (entry == null) {
@@ -214,7 +235,7 @@ internal class BatmanSession(context: Context, private val model: AntennaViewMod
             while (true) { delay(5000); applyCaps(governor.tick(now())) }
         }
         activeScope.launch {
-            while (true) { delay(1000); updateTranscription() }
+            while (true) { delay(1000); updateTranscription(); checkSize() }
         }
     }
     fun release() {
@@ -224,6 +245,10 @@ internal class BatmanSession(context: Context, private val model: AntennaViewMod
         players.forEach { it.onStall = null; it.release() }
     }
 }
+
+/** Which tiles a smaller wall keeps: the audible one first, then playing ones, then any with a channel; returned in wall order. */
+internal fun carriedTiles(hasChannel: List<Boolean>, playing: List<Boolean>, audible: Int?, size: Int): List<Int> =
+    hasChannel.indices.filter { hasChannel[it] }.sortedBy { if (it == audible) 0 else if (playing[it]) 1 else 2 }.take(size).sorted()
 
 internal fun chooseBatmanReplacement(region: String, excluded: List<String>, isPlayable: (String) -> Boolean): BatmanLineupEntry? =
     BatmanLineup.replacementEntries(region, excluded).firstOrNull { isPlayable(it.id) }

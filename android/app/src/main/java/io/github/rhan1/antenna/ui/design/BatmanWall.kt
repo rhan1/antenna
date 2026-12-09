@@ -59,6 +59,7 @@ import androidx.media3.ui.SubtitleView
 import androidx.media3.common.util.UnstableApi
 import io.github.rhan1.antenna.MainActivity
 import io.github.rhan1.antenna.core.BatmanLayout
+import io.github.rhan1.antenna.core.BatmanSlot
 import io.github.rhan1.antenna.core.Channel
 import io.github.rhan1.antenna.core.GuideFilterState
 import io.github.rhan1.antenna.player.DecoderBudgets
@@ -87,6 +88,10 @@ internal fun BatmanWall(model: AntennaViewModel, activity: Activity, onExit: () 
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
     var budget by remember { mutableStateOf<io.github.rhan1.antenna.player.DecoderBudget?>(null) }
+    // Stepping down to a smaller complete grid, and what that grid keeps; a newly opened wall starts full again.
+    var limit by remember { mutableIntStateOf(BatmanLayout.WALL_TILES) }
+    var carried by remember { mutableStateOf<List<BatmanSlot>?>(null) }
+    var carriedSound by remember { mutableStateOf<String?>(null) }
     var enlarged by remember { mutableStateOf<Int?>(null) }
     var audible by remember { mutableStateOf<Int?>(null) }
     var captions by remember { mutableStateOf(model.prefs.batmanCaptions) }
@@ -112,24 +117,38 @@ internal fun BatmanWall(model: AntennaViewModel, activity: Activity, onExit: () 
     BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
         val widthPx = with(density) { maxWidth.roundToPx() }
         val heightPx = with(density) { maxHeight.roundToPx() }
-        val base = BatmanLayout.grid(maxWidth.value.toDouble(), maxHeight.value.toDouble())
+        val base = BatmanLayout.wallGrid(maxWidth.value.toDouble(), maxHeight.value.toDouble(), BatmanLayout.WALL_TILES)
         LaunchedEffect(Unit) {
             budget = withContext(Dispatchers.Default) { DecoderBudgets.measure((widthPx / base.columns).coerceAtLeast(1), (heightPx / base.rows).coerceAtLeast(1)) }
         }
         val measured = budget
         if (measured != null) {
-            val grid = BatmanLayout.gridForBudget(maxWidth.value.toDouble(), maxHeight.value.toDouble(), measured.budget)
+            val wallWidth = maxWidth.value.toDouble()
+            val wallHeight = maxHeight.value.toDouble()
+            val grid = BatmanLayout.wallGrid(wallWidth, wallHeight, minOf(measured.budget, limit))
             val rects = BatmanLayout.tileRects(grid.columns, grid.rows, widthPx.toDouble(), heightPx.toDouble())
             val session = remember(grid.columns, grid.rows, widthPx, heightPx) { BatmanSession(activity, model, scope, rects.size,
-                (widthPx / grid.columns).coerceAtLeast(1), (heightPx / grid.rows).coerceAtLeast(1), (activity as? MainActivity)?.forceMuted == true) }
+                (widthPx / grid.columns).coerceAtLeast(1), (heightPx / grid.rows).coerceAtLeast(1), (activity as? MainActivity)?.forceMuted == true,
+                carried, { BatmanLayout.wallGrid(wallWidth, wallHeight, it).tiles.size }) }
             LaunchedEffect(session) {
-                audible = null
+                val sound = session.slots.indexOfFirst { it != null && it.id == carriedSound }
+                carriedSound = null
+                audible = if (sound >= 0 && session.sound(sound)) sound else null
                 namedTile = null
                 Log.i("ANTENNA_BATMAN", "budget=${measured.budget} grid=${grid.columns}x${grid.rows} tiles=${rects.size} reason=${measured.reason}")
             }
             LaunchedEffect(session, enlarged) {
                 if ((enlarged ?: 0) !in rects.indices) enlarged = null
                 session.enlarge(enlarged)
+            }
+            // Wait while a tile is enlarged or being replaced: the wall never changes under the user's hand.
+            LaunchedEffect(session, session.shrinkTo, enlarged, picker) {
+                val next = session.shrinkTo
+                if (next != null && enlarged == null && picker == null) {
+                    carriedSound = audible?.let { session.slots.getOrNull(it)?.id }
+                    carried = session.carry(next)
+                    limit = next
+                }
             }
             DisposableEffect(session, owner) {
                 val observer = LifecycleEventObserver { _, event ->

@@ -25,7 +25,7 @@ class DecoderBudgetProbe {
         val context = instrumentation.targetContext
         val bounds = context.getSystemService(WindowManager::class.java).maximumWindowMetrics.bounds
         val density = context.resources.displayMetrics.density
-        val grid = BatmanLayout.grid(bounds.width() / density.toDouble(), bounds.height() / density.toDouble())
+        val grid = BatmanLayout.wallGrid(bounds.width() / density.toDouble(), bounds.height() / density.toDouble(), BatmanLayout.WALL_TILES)
         val tileWidth = (bounds.width() / grid.columns.toDouble()).roundToInt()
         val tileHeight = (bounds.height() / grid.rows.toDouble()).roundToInt()
         val budget = DecoderBudgets.measure(tileWidth, tileHeight)
