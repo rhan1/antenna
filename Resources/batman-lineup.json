@@ -369,6 +369,15 @@
       "pixelHeight": 1848,
       "columns": 4,
       "rows": 4
+    },
+    {
+      "name": "Android tablet 2960x1848 px @ 320 dpi (2x, its default display size): grid chosen in dp, tiles laid out in whole pixels",
+      "width": 1480,
+      "height": 924,
+      "pixelWidth": 2960,
+      "pixelHeight": 1848,
+      "columns": 3,
+      "rows": 3
     }
   ]
 }
