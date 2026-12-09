@@ -23,6 +23,7 @@ class LiveCaptionTest {
 
     @Test fun audibleTileGetsOnDeviceCaptions() {
         assumeTrue("no on-device recognizer", SpeechRecognizer.isOnDeviceRecognitionAvailable(compose.activity))
+        installEnglishModelOnEmulator()
         compose.waitUntil(60_000) { compose.onAllNodesWithTag("bat-button").fetchSemanticsNodes().isNotEmpty() }
         val model = compose.runOnUiThread { ViewModelProvider(compose.activity)[AntennaViewModel::class.java] }
         compose.waitUntil(420_000) { compose.runOnUiThread { model.repository.ready.value } }
@@ -57,6 +58,32 @@ class LiveCaptionTest {
 
     private fun shell(command: String) = android.os.ParcelFileDescriptor.AutoCloseInputStream(
         androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(command)).use { String(it.readBytes()) }
+
+    /** Emulator images ship without speech models; real devices are never touched (the app itself downloads nothing). */
+    private fun installEnglishModelOnEmulator() {
+        if (!android.os.Build.MODEL.startsWith("sdk_")) return
+        val instrumentation = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+        val query = android.content.Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+            .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE, "en-US")
+        var recognizer: SpeechRecognizer? = null
+        instrumentation.runOnMainSync { recognizer = SpeechRecognizer.createOnDeviceSpeechRecognizer(instrumentation.targetContext) }
+        fun installed(): List<String> {
+            val done = java.util.concurrent.CountDownLatch(1); var list = emptyList<String>()
+            instrumentation.runOnMainSync {
+                recognizer!!.checkRecognitionSupport(query, { it.run() }, object : android.speech.RecognitionSupportCallback {
+                    override fun onSupportResult(support: android.speech.RecognitionSupport) { list = support.installedOnDeviceLanguages; done.countDown() }
+                    override fun onError(error: Int) { done.countDown() }
+                })
+            }
+            done.await(20, java.util.concurrent.TimeUnit.SECONDS); return list
+        }
+        if ("en-US" !in installed()) {
+            instrumentation.runOnMainSync { recognizer!!.triggerModelDownload(query) }
+            for (i in 0 until 60) { Thread.sleep(5_000); if ("en-US" in installed()) break }
+        }
+        Log.i("ANTENNA_TEST", "emulator speech models installed=${installed()}")
+        instrumentation.runOnMainSync { recognizer!!.destroy() }
+    }
 
     /** The wall's timers run on the test's virtual clock: move it along with real time. */
     private fun tick(seconds: Int) = repeat(seconds) { Thread.sleep(1_000); compose.mainClock.advanceTimeBy(1_000) }
