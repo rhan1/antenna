@@ -30,21 +30,26 @@ class LiveCaptionTest {
         val overrides = compose.runOnUiThread { model.prefs.batmanOverrides.also { model.prefs.batmanOverrides = emptyMap() } }
         try {
             compose.onNodeWithTag("bat-button").performClick()
-            compose.waitUntil(90_000) { text("batman-tile-0") == "Playing" }
-            compose.onNodeWithTag("batman-tile-0").performTouchInput { click() }
-            compose.mainClock.advanceTimeBy(350)
-            assertTrue("tile 0 is audible", compose.onNodeWithTag("batman-tile-0").fetchSemanticsNode().config
-                .getOrNull(SemanticsProperties.StateDescription).orEmpty().contains("audible"))
-            // Poll the app's own log instead of the UI: several live videos never let a slow emulator go idle.
-            val deadline = android.os.SystemClock.elapsedRealtime() + 120_000
+            compose.waitUntil(90_000) { text("batman-wall").isNotEmpty() }
+            tick(45)
+            // A tile whose channel sends its own captions is rightly not transcribed, so try each tile in turn.
             var line = ""
-            while (line.isEmpty() && android.os.SystemClock.elapsedRealtime() < deadline) {
-                // The wall's timers run on the test's virtual clock: move it along with real time.
-                repeat(3) { Thread.sleep(1_000); compose.mainClock.advanceTimeBy(1_000) }
-                line = shell("logcat -d -s ANTENNA_BATMAN:I ANTENNA:I").lines().lastOrNull { "live caption shown" in it || "using=none" in it || "transcription unavailable" in it }.orEmpty()
+            for (tile in 0 until 3) {
+                if (text("batman-tile-$tile") != "Playing") continue
+                shell("logcat -c")
+                compose.onNodeWithTag("batman-tile-$tile").performTouchInput { click() }
+                compose.mainClock.advanceTimeBy(350)
+                tick(20)
+                if ("transcribe tile=$tile" !in shell(LOG)) { Log.i("ANTENNA_TEST", "live_caption tile=$tile not transcribed (own captions or not playing)"); continue }
+                for (step in 0 until 20) {
+                    tick(3)
+                    line = shell(LOG).lines().lastOrNull { "live caption shown" in it || "using=none" in it || "transcription unavailable" in it || "stopped after repeated" in it }.orEmpty()
+                    if (line.isNotEmpty()) break
+                }
+                Log.i("ANTENNA_TEST", "live_caption tile=$tile result=${line.substringAfter(": ")}")
+                if ("live caption shown" in line) break
             }
-            Log.i("ANTENNA_TEST", "live_caption result=${line.substringAfter(": ")}")
-            assertTrue("no live caption within 120 s: $line", "live caption shown" in line)
+            assertTrue("no tile got live captions; last: $line", "live caption shown" in line)
         } finally {
             compose.runOnUiThread { model.prefs.batmanCaptions = captions; model.prefs.batmanOverrides = overrides }
         }
@@ -52,4 +57,9 @@ class LiveCaptionTest {
 
     private fun shell(command: String) = android.os.ParcelFileDescriptor.AutoCloseInputStream(
         androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(command)).use { String(it.readBytes()) }
+
+    /** The wall's timers run on the test's virtual clock: move it along with real time. */
+    private fun tick(seconds: Int) = repeat(seconds) { Thread.sleep(1_000); compose.mainClock.advanceTimeBy(1_000) }
+
+    private companion object { const val LOG = "logcat -d -s ANTENNA_BATMAN:I ANTENNA:I" }
 }
