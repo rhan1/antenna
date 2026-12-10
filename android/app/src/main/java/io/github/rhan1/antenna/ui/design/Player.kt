@@ -270,10 +270,10 @@ private fun HoverMiddle(spec: Spec, items: List<Pair<Channel, String>>, pinnedCo
         val textNode = measurables.last()
         val ideal = if (text.isNullOrEmpty()) 0f else textNode.maxIntrinsicWidth(height).toDp().value
         val plan = HoverBarSpace.plan(constraints.maxWidth.toDp().value, pills.map { it.width.toDp().value },
-            ideal, fullScreen, 4f, 10f)
+            ideal, fullScreen, 4f, 10f, pinnedCount)
         val spacing = 4.dp.roundToPx()
         val gap = 10.dp.roundToPx()
-        val shown = pills.take(plan.pillCount)
+        val shown = plan.shown.map { pills[it] }
         val pillsWidth = shown.sumOf { it.width } + maxOf(0, shown.size - 1) * spacing
         val textWidth = plan.textWidth.dp.roundToPx().coerceIn(0, (constraints.maxWidth - pillsWidth - if (shown.isEmpty()) 0 else gap).coerceAtLeast(0))
         val textBox = textNode.measure(Constraints.fixed(textWidth, height))

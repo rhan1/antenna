@@ -6,21 +6,27 @@ public enum HoverBarSpace {
     public static let minNowNext: CGFloat = 90
     public static let fullScreenTextShare: CGFloat = 0.4
 
-    public static func plan(width: CGFloat, pillWidths: [CGFloat], textIdeal: CGFloat, nowNextFirst: Bool,
-                            spacing: CGFloat, gap: CGFloat) -> (pillCount: Int, textWidth: CGFloat) {
+    /// The first `pinCount` pills are pinned channels. A pin too long for the space left gives way to the next pin that fits;
+    /// recents get space only when every pin has its place. `shown` holds the indices of the pills to draw.
+    public static func plan(width: CGFloat, pillWidths: [CGFloat], pinCount: Int = 0, textIdeal: CGFloat, nowNextFirst: Bool,
+                            spacing: CGFloat, gap: CGFloat) -> (pillCount: Int, shown: [Int], textWidth: CGFloat) {
         var textBudget: CGFloat = 0
         if nowNextFirst && textIdeal > 0 { textBudget = min(textIdeal, width * fullScreenTextShare) }
         var used = textBudget > 0 ? textBudget + gap : 0
-        var count = 0
-        for w in pillWidths {
-            let next = used + (count > 0 ? spacing : 0) + w
-            if next > width { break }
-            used = next; count += 1
+        var shown: [Int] = []
+        for (i, w) in pillWidths.enumerated() {
+            if i == pinCount, shown.count < pinCount { break }
+            let next = used + (shown.isEmpty ? 0 : spacing) + w
+            if next > width {
+                if i < pinCount { continue } else { break }
+            }
+            used = next; shown.append(i)
         }
-        let pillsWidth = pillWidths.prefix(count).reduce(0, +) + CGFloat(max(0, count - 1)) * spacing
+        let count = shown.count
+        let pillsWidth = shown.reduce(0) { $0 + pillWidths[$1] } + CGFloat(max(0, count - 1)) * spacing
         var textWidth = width - pillsWidth - (count > 0 ? gap : 0)
         textWidth = nowNextFirst ? min(max(textBudget, textWidth), textIdeal) : min(textWidth, textIdeal)
         if textWidth < minNowNext || textIdeal <= 0 { textWidth = 0 }
-        return (count, max(0, textWidth))
+        return (count, shown, max(0, textWidth))
     }
 }

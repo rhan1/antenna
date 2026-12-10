@@ -55,7 +55,16 @@ class PinnedChannelsTest {
 
     @Test fun pinsTakeTheSpaceBeforeRecents() {
         val pills = listOf(100f, 60f, 90f, 120f, 80f, 80f) // four pins, two recents
-        assertEquals(4, HoverBarSpace.plan(400f, pills, 300f, false, 4f, 10f).pillCount)
-        assertEquals(3, HoverBarSpace.plan(300f, pills, 300f, false, 4f, 10f).pillCount)
+        assertEquals(4, HoverBarSpace.plan(400f, pills, 300f, false, 4f, 10f, pinCount = 4).pillCount)
+        assertEquals(listOf(0, 1, 2), HoverBarSpace.plan(300f, pills, 300f, false, 4f, 10f, pinCount = 4).shown)
+    }
+
+    @Test fun pinTooLongForTheSpaceGivesWayToTheNextPin() {
+        // The docked picture leaves about 96 dp for pills: a long first pin must not hide the others.
+        assertEquals(listOf(1, 3), HoverBarSpace.plan(100f, listOf(143f, 58f, 160f, 34f, 30f), 0f, false, 4f, 10f, pinCount = 4).shown)
+        // The recent (30) would fit but never takes a pin's place.
+        assertEquals(listOf(1), HoverBarSpace.plan(96f, listOf(143f, 58f, 30f), 0f, false, 4f, 10f, pinCount = 2).shown)
+        // Recents keep today's rule: newest first, stop at the first that does not fit.
+        assertEquals(emptyList<Int>(), HoverBarSpace.plan(96f, listOf(143f, 58f), 0f, false, 4f, 10f).shown)
     }
 }

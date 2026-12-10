@@ -59,12 +59,23 @@ final class PinnedChannelsTests: XCTestCase {
                                                pinned: ["p1", "p2"], current: nil, limit: 30), ["r1", "f1", "f2"])
     }
 
+    func testPinTooLongForTheSpaceGivesWayToTheNextPin() {
+        // The tablet's docked picture leaves about 96 for pills: a long first pin must not hide the others.
+        let widths: [CGFloat] = [143, 58, 160, 34, 30]
+        let r = HoverBarSpace.plan(width: 100, pillWidths: widths, pinCount: 4, textIdeal: 0, nowNextFirst: false, spacing: 4, gap: 10)
+        XCTAssertEqual(r.shown, [1, 3])
+        let one = HoverBarSpace.plan(width: 96, pillWidths: [143, 58, 30], pinCount: 2, textIdeal: 0, nowNextFirst: false, spacing: 4, gap: 10)
+        XCTAssertEqual(one.shown, [1]) // the recent (30) would fit but never takes a pin's place
+        let recents = HoverBarSpace.plan(width: 96, pillWidths: [143, 58], textIdeal: 0, nowNextFirst: false, spacing: 4, gap: 10)
+        XCTAssertEqual(recents.shown, []) // recents keep today's rule: newest first, stop at the first that does not fit
+    }
+
     func testPinsTakeTheSpaceBeforeRecents() {
         // Pins come first in the bar, so a narrow bar drops recents before any pin.
         let pins: [CGFloat] = [100, 60, 90, 120], recents: [CGFloat] = [80, 80]
-        let tight = HoverBarSpace.plan(width: 400, pillWidths: pins + recents, textIdeal: 300, nowNextFirst: false, spacing: 4, gap: 10)
+        let tight = HoverBarSpace.plan(width: 400, pillWidths: pins + recents, pinCount: 4, textIdeal: 300, nowNextFirst: false, spacing: 4, gap: 10)
         XCTAssertEqual(tight.pillCount, 4)
-        let tighter = HoverBarSpace.plan(width: 300, pillWidths: pins + recents, textIdeal: 300, nowNextFirst: false, spacing: 4, gap: 10)
-        XCTAssertEqual(tighter.pillCount, 3) // never a shorter recent in place of the pin that did not fit
+        let tighter = HoverBarSpace.plan(width: 300, pillWidths: pins + recents, pinCount: 4, textIdeal: 300, nowNextFirst: false, spacing: 4, gap: 10)
+        XCTAssertEqual(tighter.shown, [0, 1, 2]) // never a shorter recent in place of the pin that did not fit
     }
 }

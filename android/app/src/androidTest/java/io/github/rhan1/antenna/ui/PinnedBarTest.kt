@@ -58,7 +58,10 @@ class PinnedBarTest {
             assertEquals(favorites, model.prefs.favorites.value)
 
             compose.runOnUiThread { pins.set(four) }
-            showBar(); capture("tablet-windowed-4pins")
+            showBar()
+            // The first pin is too long for the docked picture; one that fits is shown instead.
+            compose.onNodeWithTag("pinned-pill-${four[1]}").assertIsDisplayed()
+            capture("tablet-windowed-4pins")
             compose.onNodeWithTag("header-fullscreen").performClick()
             compose.waitUntil(10_000) { !shown("header-fullscreen") }
             showBar(); capture("tablet-fullscreen-4pins")
@@ -73,6 +76,7 @@ class PinnedBarTest {
             assertEquals("a long-press never switches the channel", current, model.current.value!!.id)
             showBar(); compose.onNodeWithTag("pinned-pill-${four[0]}").performClick()
             compose.waitUntil(10_000) { model.current.value?.id == four[0] }
+            compose.waitUntil(60_000) { model.player.state.value.isPlaying }
             showBar(); compose.onNodeWithTag("pinned-pill-${four[0]}").assertIsDisplayed() // the playing channel's pin stays
             capture("tablet-fullscreen-current-pinned")
             Log.i("ANTENNA_TEST", "pinned_bar OK pins=${pins.pinned.value}")

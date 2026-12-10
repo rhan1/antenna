@@ -534,7 +534,7 @@ struct HoverBarView: View {
             // full screen = Now/Next first (up to 40 % of the bar), then as many pills as fit.
             // Pinned pills come first, so recents are dropped before any pin. The divider belongs to the first
             // recent pill: it shows only when there is a pin on one side and a recent on the other.
-            RecentsAndNowNextLayout(nowNextFirst: overlay.isFullScreen, spacing: 4 * scale, gap: 10 * scale) {
+            RecentsAndNowNextLayout(nowNextFirst: overlay.isFullScreen, pinCount: pins.count, spacing: 4 * scale, gap: 10 * scale) {
                 ForEach(Array(channels.enumerated()), id: \.element.id) { i, ch in
                     HStack(spacing: 4 * scale) {
                         if i == pins.count, !pins.isEmpty {
@@ -633,17 +633,18 @@ struct HoverBarMaterial: ViewModifier {
 /// in the width it is given. Pills that do not fit are placed outside the bounds (the caller clips).
 struct RecentsAndNowNextLayout: Layout {
     var nowNextFirst: Bool
+    var pinCount: Int
     var spacing: CGFloat
     var gap: CGFloat
 
-    struct Plan { var pillCount: Int; var textWidth: CGFloat }
+    struct Plan { var shown: [Int]; var textWidth: CGFloat }
 
     func plan(width: CGFloat, subviews: Subviews) -> Plan {
-        guard let text = subviews.last else { return Plan(pillCount: 0, textWidth: 0) }
+        guard let text = subviews.last else { return Plan(shown: [], textWidth: 0) }
         let r = HoverBarSpace.plan(width: width, pillWidths: subviews.dropLast().map { $0.sizeThatFits(.unspecified).width },
-                                   textIdeal: text.sizeThatFits(.unspecified).width, nowNextFirst: nowNextFirst,
+                                   pinCount: pinCount, textIdeal: text.sizeThatFits(.unspecified).width, nowNextFirst: nowNextFirst,
                                    spacing: spacing, gap: gap)
-        return Plan(pillCount: r.pillCount, textWidth: r.textWidth)
+        return Plan(shown: r.shown, textWidth: r.textWidth)
     }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
@@ -664,7 +665,7 @@ struct RecentsAndNowNextLayout: Layout {
         func placePills(from startX: CGFloat) -> CGFloat {
             var x = startX
             for (i, v) in pills.enumerated() {
-                if i < p.pillCount {
+                if p.shown.contains(i) {
                     let size = v.sizeThatFits(.unspecified)
                     v.place(at: CGPoint(x: x, y: bounds.midY), anchor: .leading, proposal: ProposedViewSize(size))
                     x += size.width + spacing
@@ -672,7 +673,7 @@ struct RecentsAndNowNextLayout: Layout {
                     v.place(at: hidden, anchor: .leading, proposal: .zero)
                 }
             }
-            return p.pillCount > 0 ? x - spacing : startX
+            return p.shown.isEmpty ? startX : x - spacing
         }
         if p.textWidth == 0 { text.place(at: hidden, anchor: .leading, proposal: .zero) }
         if nowNextFirst {
@@ -684,7 +685,7 @@ struct RecentsAndNowNextLayout: Layout {
         } else {
             let end = placePills(from: bounds.minX)
             if p.textWidth > 0 {
-                text.place(at: CGPoint(x: end + (p.pillCount > 0 ? gap : 0), y: bounds.midY), anchor: .leading,
+                text.place(at: CGPoint(x: end + (p.shown.isEmpty ? 0 : gap), y: bounds.midY), anchor: .leading,
                            proposal: ProposedViewSize(width: p.textWidth, height: bounds.height))
             }
         }
