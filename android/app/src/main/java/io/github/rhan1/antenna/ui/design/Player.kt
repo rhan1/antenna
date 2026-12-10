@@ -1,9 +1,11 @@
 package io.github.rhan1.antenna.ui.design
 
 import android.graphics.Color as AndroidColor
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.*
@@ -11,12 +13,16 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CloseFullscreen
 import androidx.compose.material.icons.filled.OpenInFull
+import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -62,6 +68,7 @@ internal fun Player(
     showSwipeHint: Boolean = false,
     onBatman: () -> Unit = {},
     showReload: Boolean = false, onReload: () -> Unit = {},
+    pinnedChannels: List<Channel> = emptyList(), isPinned: Boolean = false, onTogglePin: (String) -> Unit = {},
 ) {
     val state by player.state.collectAsState()
     val statusName = playbackStatusName(state.status)
@@ -131,7 +138,8 @@ internal fun Player(
         if (barVisible) HoverBar(spec, current, nowNextText, barChannels, isFavorite, fullScreen,
             onPlay = { channel -> interact { onPlay(channel) } }, onGuide = { interact(onGuide) },
             onToggleFavorite = { interact(onToggleFavorite) }, onToggleFullScreen = { interact(onToggleFullScreen) },
-            onBatman = onBatman,
+            onBatman = onBatman, pinned = pinnedChannels, isPinned = isPinned,
+            onTogglePin = { id -> interact { onTogglePin(id) } }, onTouch = { interact {} },
             modifier = Modifier.align(Alignment.TopCenter).padding(10.dp).fillMaxWidth().height(56.dp)
                 .clip(RoundedCornerShape(14.dp)).border(.5.dp, AntennaColors.glassStroke, RoundedCornerShape(14.dp)))
         if (barVisible || state.muted) {
@@ -157,13 +165,15 @@ internal fun Player(
 internal fun HoverBar(
     spec: Spec, current: Channel?, nowNextText: String?, channels: List<Channel>, isFavorite: Boolean, fullScreen: Boolean,
     onPlay: (Channel) -> Unit, onGuide: () -> Unit, onToggleFavorite: () -> Unit, onToggleFullScreen: () -> Unit, modifier: Modifier, onBatman: () -> Unit = {},
+    pinned: List<Channel> = emptyList(), isPinned: Boolean = false, onTogglePin: (String) -> Unit = {}, onTouch: () -> Unit = {},
 ) {
-    val labels = remember(channels) { pillLabels(channels.map { it.name }) }
+    val all = pinned + channels
+    val labels = remember(all) { pillLabels(all.map { it.name }) }
     Row(modifier.background(AntennaColors.material).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(current?.name.orEmpty(), Modifier.widthIn(max = if (fullScreen) 240.dp else 90.dp),
             color = Color.White, fontSize = spec.t(12f), fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        HoverMiddle(spec, channels.zip(labels), nowNextText, fullScreen, onPlay, Modifier.weight(1f))
+        HoverMiddle(spec, all.zip(labels), pinned.size, nowNextText, fullScreen, onPlay, onTogglePin, onTouch, Modifier.weight(1f))
         NativeButton(spec, "Guide", false, surfaceHeight = BAR_CONTROL_HEIGHT, onClick = onGuide)
         BarIcon(contentDescription = "Batman mode", onClick = onBatman, modifier = Modifier.testTag("bat-button-bar")) {
             BatSymbol(Modifier.size(spec.d(16f)))
@@ -171,6 +181,9 @@ internal fun HoverBar(
         BarIcon(if (isFavorite) Icons.Filled.Star else Icons.Filled.StarBorder,
             if (isFavorite) "Remove from Favorites" else "Add to Favorites",
             if (isFavorite) AntennaColors.teal else Color.White, onToggleFavorite)
+        if (current != null) BarIcon(if (isPinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
+            if (isPinned) "Unpin from Bar" else "Pin to Bar",
+            if (isPinned) AntennaColors.teal else Color.White, { onTogglePin(current.id) }, Modifier.testTag("pin-button"))
         BarIcon(if (fullScreen) Icons.Filled.CloseFullscreen else Icons.Filled.OpenInFull,
             if (fullScreen) "Exit full screen" else "Full screen", Color.White, onToggleFullScreen)
     }
@@ -181,6 +194,27 @@ private fun RecentPill(spec: Spec, label: String, onClick: () -> Unit) {
     Box(Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
         Box(Modifier.height(BAR_CONTROL_HEIGHT).nativeSurface(strong = true).padding(horizontal = 7.dp), contentAlignment = Alignment.Center) {
             Text(label, color = Color.White, fontSize = spec.t(10.5f), fontWeight = FontWeight.Medium, maxLines = 1)
+        }
+    }
+}
+
+/** A pinned channel: the recent pill with a small teal pin before the name. Long-press offers Unpin. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun PinnedPill(spec: Spec, channel: Channel, label: String, onClick: () -> Unit, onUnpin: () -> Unit, onTouch: () -> Unit) {
+    var menu by remember(channel.id) { mutableStateOf(false) }
+    Box(Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp).testTag("pinned-pill-${channel.id}")
+        .combinedClickable(onLongClickLabel = "Unpin", onLongClick = { onTouch(); menu = true }, onClick = onClick),
+        contentAlignment = Alignment.Center) {
+        Row(Modifier.height(BAR_CONTROL_HEIGHT).nativeSurface(strong = true).padding(horizontal = 7.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+            Icon(Icons.Filled.PushPin, null, tint = AntennaColors.teal, modifier = Modifier.size(12.dp))
+            Text(label, color = Color.White, fontSize = spec.t(10.5f), fontWeight = FontWeight.Medium, maxLines = 1)
+        }
+        DropdownMenu(menu, { menu = false }, containerColor = AntennaColors.secondaryBackground) {
+            DropdownMenuItem(modifier = Modifier.heightIn(min = 48.dp).testTag("unpin"),
+                text = { Text("Unpin", fontSize = spec.t(13f), color = Color.White) },
+                onClick = { menu = false; onUnpin() })
         }
     }
 }
@@ -211,12 +245,24 @@ private fun BarIcon(contentDescription: String, onClick: () -> Unit, modifier: M
 /** The visible height of every control on the player's bar (pills, Guide, icon chips, mute): one size, one center line. */
 private val BAR_CONTROL_HEIGHT = 32.dp
 
-/** Measures whole pills and the ideal text width, then applies the Mac allocation plan. */
+/** Pinned pills (the first `pinnedCount` items), then recents. Measures whole pills and the ideal text width, then applies the Mac allocation plan. */
 @Composable
-private fun HoverMiddle(spec: Spec, items: List<Pair<Channel, String>>, text: String?, fullScreen: Boolean,
-                        onPlay: (Channel) -> Unit, modifier: Modifier) {
+private fun HoverMiddle(spec: Spec, items: List<Pair<Channel, String>>, pinnedCount: Int, text: String?, fullScreen: Boolean,
+                        onPlay: (Channel) -> Unit, onUnpin: (String) -> Unit, onTouch: () -> Unit, modifier: Modifier) {
     Layout(modifier = modifier, content = {
-        items.forEach { (channel, label) -> RecentPill(spec, label) { onPlay(channel) } }
+        items.forEachIndexed { i, (channel, label) ->
+            key(channel.id) {
+                when {
+                    i < pinnedCount -> PinnedPill(spec, channel, label, { onPlay(channel) }, { onUnpin(channel.id) }, onTouch)
+                    // The divider belongs to the first recent pill, so it shows only between a pin and a recent.
+                    i == pinnedCount && pinnedCount > 0 -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Box(Modifier.size(1.dp, BAR_CONTROL_HEIGHT).background(Color.White.copy(alpha = .25f)).testTag("pin-divider"))
+                        RecentPill(spec, label) { onPlay(channel) }
+                    }
+                    else -> RecentPill(spec, label) { onPlay(channel) }
+                }
+            }
+        }
         Text(text.orEmpty(), Modifier.wrapContentHeight(Alignment.CenterVertically), color = AntennaColors.secondaryLabel, fontSize = spec.t(11f), maxLines = 1, overflow = TextOverflow.Ellipsis)
     }) { measurables, constraints ->
         val height = constraints.constrainHeight(48.dp.roundToPx())
@@ -224,10 +270,10 @@ private fun HoverMiddle(spec: Spec, items: List<Pair<Channel, String>>, text: St
         val textNode = measurables.last()
         val ideal = if (text.isNullOrEmpty()) 0f else textNode.maxIntrinsicWidth(height).toDp().value
         val plan = HoverBarSpace.plan(constraints.maxWidth.toDp().value, pills.map { it.width.toDp().value },
-            ideal, fullScreen, 4f, 10f)
+            ideal, fullScreen, 4f, 10f, pinnedCount)
         val spacing = 4.dp.roundToPx()
         val gap = 10.dp.roundToPx()
-        val shown = pills.take(plan.pillCount)
+        val shown = plan.shown.map { pills[it] }
         val pillsWidth = shown.sumOf { it.width } + maxOf(0, shown.size - 1) * spacing
         val textWidth = plan.textWidth.dp.roundToPx().coerceIn(0, (constraints.maxWidth - pillsWidth - if (shown.isEmpty()) 0 else gap).coerceAtLeast(0))
         val textBox = textNode.measure(Constraints.fixed(textWidth, height))
@@ -261,13 +307,14 @@ internal fun pillLabels(names: List<String>): List<String> {
     return words.mapIndexed { i, w -> w.drop(common).joinToString(" ").ifEmpty { names[i] } }
 }
 
-/** Port of the Mac's RecentChannels.barItems (favorites fill a short history up to three). */
-internal fun barItems(recents: List<String>, favorites: List<String>, current: String?, limit: Int = 30): List<String> {
-    val items = recents.distinct().filter { it != current }.toMutableList()
+/** Port of the Mac's RecentChannels.barItems (favorites fill a short history up to three; pinned channels have their own pills). */
+internal fun barItems(recents: List<String>, favorites: List<String>, current: String?, limit: Int = 30,
+                      pinned: List<String> = emptyList()): List<String> {
+    val items = recents.distinct().filter { it != current && it !in pinned }.toMutableList()
     if (items.size < 3) {
         val seen = items.toMutableSet()
         for (id in favorites) {
-            if (id == current || !seen.add(id)) continue
+            if (id == current || id in pinned || !seen.add(id)) continue
             items.add(id)
             if (items.size == 3) break
         }

@@ -48,6 +48,7 @@ final class AppModel: ObservableObject {
     @Published var volume: Float { didSet { applyAudio(); if persistAudio { prefs.volume = volume } } }
     @Published private(set) var favorites: [String]
     @Published private(set) var recents: [String]
+    @Published private(set) var pinned: [String]
     @Published private(set) var nowNext: (now: Program?, next: Program?) = (nil, nil)
     @Published var catalogStatus: String = ""
 
@@ -74,6 +75,7 @@ final class AppModel: ObservableObject {
         self.volume = prefs.volume
         self.favorites = prefs.favorites
         self.recents = prefs.recents
+        self.pinned = prefs.pinned
         playerController.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &cancellables)
         casting.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &cancellables)
         playerController.regionRouter = regionRouter
@@ -118,9 +120,11 @@ final class AppModel: ObservableObject {
 
     var favoriteChannels: [Channel] { favorites.compactMap { channel(id: $0) } }
     var recentChannels: [Channel] { recents.compactMap { channel(id: $0) } }
+    var pinnedChannels: [Channel] { pinned.compactMap { channel(id: $0) } }
+    /// The hover bar's recent channels; the pinned ones sit before them in their own pills.
     var hoverBarChannels: [Channel] {
         RecentChannels.barItems(recents: recentChannels.map(\.id), favorites: favoriteChannels.map(\.id),
-                                current: current?.id, limit: RecentChannels.capacity)
+                                pinned: pinnedChannels.map(\.id), current: current?.id, limit: RecentChannels.capacity)
             .compactMap { channel(id: $0) }
     }
 
@@ -182,6 +186,12 @@ final class AppModel: ObservableObject {
         let favs = favoriteChannels
         guard favs.indices.contains(index) else { return }
         play(favs[index])
+    }
+
+    func playPinned(_ index: Int) {
+        let pins = pinnedChannels
+        guard pins.indices.contains(index) else { return }
+        play(pins[index])
     }
 
     /// Resolve the launch reference from the cached or refreshed catalog before falling back offline.
@@ -282,6 +292,15 @@ final class AppModel: ObservableObject {
         prefs.moveFavorites(from: offsets, to: destination)
         favorites = prefs.favorites
         updateAvailabilityPriorities()
+    }
+
+    // MARK: Pinned channels
+
+    func isPinned(_ id: String) -> Bool { pinned.contains(id) }
+
+    func togglePinned(_ id: String) {
+        prefs.togglePinned(id)
+        pinned = prefs.pinned
     }
 
     // MARK: Schedule

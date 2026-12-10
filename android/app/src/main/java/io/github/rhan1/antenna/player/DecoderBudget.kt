@@ -4,13 +4,14 @@ import android.media.MediaCodecInfo
 import android.media.MediaCodecList
 import android.media.MediaFormat
 import android.os.Build
+import io.github.rhan1.antenna.core.BatmanLayout
 
 /** One hardware decoder's limits, as the device reports them. */
 data class DecoderLimits(val name: String, val mime: String, val maxInstances: Int, val performancePoints: List<String>)
 
 /**
  * How many tiles the device can decode at once, measured from MediaCodecList (no playback, no UI).
- * [budget] = min(the AVC decoder's max concurrent instances minus one spare for the enlarged tile,
+ * [budget] = min(the AVC decoder's max concurrent instances, minus one spare unless that costs the 16th tile,
  * the largest tile count whose combined pixel rate the decoder's performance points cover).
  */
 data class DecoderBudget(
@@ -24,19 +25,26 @@ object DecoderBudgets {
     /** Tiles assumed when the device reports nothing usable (software decode). */
     const val FALLBACK_TILES = 4
 
+    /** Layout tests only: the emulator decodes four streams, too few to show the tablet's grid. */
+    @Volatile var budgetForTest: Int? = null
+
+    /** One decoder stays spare, except when it is all that stands between 15 tiles and the full wall of 16. */
+    fun instanceLimit(maxInstances: Int): Int =
+        if (maxInstances == BatmanLayout.WALL_TILES) maxInstances else (maxInstances - 1).coerceAtLeast(1)
+
     fun measure(tileWidth: Int, tileHeight: Int, fps: Int = 30): DecoderBudget {
         val infos = MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.filter { !it.isEncoder }
         val avcInfo = pick(infos, MediaFormat.MIMETYPE_VIDEO_AVC)
         val hevcInfo = pick(infos, MediaFormat.MIMETYPE_VIDEO_HEVC)
         val avc = avcInfo?.let { limits(it, MediaFormat.MIMETYPE_VIDEO_AVC) }
         val hevc = hevcInfo?.let { limits(it, MediaFormat.MIMETYPE_VIDEO_HEVC) }
-        val instanceLimit = avc?.let { (it.maxInstances - 1).coerceAtLeast(1) } ?: FALLBACK_TILES
+        val instanceLimit = avc?.let { instanceLimit(it.maxInstances) } ?: FALLBACK_TILES
         val performanceLimit = avcInfo?.let { performanceLimit(it, tileWidth, tileHeight, fps) } ?: FALLBACK_TILES
-        val budget = minOf(instanceLimit, performanceLimit, MAX_TILES).coerceAtLeast(1)
+        val budget = budgetForTest ?: minOf(instanceLimit, performanceLimit, MAX_TILES).coerceAtLeast(1)
         val reason = when {
             avc == null -> "no AVC decoder reported; fallback $FALLBACK_TILES"
             budget == MAX_TILES -> "device covers the wall ceiling ($MAX_TILES)"
-            instanceLimit <= performanceLimit -> "AVC max instances ${avc.maxInstances} minus one spare"
+            instanceLimit <= performanceLimit -> "AVC max instances ${avc.maxInstances}" + if (instanceLimit < avc.maxInstances) " minus one spare" else ""
             else -> "AVC performance points cover $performanceLimit tiles of ${tileWidth}x$tileHeight@$fps"
         }
         return DecoderBudget(avc, hevc, tileWidth, tileHeight, instanceLimit, performanceLimit, budget, reason)

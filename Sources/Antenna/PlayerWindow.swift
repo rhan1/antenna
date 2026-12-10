@@ -513,7 +513,8 @@ struct HoverBarView: View {
     private var scale: CGFloat { overlay.isFullScreen ? 1.5 : 1 }
 
     var body: some View {
-        let channels = model.hoverBarChannels
+        let pins = model.pinnedChannels
+        let channels = pins + model.hoverBarChannels
         let labels = AppModel.pillLabels(for: channels.map(\.name))
         HStack(spacing: 8 * scale) {
             Button(action: quickSwitch) {
@@ -530,10 +531,17 @@ struct HoverBarView: View {
             }
             // Recent channels and Now/Next share the middle of the bar (owner request 2026-12-06):
             // floating window = pills first, Now/Next only in what is left;
-            // full screen = Now/Next first (up to 40 % of the bar), then as many recent pills as fit.
-            RecentsAndNowNextLayout(nowNextFirst: overlay.isFullScreen, spacing: 4 * scale, gap: 10 * scale) {
+            // full screen = Now/Next first (up to 40 % of the bar), then as many pills as fit.
+            // Pinned pills come first, so recents are dropped before any pin. The divider belongs to the first
+            // recent pill: it shows only when there is a pin on one side and a recent on the other.
+            RecentsAndNowNextLayout(nowNextFirst: overlay.isFullScreen, pinCount: pins.count, spacing: 4 * scale, gap: 10 * scale) {
                 ForEach(Array(channels.enumerated()), id: \.element.id) { i, ch in
-                    pill(ch, labels[i])
+                    HStack(spacing: 4 * scale) {
+                        if i == pins.count, !pins.isEmpty {
+                            Rectangle().fill(.white.opacity(0.25)).frame(width: 1)
+                        }
+                        pill(ch, labels[i], pin: i < pins.count ? i : nil)
+                    }
                 }
                 Text(model.nowNextText ?? "")
                     .font(.system(size: 11 * scale))
@@ -562,6 +570,16 @@ struct HoverBarView: View {
                 .fixedSize()
                 .help(fav ? "Remove from Favorites (⌘D)" : "Add to Favorites (⌘D)")
                 .layoutPriority(3)
+                let pinned = model.isPinned(cur.id)
+                Button { model.togglePinned(cur.id) } label: {
+                    Image(systemName: pinned ? "pin.fill" : "pin")
+                        .font(.system(size: 11 * scale, weight: .semibold))
+                        .foregroundStyle(pinned ? ButtonChrome.teal : .white)
+                }
+                .buttonStyle(.plain)
+                .fixedSize()
+                .help(pinned ? "Unpin from Bar" : "Pin to Bar")
+                .layoutPriority(3)
             }
             BatmanButton(action: toggleBatman, scale: scale)
                 .layoutPriority(4)
@@ -580,15 +598,22 @@ struct HoverBarView: View {
         .modifier(HoverBarMaterial())
     }
 
-    private func pill(_ ch: Channel, _ label: String) -> some View {
+    /// `pin` is the channel's place among the pins (its Cmd-number shortcut), nil for a recent channel.
+    private func pill(_ ch: Channel, _ label: String, pin: Int?) -> some View {
         Button { model.play(ch) } label: {
-            Text(label)
-                .lineLimit(1)
-                .fixedSize()
-                .chrome(.hoverPill, scale: scale)
+            HStack(spacing: 3 * scale) {
+                if pin != nil {
+                    Image(systemName: "pin.fill")
+                        .font(.system(size: 8 * scale, weight: .semibold))
+                        .foregroundStyle(ButtonChrome.teal)
+                        .accessibilityHidden(true)
+                }
+                Text(label).lineLimit(1).fixedSize()
+            }
+            .chrome(.hoverPill, scale: scale)
         }
         .chromeButton()
-        .help(ch.name)
+        .help(pin.map { "\(ch.name) (⌘\($0 + 1))" } ?? ch.name)
     }
 }
 
@@ -604,21 +629,22 @@ struct HoverBarMaterial: ViewModifier {
     }
 }
 
-/// Lays out whole recent-channel pills (all subviews but the last) and the Now/Next text (last subview)
+/// Lays out whole channel pills, pinned then recent (all subviews but the last) and the Now/Next text (last subview)
 /// in the width it is given. Pills that do not fit are placed outside the bounds (the caller clips).
 struct RecentsAndNowNextLayout: Layout {
     var nowNextFirst: Bool
+    var pinCount: Int
     var spacing: CGFloat
     var gap: CGFloat
 
-    struct Plan { var pillCount: Int; var textWidth: CGFloat }
+    struct Plan { var shown: [Int]; var textWidth: CGFloat }
 
     func plan(width: CGFloat, subviews: Subviews) -> Plan {
-        guard let text = subviews.last else { return Plan(pillCount: 0, textWidth: 0) }
+        guard let text = subviews.last else { return Plan(shown: [], textWidth: 0) }
         let r = HoverBarSpace.plan(width: width, pillWidths: subviews.dropLast().map { $0.sizeThatFits(.unspecified).width },
-                                   textIdeal: text.sizeThatFits(.unspecified).width, nowNextFirst: nowNextFirst,
+                                   pinCount: pinCount, textIdeal: text.sizeThatFits(.unspecified).width, nowNextFirst: nowNextFirst,
                                    spacing: spacing, gap: gap)
-        return Plan(pillCount: r.pillCount, textWidth: r.textWidth)
+        return Plan(shown: r.shown, textWidth: r.textWidth)
     }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
@@ -639,7 +665,7 @@ struct RecentsAndNowNextLayout: Layout {
         func placePills(from startX: CGFloat) -> CGFloat {
             var x = startX
             for (i, v) in pills.enumerated() {
-                if i < p.pillCount {
+                if p.shown.contains(i) {
                     let size = v.sizeThatFits(.unspecified)
                     v.place(at: CGPoint(x: x, y: bounds.midY), anchor: .leading, proposal: ProposedViewSize(size))
                     x += size.width + spacing
@@ -647,7 +673,7 @@ struct RecentsAndNowNextLayout: Layout {
                     v.place(at: hidden, anchor: .leading, proposal: .zero)
                 }
             }
-            return p.pillCount > 0 ? x - spacing : startX
+            return p.shown.isEmpty ? startX : x - spacing
         }
         if p.textWidth == 0 { text.place(at: hidden, anchor: .leading, proposal: .zero) }
         if nowNextFirst {
@@ -659,7 +685,7 @@ struct RecentsAndNowNextLayout: Layout {
         } else {
             let end = placePills(from: bounds.minX)
             if p.textWidth > 0 {
-                text.place(at: CGPoint(x: end + (p.pillCount > 0 ? gap : 0), y: bounds.midY), anchor: .leading,
+                text.place(at: CGPoint(x: end + (p.shown.isEmpty ? 0 : gap), y: bounds.midY), anchor: .leading,
                            proposal: ProposedViewSize(width: p.textWidth, height: bounds.height))
             }
         }

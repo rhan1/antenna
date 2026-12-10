@@ -31,4 +31,11 @@ class BatmanSessionLogicTest {
         assertEquals("NHKWorldJapan.jp@HD", chooseBatmanReplacement("United Kingdom", wall + sky.id) { true }?.id)
         assertNull(chooseBatmanReplacement("United Kingdom", wall) { false })
     }
+
+    @Test fun smallerWallKeepsWorkingTilesInOrder() {
+        val channel = List(16) { it != 5 }
+        val playing = List(16) { it != 5 && it != 2 }
+        assertEquals(listOf(0, 1, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13), carriedTiles(channel, playing, null, 12))
+        assertEquals("the tile with sound stays", listOf(0, 1, 3, 4, 6, 7, 8, 9, 10, 11, 12, 15), carriedTiles(channel, playing, 15, 12))
+    }
 }

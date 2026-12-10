@@ -12,21 +12,23 @@ class TilePlaybackCapsTest {
         caps.setPeakBitrate(600_000)
         caps.limitDecoder(239)
         caps.resetDecoder()
-        assertEquals(480, caps.maxWidth)
-        assertEquals(270, caps.maxHeight)
+        assertEquals(480, caps.viewportWidth)
+        assertEquals(270, caps.viewportHeight)
+        assertEquals(Int.MAX_VALUE, caps.maxHeight)
         assertEquals(600_000, caps.maxBitrate)
         assertFalse(caps.expanded)
     }
 
-    @Test fun decoderFallbackKeepsWidthAndTheSmallerHeight() {
+    @Test fun decoderFallbackLimitsHeightAndKeepsTheTileSize() {
         val caps = TilePlaybackCaps()
         caps.setTileSize(480, 270)
         caps.limitDecoder(719)
-        assertEquals(480, caps.maxWidth)
-        assertEquals(270, caps.maxHeight)
+        assertEquals(480, caps.viewportWidth)
+        assertEquals(270, caps.viewportHeight)
+        assertEquals(719, caps.maxHeight)
         caps.limitDecoder(239)
         assertEquals(239, caps.maxHeight)
-        assertEquals(480, caps.maxWidth)
+        assertEquals(480, caps.viewportWidth)
     }
 
     @Test fun enlargeAndRestoreReapplySizeAndLatestGovernorCap() {
@@ -36,15 +38,16 @@ class TilePlaybackCapsTest {
         caps.expand()
         caps.resetDecoder()
         assertTrue(caps.expanded)
-        assertEquals(Int.MAX_VALUE, caps.maxWidth)
+        assertEquals(Int.MAX_VALUE, caps.viewportWidth)
+        assertEquals(Int.MAX_VALUE, caps.viewportHeight)
         assertEquals(Int.MAX_VALUE, caps.maxHeight)
         assertEquals(Int.MAX_VALUE, caps.maxBitrate)
         caps.setPeakBitrate(1_000_000)
         assertEquals(Int.MAX_VALUE, caps.maxBitrate)
         caps.setTileSize(480, 270)
         assertFalse(caps.expanded)
-        assertEquals(480, caps.maxWidth)
-        assertEquals(270, caps.maxHeight)
+        assertEquals(480, caps.viewportWidth)
+        assertEquals(270, caps.viewportHeight)
         assertEquals(1_000_000, caps.maxBitrate)
     }
 

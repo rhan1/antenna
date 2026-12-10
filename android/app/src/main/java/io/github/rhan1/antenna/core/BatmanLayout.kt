@@ -20,6 +20,11 @@ object BatmanLayout {
     const val MAX_TILES = 25
     const val MIN_TILE_WIDTH = 400.0
     const val TARGET_ASPECT = 16.0 / 9.0
+    /** The tablet wall (owner request 2026-12-10): 4 x 4 whatever the density, with no minimum tile width. */
+    const val WALL_TILES = 16
+    private const val TABLET_MIN_SIDE = 600.0
+    /** Columns to rows. Every grid is complete: fewer tiles mean the next grid down, never a short last row. */
+    private val WALL_GRIDS = listOf(4 to 4, 4 to 3, 3 to 3, 3 to 2, 2 to 2, 2 to 1, 1 to 1)
 
     fun grid(width: Double, height: Double): BatmanGrid {
         if (!width.isFinite() || !height.isFinite() || width <= 0 || height <= 0) return BatmanGrid(2, 1, emptyList(), 0.0)
@@ -64,6 +69,13 @@ object BatmanLayout {
         }
         return BatmanGrid(bestColumns, bestRows, tileRects(bestColumns, bestRows, width, height),
             (width / bestColumns) / (height / bestRows))
+    }
+
+    /** The Android wall for at most [limit] tiles. A tablet held upright and small screens keep the Mac's rule, which fills every row too. */
+    fun wallGrid(width: Double, height: Double, limit: Int): BatmanGrid {
+        if (!width.isFinite() || !height.isFinite() || width < height || height < TABLET_MIN_SIDE) return gridForBudget(width, height, min(limit, WALL_TILES))
+        val (columns, rows) = WALL_GRIDS.firstOrNull { (c, r) -> c * r <= limit } ?: return BatmanGrid(1, 1, emptyList(), 0.0)
+        return BatmanGrid(columns, rows, tileRects(columns, rows, width, height), (width / columns) / (height / rows))
     }
 
     fun tileRects(columns: Int, rows: Int, width: Double, height: Double): List<BatmanRect> {
