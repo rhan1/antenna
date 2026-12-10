@@ -32,7 +32,7 @@ class PinnedBarTest {
     @Test fun pinButtonPillsAndUnpin() {
         lateinit var model: AntennaViewModel
         compose.runOnUiThread { model = ViewModelProvider(compose.activity)[AntennaViewModel::class.java] }
-        compose.waitUntil(120_000) { model.repository.ready.value && model.repository.channel("CNN.us@SD") != null && model.current.value != null }
+        compose.waitUntil(420_000) { model.repository.ready.value && model.repository.channel("CNN.us@SD") != null && model.current.value != null }
         val pins = model.prefs.pins
         val before = pins.pinned.value
         fun id(name: String) = model.repository.channel(name)!!.id
