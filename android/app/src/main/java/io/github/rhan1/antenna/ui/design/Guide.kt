@@ -121,8 +121,7 @@ fun AntennaApp(model: AntennaViewModel, activity: Activity) {
         }
     }
     var settingsOpen by rememberSaveable { mutableStateOf(false) }
-    val recents = remember { mutableStateListOf<String>() }
-    LaunchedEffect(current?.id) { current?.id?.let { id -> recents.remove(id); recents.add(0, id) } }
+    val recents by model.prefs.recents.recents.collectAsState()
     val list = rememberLazyListState()
     var visibleRows by remember { mutableStateOf(emptyList<Channel>()) }
     val programs = remember(repository) { mutableStateMapOf<String, List<GuideProgram>>() }

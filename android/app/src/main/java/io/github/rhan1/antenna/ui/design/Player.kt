@@ -168,12 +168,11 @@ internal fun HoverBar(
     pinned: List<Channel> = emptyList(), isPinned: Boolean = false, onTogglePin: (String) -> Unit = {}, onTouch: () -> Unit = {},
 ) {
     val all = pinned + channels
-    val labels = remember(all) { pillLabels(all.map { it.name }) }
     Row(modifier.background(AntennaColors.material).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(current?.name.orEmpty(), Modifier.widthIn(max = if (fullScreen) 240.dp else 90.dp),
             color = Color.White, fontSize = spec.t(12f), fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        HoverMiddle(spec, all.zip(labels), pinned.size, nowNextText, fullScreen, onPlay, onTogglePin, onTouch, Modifier.weight(1f))
+        HoverMiddle(spec, all.map { it to it.name }, pinned.size, nowNextText, fullScreen, onPlay, onTogglePin, onTouch, Modifier.weight(1f))
         NativeButton(spec, "Guide", false, surfaceHeight = BAR_CONTROL_HEIGHT, onClick = onGuide)
         BarIcon(contentDescription = "Batman mode", onClick = onBatman, modifier = Modifier.testTag("bat-button-bar")) {
             BatSymbol(Modifier.size(spec.d(16f)))
@@ -295,16 +294,6 @@ internal fun playbackStatusName(status: PlaybackStatus): String = when (status) 
     PlaybackStatus.Playing -> "Playing"
     is PlaybackStatus.Connecting -> "Connecting"
     is PlaybackStatus.Unavailable -> "Unavailable"
-}
-
-/** Port of the Mac's AppModel.pillLabels: drop the words every name shares at the front. */
-internal fun pillLabels(names: List<String>): List<String> {
-    val words = names.map { it.split(" ") }
-    if (names.size <= 1) return names
-    val first = words.first()
-    var common = 0
-    while (common < first.size && words.all { it.size > common && it[common] == first[common] }) common++
-    return words.mapIndexed { i, w -> w.drop(common).joinToString(" ").ifEmpty { names[i] } }
 }
 
 /** Port of the Mac's RecentChannels.barItems (favorites fill a short history up to three; pinned channels have their own pills). */

@@ -5,6 +5,7 @@ import io.github.rhan1.antenna.core.GuideFilterState
 import io.github.rhan1.antenna.core.PinnedChannelsStore
 import io.github.rhan1.antenna.core.PopularityHistoryStore
 import io.github.rhan1.antenna.core.PopularityKeyValue
+import io.github.rhan1.antenna.core.RecentChannelsStore
 import io.github.rhan1.antenna.core.Seed
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -52,7 +53,9 @@ class AppPrefs(context: Context) {
     }
     val history = PopularityHistoryStore(keyValue)
     val pins = PinnedChannelsStore(keyValue)
+    val recents = RecentChannelsStore(keyValue, history)
     fun setFavorites(value: List<String>) { mutableFavorites.value = value; prefs.edit().putString("favorites", json.encodeToString(value)).apply() }
     fun setFilter(value: GuideFilterState) { mutableFilter.value = value; prefs.edit().putString("filter", json.encodeToString(value)).apply() }
-    fun noteWatched(id: String) = history.noteWatched(id)
+    /** Only a channel that really played, never the stand-in shown while the catalog loads. */
+    fun noteWatched(id: String) { history.noteWatched(id); recents.noteWatched(id) }
 }
