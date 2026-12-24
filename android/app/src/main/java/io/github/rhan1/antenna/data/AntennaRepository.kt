@@ -1,6 +1,8 @@
 package io.github.rhan1.antenna.data
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import io.github.rhan1.antenna.AntennaLog
 import io.github.rhan1.antenna.core.*
 import io.github.rhan1.antenna.core.guide.GuideProgram
@@ -15,7 +17,7 @@ data class FilterOption(val name: String, val code: String, val count: Int)
 class AntennaRepository(context: Context) {
     private val appContext = context.applicationContext
     val prefs = AppPrefs(appContext)
-    val availability = AvailabilityStore(appContext.filesDir)
+    val availability = AvailabilityStore(appContext.filesDir, online = ::hasInternet)
     private val store = CatalogStore(appContext)
     private val guides = GuideStore(appContext)
     private var guideMap = GuideMap()
@@ -32,6 +34,12 @@ class AntennaRepository(context: Context) {
     val ready: StateFlow<Boolean> = mutableReady
     private val mutableLoading = MutableStateFlow(false)
     val loading: StateFlow<Boolean> = mutableLoading
+    /** Android has reached the internet over this network; a hotel login page or a dead router does not count. */
+    private fun hasInternet(): Boolean {
+        val connectivity = appContext.getSystemService(ConnectivityManager::class.java)
+        val network = connectivity.getNetworkCapabilities(connectivity.activeNetwork) ?: return false
+        return network.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) && network.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+    }
     private suspend fun setSnapshot(snapshot: CatalogStore.Snapshot) = withContext(Dispatchers.Default) {
         availability.retainChannels(snapshot.catalog.channels)
         val index = snapshot.index
