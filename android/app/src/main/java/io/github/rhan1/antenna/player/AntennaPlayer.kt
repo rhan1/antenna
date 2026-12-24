@@ -45,7 +45,9 @@ sealed interface PlaybackStatus {
     data class Unavailable(val message: String) : PlaybackStatus
 }
 
-data class PlayerState(val channel: Channel? = null, val status: PlaybackStatus = PlaybackStatus.Idle, val height: Int? = null, val codec: String? = null, val muted: Boolean = false, val routedVia: String? = null, val isPlaying: Boolean = false)
+data class PlayerState(val channel: Channel? = null, val status: PlaybackStatus = PlaybackStatus.Idle, val height: Int? = null, val codec: String? = null, val muted: Boolean = false, val routedVia: String? = null, val isPlaying: Boolean = false,
+    /** Another app has the sound (a video, a call): Antenna waits and never takes it back by itself. */
+    val pausedByOther: Boolean = false)
 
 /** What a unit test replaces: the library engine, its media source, the clock and the thread for proxy lookups. */
 @androidx.annotation.OptIn(UnstableApi::class)
@@ -117,7 +119,6 @@ class AntennaPlayer(
 
     init {
         resetQuality()
-        engine.setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), !tile)
         setMuted(tile)
         engine.addListener(object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -130,6 +131,10 @@ class AntennaPlayer(
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
                 // Headphones gone: the library has paused; go on without sound, never through the speaker.
                 if (!playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY) { setMuted(true); engine.playWhenReady = true }
+                else mutableState.value = state.value.copy(pausedByOther = !playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS)
+            }
+            override fun onPlaybackSuppressionReasonChanged(playbackSuppressionReason: Int) {
+                mutableState.value = state.value.copy(pausedByOther = playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_TRANSIENT_AUDIO_FOCUS_LOSS)
             }
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (playbackState == Player.STATE_BUFFERING && stallTracker.onBuffering(engine.playWhenReady)) {
@@ -239,6 +244,7 @@ class AntennaPlayer(
     }
     private fun silent() {
         val channel = state.value.channel ?: return
+        if (state.value.pausedByOther) return
         unanswered = true
         routeJob?.cancel(); retryJob?.cancel(); engine.stop()
         if (country != null) { routedFailure(); return }
@@ -273,6 +279,8 @@ class AntennaPlayer(
     private fun handleError(error: PlaybackException) {
         if (released) return
         stallTracker.reset()
+        // Starting again would take the sound back from the other app; Reload does that when the owner wants it.
+        if (state.value.pausedByOther) return
         val channel = state.value.channel ?: return
         val height = engine.videoFormat?.height?.takeIf { it > 1 }
         val decoderFailure = error.errorCode in setOf(PlaybackException.ERROR_CODE_DECODER_INIT_FAILED, PlaybackException.ERROR_CODE_DECODING_FAILED, PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES, PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED)
@@ -330,6 +338,8 @@ class AntennaPlayer(
     }
     fun setMuted(muted: Boolean) {
         if (released) return
+        // A muted picture leaves the sound to other apps; wall tiles never ask for it.
+        engine.setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), !tile && !muted)
         engine.setHandleAudioBecomingNoisy(!muted)
         engine.volume = if (muted) 0f else 1f; mutableState.value = state.value.copy(muted = muted)
     }

@@ -48,6 +48,40 @@ class AntennaViewModelTest {
     private fun pass(seconds: Long) { clock.advanceTimeBy(seconds * 1000); clock.runCurrent() }
     private fun playing() { model.start(); network.push(wifi); model.play(channel); engine.pictureArrives(); pass(15) }
 
+    // tablet-7
+    @Test fun anotherAppKeepsTheSoundItTook() {
+        playing()
+        engine.otherAppTakesTheSound(); pass(60)
+        assertEquals("no automatic start", 1, engine.opened.size)
+        assertFalse(engine.playWhenReady)
+        assertTrue("the Reload button is there", model.showReload.value)
+        network.push(NetworkPathSnapshot(true, listOf("cellular"))); pass(10)
+        engine.fails(connectionError()); pass(30)
+        assertEquals("neither a new network nor an error takes the sound back", 1, engine.opened.size)
+        model.reload()
+        assertTrue(engine.playWhenReady)
+        engine.pictureArrives()
+        assertTrue(model.player.state.value.isPlaying)
+    }
+    @Test fun aCallPausesAndThePictureComesBackByItself() {
+        playing()
+        engine.call(true); pass(60)
+        assertEquals(1, engine.opened.size)
+        engine.call(false); pass(2)
+        assertEquals(1, engine.opened.size)
+        assertTrue(model.player.state.value.isPlaying)
+        assertFalse(model.showReload.value)
+    }
+    @Test fun mutedNeverAsksForTheSound() {
+        playing()
+        assertTrue(engine.asksForSound)
+        model.toggleMute()
+        assertFalse(engine.asksForSound)
+        engine.otherAppTakesTheSound()
+        assertTrue(model.player.state.value.isPlaying)
+        model.toggleMute()
+        assertTrue(engine.asksForSound)
+    }
     // tablet-22
     @Test fun aRoutedSuccessIsSavedAsBlockedHereAndStillCountsAsWatched() {
         model.configureLaunch(muted = true, channelId = null)

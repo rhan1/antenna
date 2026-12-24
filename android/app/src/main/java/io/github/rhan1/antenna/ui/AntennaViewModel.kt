@@ -84,7 +84,7 @@ class AntennaViewModel @JvmOverloads constructor(application: Application, priva
         val position = player.streamPositionMs()
         val advancing = sampledPosition?.let { position > it } == true
         sampledPosition = position
-        val phase = when (state.status) {
+        val phase = if (state.pausedByOther) FeedPhase.PAUSED else when (state.status) {
             PlaybackStatus.Idle -> FeedPhase.IDLE
             PlaybackStatus.Loading, is PlaybackStatus.Connecting -> FeedPhase.LOADING
             PlaybackStatus.Playing -> if (state.isPlaying) FeedPhase.PLAYING else FeedPhase.STALLED
@@ -100,7 +100,7 @@ class AntennaViewModel @JvmOverloads constructor(application: Application, priva
             pendingReload?.cancel()
             pendingReload = viewModelScope.launch {
                 delay(action.after)
-                if (started && !released && !wallOpen) mutableCurrent.value?.let {
+                if (started && !released && !wallOpen && !player.state.value.pausedByOther) mutableCurrent.value?.let {
                     recovery.automaticReloadRan()
                     sampledPosition = null
                     player.play(it, automatic = true)

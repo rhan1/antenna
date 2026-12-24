@@ -4,7 +4,8 @@ data class NetworkPathSnapshot(val satisfied: Boolean, var interfaces: List<Stri
     init { interfaces = interfaces.sorted() }
 }
 
-enum class FeedPhase { IDLE, LOADING, PLAYING, STALLED, UNAVAILABLE }
+/** PAUSED: another app has the sound. */
+enum class FeedPhase { IDLE, LOADING, PLAYING, STALLED, PAUSED, UNAVAILABLE }
 
 class FeedRecoveryPolicy {
     data class Action(val after: Long)
@@ -42,6 +43,7 @@ class FeedRecoveryPolicy {
     }
 
     fun observe(phase: FeedPhase, advancing: Boolean, nowMs: Long): List<Action> {
+        if (this.phase == FeedPhase.PAUSED && phase != FeedPhase.PAUSED) clearDead()
         this.phase = phase
         when (phase) {
             FeedPhase.PLAYING -> if (advancing) {
@@ -53,7 +55,7 @@ class FeedRecoveryPolicy {
                 healthySince = null
                 if (deadSince == null) deadSince = nowMs
             }
-            FeedPhase.STALLED -> {
+            FeedPhase.STALLED, FeedPhase.PAUSED -> {
                 healthySince = null
                 if (deadSince == null) deadSince = nowMs
             }
@@ -64,7 +66,7 @@ class FeedRecoveryPolicy {
             }
         }
         val since = deadSince
-        if (since != null && nowMs - since >= stallReloadAfter) {
+        if (since != null && phase != FeedPhase.PAUSED && nowMs - since >= stallReloadAfter) {
             if (autoReloadUsed) {
                 failedAfterAuto = true
             } else {
@@ -82,7 +84,7 @@ class FeedRecoveryPolicy {
         if (previous == null || previous == snapshot || !snapshot.satisfied) return emptyList()
         when (phase) {
             FeedPhase.LOADING, FeedPhase.PLAYING, FeedPhase.STALLED -> Unit
-            FeedPhase.IDLE, FeedPhase.UNAVAILABLE -> return emptyList()
+            FeedPhase.IDLE, FeedPhase.PAUSED, FeedPhase.UNAVAILABLE -> return emptyList()
         }
         val last = lastPathReload
         if (last != null && nowMs - last < debounce) return emptyList()
