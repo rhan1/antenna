@@ -161,6 +161,20 @@ class AntennaPlayerTest {
         assertEquals(emptyList<Triple<String, Boolean, Int?>>(), reports)
     }
 
+    // tablet-21
+    @Test fun aRoutedChannelSurvivesHiccupsFarApart() {
+        routing = true; saved = StreamStatus.BLOCKED
+        val player = player(); player.play(channel("a")); pass(0)
+        repeat(5) {
+            engine.pictureArrives(); pass(3600)
+            engine.fails(connectionError()); pass(1)
+            assertTrue("gave up at hiccup ${it + 1}", player.state.value.status !is PlaybackStatus.Unavailable)
+        }
+        engine.fails(connectionError()); pass(1)
+        assertTrue(player.state.value.status is PlaybackStatus.Unavailable)
+        assertEquals("never saved as offline", emptyList<Any>(), reports.filter { !it.second })
+    }
+
     // helpers
     /** The heights the library's real selector lets the player choose from on a line of [bitsPerSecond]. */
     private fun offered(bitsPerSecond: Long): List<Int> {

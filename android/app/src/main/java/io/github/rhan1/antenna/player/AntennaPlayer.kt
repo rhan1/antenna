@@ -121,7 +121,7 @@ class AntennaPlayer(
                 updateClock(isPlaying)
                 stallTracker.onPlayingChanged(isPlaying)
                 goodPlayJob?.cancel()
-                goodPlayJob = if (isPlaying) scope.launch { delay(PlaybackPolicy.GOOD_PLAY); retries = 0 } else null
+                goodPlayJob = if (isPlaying) scope.launch { delay(PlaybackPolicy.GOOD_PLAY); retries = 0; routedAttempts = minOf(routedAttempts, 1) } else null
                 mutableState.value = state.value.copy(isPlaying = isPlaying)
             }
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
@@ -252,6 +252,8 @@ class AntennaPlayer(
     }
     private fun nextAfterRoute() {
         val channel = state.value.channel ?: return
+        // A failure on the way through another country says nothing about the channel itself.
+        unanswered = true
         applyAction(PlaybackPolicy.decide(routeForRefused(channel), directStatus, FailureKind.ROUTED, lastDirect, channel.streams.size, routedAttempts, refused.isNotEmpty()))
     }
     private fun routeForRefused(channel: Channel): Route = if (refused.isEmpty()) Route.Direct else router.decide(channel, availability(channel), directStatus).route
