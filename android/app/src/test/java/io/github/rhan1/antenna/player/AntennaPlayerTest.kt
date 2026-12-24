@@ -144,6 +144,16 @@ class AntennaPlayerTest {
         assertTrue(player.state.value.isPlaying)
     }
 
+    // tablet-20
+    @Test fun aSilentAddressGetsTwentySeconds() {
+        val player = player(); player.play(channel("a", "b"))
+        pass(19); assertEquals(listOf("a"), engine.urls)
+        pass(1); assertEquals(listOf("a", "b"), engine.urls)
+        pass(19); assertEquals(PlaybackStatus.Loading, player.state.value.status)
+        pass(1); assertEquals(PlaybackStatus.Unavailable(PlaybackPolicy.STREAM), player.state.value.status)
+        assertEquals(emptyList<Triple<String, Boolean, Int?>>(), reports)
+    }
+
     // helpers
     /** The heights the library's real selector lets the player choose from on a line of [bitsPerSecond]. */
     private fun offered(bitsPerSecond: Long): List<Int> {
