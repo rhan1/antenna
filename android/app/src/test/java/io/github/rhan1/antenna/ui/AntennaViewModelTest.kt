@@ -82,6 +82,13 @@ class AntennaViewModelTest {
         model.toggleMute()
         assertTrue(engine.asksForSound)
     }
+    // keep: a real freeze still repairs itself
+    @Test fun aRealFreezeStillReloadsOnce() {
+        playing()
+        engine.runsDry(); pass(9)
+        assertEquals(2, engine.opened.size)
+    }
+
     // playback-2 / tablet-10
     @Test fun aChannelThatDiedWithoutANetworkComesBackOnce() {
         playing()
