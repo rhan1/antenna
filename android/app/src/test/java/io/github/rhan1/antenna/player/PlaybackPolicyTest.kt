@@ -16,7 +16,9 @@ class PlaybackPolicyTest {
     @Test fun ordinaryFailuresAdvanceOrFail() {
         for ((status, kind) in listOf(404 to FailureKind.HTTP, null to FailureKind.OTHER)) {
             assertEquals(PlaybackAction.NextStream, PlaybackPolicy.decide(Route.Direct, status, kind, 0, 2, 0))
-            assertEquals(PlaybackAction.Unavailable(PlaybackPolicy.STREAM), PlaybackPolicy.decide(Route.Direct, status, kind, 1, 2, 0))
+            assertEquals(PlaybackAction.SameStream, PlaybackPolicy.decide(Route.Direct, status, kind, 1, 2, 0, retries = 2))
+            assertEquals(PlaybackAction.SameStream, PlaybackPolicy.decide(Route.Direct, status, kind, 0, 2, 0, played = true))
+            assertEquals(PlaybackAction.Unavailable(PlaybackPolicy.STREAM), PlaybackPolicy.decide(Route.Direct, status, kind, 1, 2, 0, retries = 3))
         }
     }
     @Test fun routedFailuresRetryOnce() {

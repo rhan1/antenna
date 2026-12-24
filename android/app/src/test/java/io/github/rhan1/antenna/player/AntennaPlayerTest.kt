@@ -42,6 +42,7 @@ class AntennaPlayerTest {
     private val invalidated = mutableListOf<String>()
     private var saved = StreamStatus.UNKNOWN
     private var routing = false
+    private var selectorReady = false
 
     /** The app's real routing rule with a proxy that needs no network. */
     private val router = object : StreamRouter {
@@ -84,15 +85,58 @@ class AntennaPlayerTest {
         assertNull(player.state.value.routedVia)
     }
 
+    // tablet-9
+    @Test fun aShortHiccupStartsTheSameAddressAgain() {
+        val player = player(); player.play(channel("a"))
+        engine.pictureArrives(); pass(120)
+        engine.fails(connectionError()); pass(1)
+        engine.fails(httpError(503)); pass(1)
+        engine.fails(behindLive()); pass(1)
+        assertEquals(listOf("a", "a", "a", "a"), engine.urls)
+        engine.pictureArrives()
+        assertEquals(PlaybackStatus.Playing, player.state.value.status)
+        assertEquals(listOf(Triple("test", true, null)), reports)
+    }
+    @Test fun aMinuteOfGoodPictureForgetsEarlierHiccups() {
+        val player = player(); player.play(channel("a"))
+        repeat(6) { engine.pictureArrives(); pass(61); engine.fails(connectionError()); pass(1) }
+        assertEquals(PlaybackStatus.Loading, player.state.value.status)
+        assertEquals(7, engine.urls.size)
+    }
+    @Test fun anAddressThatStartsAndDiesIsLeftForTheNextOne() {
+        player().play(channel("a", "b"))
+        repeat(4) { engine.pictureArrives(); pass(5); engine.fails(connectionError()); pass(1) }
+        assertEquals(listOf("a", "a", "a", "a", "b"), engine.urls)
+    }
+    @Test fun aWallTileThatNeverStartedGivesWayAtOnce() {
+        val player = player(tile = true); player.play(channel("a"))
+        engine.fails(httpError(404)); pass(0)
+        assertTrue(player.state.value.status is PlaybackStatus.Unavailable)
+    }
+    @Test fun theFourthFailureInARowGivesUp() {
+        val player = player(); player.play(channel("a"))
+        repeat(4) { assertTrue(player.state.value.status !is PlaybackStatus.Unavailable); engine.fails(httpError(404)); pass(1) }
+        assertEquals(PlaybackStatus.Unavailable(PlaybackPolicy.STREAM), player.state.value.status)
+        assertEquals(4, engine.urls.size)
+        assertEquals(listOf(Triple("test", false, 404)), reports)
+    }
+    @Test fun noAnswerIsNoProofAgainstTheChannel() {
+        val player = player(); player.play(channel("a"))
+        repeat(4) { engine.fails(connectionError()); pass(1) }
+        assertTrue(player.state.value.status is PlaybackStatus.Unavailable)
+        assertEquals(emptyList<Triple<String, Boolean, Int?>>(), reports)
+    }
+
     // helpers
     /** The heights the library's real selector lets the player choose from on a line of [bitsPerSecond]. */
     private fun offered(bitsPerSecond: Long): List<Int> {
-        engine.selector.init({ }, object : BandwidthMeter {
+        if (!selectorReady) engine.selector.init({ }, object : BandwidthMeter {
             override fun getBitrateEstimate() = bitsPerSecond
             override fun getTransferListener(): TransferListener? = null
             override fun addEventListener(eventHandler: android.os.Handler, eventListener: BandwidthMeter.EventListener) {}
             override fun removeEventListener(eventListener: BandwidthMeter.EventListener) {}
         })
+        selectorReady = true
         val formats = listOf(540 to 1_000_000, 1080 to 5_000_000, 2160 to 16_000_000).map { (height, bitrate) ->
             Format.Builder().setId("$height").setSampleMimeType(MimeTypes.VIDEO_H264).setWidth(height * 16 / 9).setHeight(height)
                 .setLanguage("en").setAverageBitrate(bitrate).setPeakBitrate(bitrate).build()

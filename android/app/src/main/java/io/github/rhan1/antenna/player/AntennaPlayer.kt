@@ -87,6 +87,13 @@ class AntennaPlayer(
     private var lastDirect = 0
     private val refused = ArrayDeque<Int>()
     private var routedAttempts = 0
+    private var retries = 0
+    /** The current address has shown a picture from here. */
+    private var played = false
+    /** An address failed without any answer from its server: no proof against the channel. */
+    private var unanswered = false
+    private var retryJob: Job? = null
+    private var goodPlayJob: Job? = null
     private var country: String? = null
     private var proxy: ProxyConfig? = null
     private var directStatus: Int? = null
@@ -112,12 +119,15 @@ class AntennaPlayer(
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 updateClock(isPlaying)
                 stallTracker.onPlayingChanged(isPlaying)
+                goodPlayJob?.cancel()
+                goodPlayJob = if (isPlaying) scope.launch { delay(PlaybackPolicy.GOOD_PLAY); retries = 0 } else null
                 mutableState.value = state.value.copy(isPlaying = isPlaying)
             }
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (tile && playbackState == Player.STATE_BUFFERING && stallTracker.onBuffering(engine.playWhenReady)) onStall?.invoke()
                 if (playbackState == Player.STATE_READY) {
                     val channel = state.value.channel ?: return
+                    if (country == null) played = true
                     val format = engine.videoFormat
                     mutableState.value = state.value.copy(status = PlaybackStatus.Playing, height = format?.height?.takeIf { it > 0 }, codec = format?.sampleMimeType, routedVia = country)
                     if (country != null && proxy != null && !routeLogged) {
@@ -136,8 +146,8 @@ class AntennaPlayer(
         if (released) return
         generation++
         stallTracker.reset()
-        routeJob?.cancel(); logJob?.cancel(); engine.stop(); updateClock(false)
-        elapsedMs = 0; index = 0; lastDirect = 0; refused.clear(); routedAttempts = 0; country = null; proxy = null; directStatus = null; reportedPlaying = false; routeLogged = false
+        routeJob?.cancel(); retryJob?.cancel(); logJob?.cancel(); engine.stop(); updateClock(false)
+        elapsedMs = 0; index = 0; lastDirect = 0; refused.clear(); retries = 0; played = false; unanswered = false; routedAttempts = 0; country = null; proxy = null; directStatus = null; reportedPlaying = false; routeLogged = false
         resetQuality()
         mutableState.value = PlayerState(channel = channel, status = PlaybackStatus.Loading, muted = state.value.muted)
         logJob = scope.launch {
@@ -242,25 +252,36 @@ class AntennaPlayer(
         }
         if (country != null) { routedFailure(); return }
         val status = generateSequence(error as Throwable?) { it.cause }.filterIsInstance<HttpDataSource.InvalidResponseCodeException>().firstOrNull()?.responseCode
-        if (status in PlaybackPolicy.REFUSALS) { directStatus = status; refused.addLast(index) }
-        applyAction(PlaybackPolicy.decide(routeForRefused(channel), status, if (status != null) FailureKind.HTTP else FailureKind.OTHER, lastDirect, channel.streams.size, routedAttempts, refused.isNotEmpty()), directStatus ?: status)
+        // An address that played from here is not blocked here: a refusal in the middle is a hiccup first.
+        if (status in PlaybackPolicy.REFUSALS && !(played && retries < PlaybackPolicy.MAX_RETRIES)) { directStatus = status; refused.addLast(index) }
+        if (status == null && error.errorCode < PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED && error.errorCode != PlaybackException.ERROR_CODE_IO_INVALID_HTTP_CONTENT_TYPE) unanswered = true
+        // A wall tile that never started gives way to another channel at once, as before.
+        applyAction(PlaybackPolicy.decide(routeForRefused(channel), status, if (status != null) FailureKind.HTTP else FailureKind.OTHER, lastDirect, channel.streams.size, routedAttempts, refused.isNotEmpty(),
+            if (tile && !played) PlaybackPolicy.MAX_RETRIES else retries, played), directStatus ?: status)
     }
     private fun applyAction(action: PlaybackAction, status: Int? = directStatus) {
         when (action) {
             is PlaybackAction.PlayDirect -> { index = action.index; country = null; mutableState.value = state.value.copy(status = PlaybackStatus.Loading, routedVia = null); startStream(directClient) }
-            is PlaybackAction.RouteThrough -> { refused.removeFirstOrNull()?.let { index = it }; routedAttempts = 0; route(action.country) }
-            PlaybackAction.NextStream -> { index = ++lastDirect; country = null; proxy = null; routeLogged = false; mutableState.value = state.value.copy(status = PlaybackStatus.Loading, routedVia = null); startStream(directClient) }
+            is PlaybackAction.RouteThrough -> { refused.removeFirstOrNull()?.let { index = it }; routedAttempts = 0; played = false; route(action.country) }
+            PlaybackAction.SameStream -> {
+                retries++
+                mutableState.value = state.value.copy(status = PlaybackStatus.Loading)
+                retryJob?.cancel()
+                retryJob = scope.launch { delay(PlaybackPolicy.RETRY_DELAY); startStream(directClient) }
+            }
+            PlaybackAction.NextStream -> { index = ++lastDirect; retries = 0; played = false; country = null; proxy = null; routeLogged = false; mutableState.value = state.value.copy(status = PlaybackStatus.Loading, routedVia = null); startStream(directClient) }
             PlaybackAction.RetryRouted -> route(country ?: return)
             is PlaybackAction.Unavailable -> unavailable(action.message, status)
         }
     }
     private fun unavailable(message: String, status: Int?) {
         routeJob?.cancel(); routeJob = null
+        retryJob?.cancel(); retryJob = null
         logJob?.cancel(); logJob = null
         stallTracker.reset()
         engine.stop(); updateClock(false)
         mutableState.value = state.value.copy(status = PlaybackStatus.Unavailable(message), routedVia = if (tile) country else null)
-        if (!tile) state.value.channel?.let { onPlaybackResult(it.id, false, status) }
+        if (!tile && (directStatus != null || !unanswered)) state.value.channel?.let { onPlaybackResult(it.id, false, status) }
     }
     private fun updateFormat() { val f = engine.videoFormat; mutableState.value = state.value.copy(height = f?.height?.takeIf { it > 0 }, codec = f?.sampleMimeType) }
     private fun updateClock(playing: Boolean) { val now = parts.now(); playingSince?.let { elapsedMs += now - it }; playingSince = if (playing) now else null }
@@ -279,6 +300,7 @@ class AntennaPlayer(
         if (released) return
         generation++; stallTracker.reset()
         routeJob?.cancel(); routeJob = null
+        retryJob?.cancel(); retryJob = null
         logJob?.cancel(); logJob = null
         engine.stop(); engine.clearMediaItems(); updateClock(false)
         mutableState.value = PlayerState(muted = state.value.muted)
