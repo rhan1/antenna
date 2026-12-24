@@ -274,9 +274,9 @@ class AntennaPlayer(
         // An address that played from here is not blocked here: a refusal in the middle is a hiccup first.
         if (status in PlaybackPolicy.REFUSALS && !(played && retries < PlaybackPolicy.MAX_RETRIES)) { directStatus = status; refused.addLast(index) }
         if (status == null && error.errorCode < PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED && error.errorCode != PlaybackException.ERROR_CODE_IO_INVALID_HTTP_CONTENT_TYPE) unanswered = true
-        // A wall tile that never started gives way to another channel at once, as before.
+        // At once, as before: a wall tile that never started gives way to another channel, and so does a picture this tablet cannot decode.
         applyAction(PlaybackPolicy.decide(routeForRefused(channel), status, if (status != null) FailureKind.HTTP else FailureKind.OTHER, lastDirect, channel.streams.size, routedAttempts, refused.isNotEmpty(),
-            if (tile && !played) PlaybackPolicy.MAX_RETRIES else retries, played), directStatus ?: status)
+            if ((tile || decoderFailure) && !played) PlaybackPolicy.MAX_RETRIES else retries, played), directStatus ?: status)
     }
     private fun applyAction(action: PlaybackAction, status: Int? = directStatus) {
         when (action) {

@@ -3,6 +3,7 @@ package io.github.rhan1.antenna.player
 import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Timeline
 import androidx.media3.common.TrackGroup
 import androidx.media3.datasource.TransferListener
@@ -112,6 +113,12 @@ class AntennaPlayerTest {
         val player = player(tile = true); player.play(channel("a"))
         engine.fails(httpError(404)); pass(0)
         assertTrue(player.state.value.status is PlaybackStatus.Unavailable)
+    }
+    @Test fun aPictureTheTabletCannotDecodeIsNotTriedAgain() {
+        val player = player(); player.play(channel("a"))
+        engine.fails(PlaybackException("no decoder", null, PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED)); pass(0)
+        assertTrue(player.state.value.status is PlaybackStatus.Unavailable)
+        assertEquals(listOf(Triple("test", false, null)), reports)
     }
     @Test fun theFourthFailureInARowGivesUp() {
         val player = player(); player.play(channel("a"))
