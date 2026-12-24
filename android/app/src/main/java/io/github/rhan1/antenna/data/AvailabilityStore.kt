@@ -13,19 +13,23 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 
-class AvailabilityStore(filesDir: File, client: OkHttpClient = Http.client) {
+class AvailabilityStore(filesDir: File, client: OkHttpClient = Http.client,
+    private val now: () -> Long = System::currentTimeMillis, dispatcher: CoroutineDispatcher = Dispatchers.IO) {
     @Serializable private data class Resolution(val width: Int, val height: Int)
     @Serializable private data class Record(val status: StreamStatus, val checkedAt: Long, val playback: Boolean = false, val resolution: Resolution? = null, val url: String? = null, val probed: Boolean = false)
+    /** What a server said; code 0 stands for an address that leads nowhere (not a web address, a header that cannot be sent, or more than five forwards). */
+    private data class Answer(val code: Int, val body: String = "")
     private data class Task(val key: String, val source: StreamSource)
     private val file = File(filesDir, "availability.json")
     private val json = Json { ignoreUnknownKeys = true }
     private val records = runCatching { json.decodeFromString<Map<String, Record>>(file.readText()) }.getOrDefault(emptyMap()).toMutableMap()
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scope = CoroutineScope(SupervisorJob() + dispatcher)
     private val hosts = ConcurrentHashMap<String, Mutex>()
-    private val probeClient = client.newBuilder().callTimeout(8, TimeUnit.SECONDS).followRedirects(false).cookieJar(okhttp3.CookieJar.NO_COOKIES).build()
+    private val probeClient = client.newBuilder().followRedirects(false).cookieJar(okhttp3.CookieJar.NO_COOKIES).build()
     private val mutableUpdates = MutableStateFlow(0L)
     val updates: StateFlow<Long> = mutableUpdates
     private val high = LinkedHashMap<String, Task>()
@@ -42,15 +46,17 @@ class AvailabilityStore(filesDir: File, client: OkHttpClient = Http.client) {
     private fun key(channel: Channel, index: Int) = if (index == 0) channel.id else "${channel.id}|${channel.streams[index].url}"
     @Synchronized private fun persist() { runCatching { file.parentFile?.mkdirs(); file.writeText(json.encodeToString(records)) }; mutableUpdates.value++ }
     @Synchronized private fun current(id: String, url: String? = null): Record? = records[id]?.takeIf {
-        System.currentTimeMillis() - it.checkedAt < TTL && (url == null || it.url == null || it.url == url)
+        now() - it.checkedAt < TTL && (url == null || it.url == null || it.url == url)
     }
     fun availability(channel: Channel): List<StreamAvailability> = channel.streams.mapIndexed { index, source ->
         StreamAvailability(current(key(channel, index), source.url)?.status ?: StreamStatus.UNKNOWN, source.labels)
     }
     fun verifiedLines(channel: Channel): Int? = channel.streams.mapIndexedNotNull { index, source -> current(key(channel, index), source.url)?.resolution?.height }.maxOrNull()
     fun isUnavailable(channel: Channel, routingActive: Boolean): Boolean {
-        val status = availability(channel).firstOrNull()?.status ?: StreamStatus.UNKNOWN
-        return status == StreamStatus.OFFLINE || (!routingActive && status == StreamStatus.BLOCKED)
+        // As on the Mac: one address that works, or is not known yet, keeps the channel; dead and blocked together count as blocked.
+        val statuses = availability(channel).map { it.status }
+        if (statuses.isEmpty() || statuses.any { it != StreamStatus.OFFLINE && it != StreamStatus.BLOCKED }) return false
+        return !routingActive || StreamStatus.BLOCKED !in statuses
     }
     fun probe(channels: List<Channel>) = enqueue(channels, false)
     @Synchronized fun prioritize(channels: List<Channel>) {
@@ -75,35 +81,49 @@ class AvailabilityStore(filesDir: File, client: OkHttpClient = Http.client) {
                 val first = queue.entries.firstOrNull()
                 if (first == null || paused) { workers--; null } else { queue.remove(first.key); running.add(first.key); first.value }
             } ?: return
-            val request = runCatching { Request.Builder().url(task.source.url).apply { task.source.httpHeaders.forEach { (name, value) -> header(name, value) } }.get().build() }.getOrNull()
-            var resolution: Resolution? = null
-            val status = if (request == null) StreamStatus.OFFLINE else hosts.getOrPut(request.url.host) { Mutex() }.withLock {
-                try {
-                    probeClient.newCall(request).execute().use { response ->
-                        val input = response.body.byteStream()
-                        val output = java.io.ByteArrayOutputStream()
-                        val buffer = ByteArray(8192)
-                        while (output.size() < 65536) { val count = input.read(buffer, 0, minOf(buffer.size, 65536 - output.size())); if (count < 0) break; output.write(buffer, 0, count) }
-                        // A playlist can exceed the ordinary probe budget; read it through EOF
-                        // so a later variant cannot be mistaken for a lower maximum.
-                        if (response.isSuccessful && output.toString(Charsets.UTF_8.name()).trimStart().startsWith("#EXTM3U")) {
-                            while (true) { val count = input.read(buffer); if (count < 0) break; output.write(buffer, 0, count) }
-                            PlaylistResolution.maxResolution(output.toString(Charsets.UTF_8.name()))?.let { resolution = Resolution(it.first, it.second) }
-                        }
-                        classify(response.code)
-                    }
-                } catch (_: IOException) { StreamStatus.OFFLINE }
-            }
+            val answer = try { fetch(task.source) } catch (_: IOException) { null }
+            val status = classify(answer, task.source)
+            val resolution = if (status == StreamStatus.OK) PlaylistResolution.maxResolution(answer!!.body)?.let { Resolution(it.first, it.second) } else null
             synchronized(this) {
                 val old = current(task.key, task.source.url)
                 val preservePlayback = old?.playback == true
                 if (validUrls == null || validUrls?.get(task.key) == task.source.url) {
-                    records[task.key] = Record(if (preservePlayback) old!!.status else status, System.currentTimeMillis(), preservePlayback, resolution, task.source.url, true)
+                    records[task.key] = Record(if (preservePlayback) old!!.status else status, now(), preservePlayback, resolution, task.source.url, true)
                     persist()
                 }
                 running.remove(task.key)
             }
         }
+    }
+    /** Follows up to five forwards by hand, so that each address waits its turn at its own host; eight seconds of network time in all. */
+    private suspend fun fetch(source: StreamSource): Answer {
+        var url = source.url.toHttpUrlOrNull() ?: return Answer(0)
+        var left = PROBE_NANOS
+        repeat(6) {
+            val request = runCatching { Request.Builder().url(url).apply { source.httpHeaders.forEach { (name, value) -> header(name, value) } }.build() }.getOrNull() ?: return Answer(0)
+            val (answer, target) = hosts.getOrPut(url.host) { Mutex() }.withLock {
+                val started = System.nanoTime()
+                val call = probeClient.newCall(request)
+                call.timeout().timeout(left, TimeUnit.NANOSECONDS)
+                call.execute().use { response ->
+                    val next = if (response.code in FORWARDS) response.header("Location")?.let(url::resolve) else null
+                    Answer(response.code, if (response.isSuccessful) read(response.body.byteStream()) else "") to next
+                }.also { left = (left - (System.nanoTime() - started)).coerceAtLeast(1) }
+            }
+            url = target ?: return answer
+        }
+        return Answer(0)
+    }
+    private fun read(input: java.io.InputStream): String {
+        val output = java.io.ByteArrayOutputStream()
+        val buffer = ByteArray(8192)
+        while (output.size() < 65536) { val count = input.read(buffer, 0, minOf(buffer.size, 65536 - output.size())); if (count < 0) break; output.write(buffer, 0, count) }
+        // A playlist can exceed the ordinary probe budget; read it through EOF
+        // so a later variant cannot be mistaken for a lower maximum.
+        if (output.toString(Charsets.UTF_8.name()).removePrefix("\uFEFF").startsWith("#EXTM3U")) {
+            while (true) { val count = input.read(buffer); if (count < 0) break; output.write(buffer, 0, count) }
+        }
+        return output.toString(Charsets.UTF_8.name())
     }
     @Synchronized fun retainChannels(channels: List<Channel>) {
         val valid = channels.flatMap { channel -> channel.streams.mapIndexed { index, source -> key(channel, index) to source.url } }.toMap()
@@ -115,11 +135,30 @@ class AvailabilityStore(filesDir: File, client: OkHttpClient = Http.client) {
     }
     @Synchronized fun recordPlayback(channelId: String, succeeded: Boolean, httpStatus: Int?) {
         val old = current(channelId)
-        records[channelId] = Record(if (succeeded) StreamStatus.OK else httpStatus?.let(::classify)?.takeIf { it == StreamStatus.BLOCKED } ?: StreamStatus.OFFLINE, System.currentTimeMillis(), true, old?.resolution, old?.url, old?.probed ?: false)
+        records[channelId] = Record(if (succeeded) StreamStatus.OK else if (httpStatus in REFUSALS) StreamStatus.BLOCKED else StreamStatus.OFFLINE, now(), true, old?.resolution, old?.url, old?.probed ?: false)
         persist()
     }
     companion object {
         private const val TTL = 6 * 60 * 60 * 1000L
-        fun classify(status: Int) = when (status) { in 200..299 -> StreamStatus.OK; 401, 403, 451 -> StreamStatus.BLOCKED; else -> StreamStatus.OFFLINE }
+        private val PROBE_NANOS = TimeUnit.SECONDS.toNanos(8)
+        private val FORWARDS = setOf(301, 302, 303, 307, 308)
+        private val REFUSALS = setOf(401, 403, 451)
+        /** The Mac's AvailabilityPolicy.classify: only a real playlist counts as working. */
+        private fun classify(answer: Answer?, source: StreamSource) = when {
+            answer != null && answer.code in 200..299 && isPlaylist(answer.body) -> StreamStatus.OK
+            answer != null && answer.code in REFUSALS || source.labels.any { it.trim().equals("Geo-blocked", true) } -> StreamStatus.BLOCKED
+            else -> StreamStatus.OFFLINE
+        }
+        /** The Mac's AvailabilityPolicy.isValidPlaylist: the header, a stream or segment tag, and an address after it. */
+        private fun isPlaylist(body: String): Boolean {
+            val lines = body.removePrefix("\uFEFF").lines()
+            if (lines.first() != "#EXTM3U") return false
+            var expectsAddress = false
+            for (line in lines) {
+                if (line.startsWith("#EXT-X-STREAM-INF:") || line.startsWith("#EXTINF:")) expectsAddress = true
+                if (expectsAddress && line.isNotEmpty() && !line.startsWith("#") && line.none { it.isWhitespace() }) return true
+            }
+            return lines.any { it.startsWith("#EXT-X-I-FRAME-STREAM-INF:") && "URI=\"" in it }
+        }
     }
 }

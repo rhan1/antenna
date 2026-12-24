@@ -16,7 +16,7 @@ class AvailabilityStoreTest {
         try {
             for ((code, expected) in listOf(200 to StreamStatus.OK, 403 to StreamStatus.BLOCKED, 451 to StreamStatus.BLOCKED, 404 to StreamStatus.OFFLINE)) {
                 MockWebServer().use { server ->
-                    server.enqueue(MockResponse().setResponseCode(code).setBody("test")); server.start()
+                    server.enqueue(MockResponse().setResponseCode(code).setBody("#EXTM3U\n#EXTINF:3,\na.ts")); server.start()
                     val store = AvailabilityStore(root.resolve("s$code")); val channel = Channel("$code", "test", streams = listOf(StreamSource(server.url("/x.m3u8").toString())))
                     store.probe(listOf(channel)); withTimeout(10000) { store.updates.first { it > 0 } }
                     assertEquals(expected, store.availability(channel).first().status)
