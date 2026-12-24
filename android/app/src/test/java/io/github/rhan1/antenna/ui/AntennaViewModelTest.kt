@@ -82,6 +82,29 @@ class AntennaViewModelTest {
         model.toggleMute()
         assertTrue(engine.asksForSound)
     }
+    // playback-2 / tablet-10
+    @Test fun aChannelThatDiedWithoutANetworkComesBackOnce() {
+        playing()
+        network.push(down)
+        repeat(4) { engine.fails(connectionError()); pass(1) }
+        assertTrue(model.player.state.value.status is PlaybackStatus.Unavailable)
+        val before = engine.opened.size
+        pass(600); assertEquals(before, engine.opened.size)
+        network.push(wifi); pass(2)
+        assertEquals(before + 1, engine.opened.size)
+        engine.pictureArrives(); pass(60)
+        assertEquals(before + 1, engine.opened.size)
+    }
+
+    @Test fun openedBeforeTheNetworkIsReady() {
+        model.start(); network.push(down); model.play(channel)
+        repeat(4) { engine.fails(connectionError()); pass(1) }
+        pass(30)
+        val before = engine.opened.size
+        network.push(wifi); pass(2)
+        assertEquals(before + 1, engine.opened.size)
+    }
+
     // tablet-22
     @Test fun aRoutedSuccessIsSavedAsBlockedHereAndStillCountsAsWatched() {
         model.configureLaunch(muted = true, channelId = null)

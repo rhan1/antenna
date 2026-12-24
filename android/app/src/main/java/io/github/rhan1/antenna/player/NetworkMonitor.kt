@@ -12,6 +12,8 @@ import io.github.rhan1.antenna.core.NetworkPathSnapshot
 interface NetworkMonitor {
     fun start(onChange: (NetworkPathSnapshot) -> Unit)
     fun stop()
+    /** The app's one answer to "is there a network"; without one, no failure counts against a channel. */
+    fun isOnline(): Boolean = true
 }
 
 class SystemNetworkMonitor(context: Context) : NetworkMonitor {
@@ -19,6 +21,9 @@ class SystemNetworkMonitor(context: Context) : NetworkMonitor {
     private val handler = Handler(Looper.getMainLooper())
     private var callback: ConnectivityManager.NetworkCallback? = null
     private var generation = 0
+
+    override fun isOnline(): Boolean = hasInternet(connectivity.activeNetwork?.let(connectivity::getNetworkCapabilities))
+    private fun hasInternet(capabilities: NetworkCapabilities?) = capabilities?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
 
     override fun start(onChange: (NetworkPathSnapshot) -> Unit) {
         stop()
@@ -40,7 +45,7 @@ class SystemNetworkMonitor(context: Context) : NetworkMonitor {
                     NetworkCapabilities.TRANSPORT_LOWPAN to "lowpan",
                 )
                 transports.filter { capabilities?.hasTransport(it.first) == true }.forEach { interfaces.add(it.second) }
-                onChange(NetworkPathSnapshot(capabilities?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true, interfaces))
+                onChange(NetworkPathSnapshot(hasInternet(capabilities), interfaces))
             }
         }
         val listener = object : ConnectivityManager.NetworkCallback() {
@@ -51,6 +56,8 @@ class SystemNetworkMonitor(context: Context) : NetworkMonitor {
         }
         callback = listener
         connectivity.registerDefaultNetworkCallback(listener)
+        // Android stays silent when there is no network at all; say so, or its return would look like the first report.
+        publish()
     }
 
     override fun stop() {

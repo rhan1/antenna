@@ -75,6 +75,12 @@ class FeedRecoveryPolicyTest {
         assertEquals("the pause does not count as a freeze", emptyList<FeedRecoveryPolicy.Action>(), p.observe(FeedPhase.PLAYING, false, 62000))
         assertFalse(p.showsButton(62000))
     }
+    @Test fun testUnavailableReloadsOnceWhenTheNetworkReturns() {
+        val p = FeedRecoveryPolicy(); playing(p, 0); p.pathChanged(down, 1000)
+        p.observe(FeedPhase.UNAVAILABLE, false, 9000)
+        assertEquals(reload(1500), p.pathChanged(wifi, 10000))
+        assertEquals("only a return counts, not a change", emptyList<FeedRecoveryPolicy.Action>(), p.pathChanged(tunnel, 20000))
+    }
     @Test fun testFakeMonitorDeliversInjectedEvents() {
         val monitor = FakeNetworkMonitor(); val values = mutableListOf<NetworkPathSnapshot>()
         monitor.start { values.add(it) }; monitor.push(wifi); monitor.push(tunnel); assertEquals(listOf(wifi, tunnel), values)

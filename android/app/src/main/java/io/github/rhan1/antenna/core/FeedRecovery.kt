@@ -84,7 +84,13 @@ class FeedRecoveryPolicy {
         if (previous == null || previous == snapshot || !snapshot.satisfied) return emptyList()
         when (phase) {
             FeedPhase.LOADING, FeedPhase.PLAYING, FeedPhase.STALLED -> Unit
-            FeedPhase.IDLE, FeedPhase.PAUSED, FeedPhase.UNAVAILABLE -> return emptyList()
+            // Given up around a time without a network: once more now that it is back.
+            FeedPhase.UNAVAILABLE -> {
+                if (previous.satisfied) return emptyList()
+                lastPathReload = nowMs
+                return listOf(Action(settleDelay))
+            }
+            FeedPhase.IDLE, FeedPhase.PAUSED -> return emptyList()
         }
         val last = lastPathReload
         if (last != null && nowMs - last < debounce) return emptyList()
