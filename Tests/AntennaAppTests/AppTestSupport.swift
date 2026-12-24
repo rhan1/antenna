@@ -1,0 +1,285 @@
+// Shared helpers for tests of the real Mac app objects (AppModel, PlayerController, AppDelegate).
+//
+// - `AppSandbox`: a temporary data folder and defaults suite. `makeModel()` builds a muted AppModel with a fake
+//   network path; `launchApp(...)` runs the real AppDelegate launch, muted, its window outside every display.
+// - `FakeClock`: drives PlayerController's retries and reloads by hand. Its timers (20 s start, 15 s stall) stay real.
+// - `FakeNetworkPath`: pushes network changes. `LoopbackHLS`: a small video server on 127.0.0.1 that logs requests.
+// - `deadURL` refuses at once. `waitUntil` polls without blocking the main thread.
+//
+// No sound, no window on a display, no internet, nothing of the user's own settings.
+
+import AVFoundation
+import AntennaCore
+import AppKit
+import Network
+import XCTest
+@testable import Antenna
+
+let deadURL = URL(string: "http://127.0.0.1:1/dead.m3u8")!
+
+func testChannel(_ id: String, _ urls: URL...) -> Channel {
+    Channel(id: id, name: "Test \(id)", streams: urls.map { StreamSource(url: $0) })
+}
+
+/// Polls `condition` on the main actor; false when it did not become true within `seconds`.
+@MainActor
+func waitUntil(_ seconds: TimeInterval = 60, _ condition: () -> Bool) async -> Bool {
+    let deadline = Date().addingTimeInterval(seconds)
+    while !condition() {
+        if Date() >= deadline { return false }
+        try? await Task.sleep(nanoseconds: 20_000_000)
+    }
+    return true
+}
+
+// MARK: - The app
+
+@MainActor
+final class AppSandbox {
+    let folder: URL
+    let defaults: UserDefaults
+    let clock = FakeClock()
+    let network = FakeNetworkPath()
+    private var suite: String { folder.appendingPathComponent("defaults").path }
+    private var models: [AppModel] = []
+    /// NSApplication does not retain its delegate, and the app under test expects to live until the process ends.
+    private static var launched: [AppDelegate] = []
+
+    init() throws {
+        folder = FileManager.default.temporaryDirectory.appendingPathComponent("antenna-app-tests-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defaults = try XCTUnwrap(UserDefaults(suiteName: folder.appendingPathComponent("defaults").path))
+        NSApplication.shared.setActivationPolicy(.prohibited)
+        Offscreen.isOn = true
+    }
+
+    /// The app's own model and player with recovery running, on the fake clock and the fake network path.
+    func makeModel(channels: [Channel] = []) -> AppModel {
+        let model = AppModel(prefs: Preferences(defaults: defaults),
+                             store: CatalogStore(cacheDirectory: folder, fetcher: FailingFetcher()),
+                             schedule: ScheduleService(providers: []),
+                             logos: LogoCache(directory: folder.appendingPathComponent("Logos", isDirectory: true)),
+                             forceMuted: true,
+                             availabilityStore: AvailabilityStore(cacheDirectory: folder, isSelfTest: true))
+        model.isSelfTest = true
+        model.playerController.selfTest = true
+        model.setCatalogForTesting(Catalog(channels: channels))
+        useFakes(in: model.playerController)
+        models.append(model)
+        return model
+    }
+
+    /// The real launch: menus, player window and first channel, as `--self-test --offscreen --muted` does it.
+    func launchApp(channels: [Channel], start: String, pins: [String] = []) throws -> AppDelegate {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        let catalog = folder.appendingPathComponent("fixture-catalog.json")
+        try encoder.encode(Catalog(channels: channels)).write(to: catalog)
+        var options = LaunchOptions()
+        options.selfTestSeconds = 1_000_000 // the self-test ends the process when its time is up; never here
+        options.offscreen = true
+        options.muted = true
+        options.offlineCatalog = true
+        options.dataDir = folder.path
+        options.defaultsSuite = suite
+        options.regionFixtureCatalog = catalog.path
+        options.channel = start
+        options.seedPins = pins
+        let app = AppDelegate(options: options)
+        Self.launched.append(app)
+        app.applicationDidFinishLaunching(Notification(name: NSApplication.didFinishLaunchingNotification))
+        models.append(app.model)
+        return app
+    }
+
+    private func useFakes(in player: PlayerController) {
+        player.uptime = { [clock] in clock.now }
+        player.runLater = { [clock] in clock.schedule(after: $0, $1) }
+        player.startRecovery(monitor: network)
+    }
+
+    /// Stops playback, hides the off-screen windows and removes the folder.
+    func close() {
+        for model in models { model.stopPlayback() }
+        for window in NSApp.windows where window is PlayerWindow { window.orderOut(nil) }
+        try? FileManager.default.removeItem(at: folder)
+    }
+}
+
+/// Presses Cmd-`key` through the app's real main menu, in this process only.
+@MainActor
+func pressCommand(_ key: String) throws -> Bool {
+    let event = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0,
+        windowNumber: 0, context: nil, characters: key, charactersIgnoringModifiers: key, isARepeat: false, keyCode: 0))
+    return try XCTUnwrap(NSApp.mainMenu).performKeyEquivalent(with: event)
+}
+
+// MARK: - Fakes
+
+@MainActor
+final class FakeClock {
+    private(set) var now: TimeInterval = 1000
+    private var work: [(due: TimeInterval, item: DispatchWorkItem)] = []
+    /// Delayed work that is still going to run.
+    var pending: Int { work.filter { !$0.item.isCancelled }.count }
+
+    func schedule(after delay: TimeInterval, _ item: DispatchWorkItem) { work.append((now + delay, item)) }
+
+    /// Moves time forward and runs what falls due, in order.
+    func advance(by seconds: TimeInterval) {
+        let end = now + seconds
+        while let next = work.indices.filter({ work[$0].due <= end }).min(by: { work[$0].due < work[$1].due }) {
+            let (due, item) = work.remove(at: next)
+            now = max(now, due)
+            if !item.isCancelled { item.perform() }
+        }
+        now = end
+    }
+}
+
+final class FakeNetworkPath: NetworkPathMonitoring {
+    static let wifi = NetworkPathSnapshot(satisfied: true, interfaces: ["en0"])
+    static let vpn = NetworkPathSnapshot(satisfied: true, interfaces: ["en0", "utun4"])
+    static let down = NetworkPathSnapshot(satisfied: false, interfaces: [])
+    private var handler: (@Sendable (NetworkPathSnapshot) -> Void)?
+    func start(_ handler: @escaping @Sendable (NetworkPathSnapshot) -> Void) { self.handler = handler }
+    func stop() { handler = nil }
+
+    /// Reports a network change and returns once the player has seen it.
+    @MainActor func push(_ snapshot: NetworkPathSnapshot) async {
+        handler?(snapshot)
+        await Task { @MainActor in }.value
+    }
+}
+
+// MARK: - Local video
+
+/// Serves one silent 60 s test video at `/<name>/index.m3u8` for every name, on 127.0.0.1 only.
+final class LoopbackHLS: @unchecked Sendable {
+    private let listener: NWListener
+    private let files: [String: Data]
+    private let queue = DispatchQueue(label: "antenna.test-hls")
+    private let lock = NSLock()
+    private var log: [String] = []
+
+    static func start() async throws -> LoopbackHLS {
+        let server = try LoopbackHLS(files: await TestVideo.files())
+        for _ in 0..<250 where (server.listener.port?.rawValue ?? 0) == 0 { try await Task.sleep(nanoseconds: 20_000_000) }
+        guard (server.listener.port?.rawValue ?? 0) != 0 else { throw URLError(.cannotConnectToHost) }
+        return server
+    }
+
+    private init(files: [String: Data]) throws {
+        self.files = files
+        let parameters = NWParameters.tcp
+        parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
+        listener = try NWListener(using: parameters)
+        listener.newConnectionHandler = { [weak self] connection in
+            guard let self else { connection.cancel(); return }
+            connection.start(queue: self.queue)
+            self.receive(connection, Data())
+        }
+        listener.start(queue: queue)
+    }
+
+    func url(_ name: String) -> URL { URL(string: "http://127.0.0.1:\(listener.port!.rawValue)/\(name)/index.m3u8")! }
+    /// How often the playlist of `name` was asked for.
+    func playlistRequests(_ name: String) -> Int { lock.withLock { log.filter { $0 == "/\(name)/index.m3u8" }.count } }
+    func stop() { listener.cancel() }
+
+    private func receive(_ connection: NWConnection, _ buffer: Data) {
+        connection.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] data, _, done, error in
+            guard let self else { connection.cancel(); return }
+            let all = buffer + (data ?? Data())
+            if let end = all.range(of: Data("\r\n\r\n".utf8)) {
+                self.answer(connection, String(decoding: all[..<end.lowerBound], as: UTF8.self))
+            } else if done || error != nil { connection.cancel() } else { self.receive(connection, all) }
+        }
+    }
+
+    private func answer(_ connection: NWConnection, _ request: String) {
+        let lines = request.components(separatedBy: "\r\n")
+        let path = lines[0].split(separator: " ").dropFirst().first.map(String.init) ?? "/"
+        lock.withLock { log.append(path) }
+        let name = path.split(separator: "/").last.map(String.init) ?? ""
+        var status = "404 Not Found", body = Data(), extra = ""
+        if let file = files[name] {
+            (status, body) = ("200 OK", file)
+            // AVPlayer may ask for parts of a file.
+            if let range = lines.first(where: { $0.lowercased().hasPrefix("range: bytes=") }) {
+                let ends = range.dropFirst("range: bytes=".count).split(separator: "-", omittingEmptySubsequences: false)
+                if let from = ends.first.flatMap({ Int($0) }), from < file.count {
+                    let to = min(ends.last.flatMap { Int($0) } ?? file.count - 1, file.count - 1)
+                    if to >= from {
+                        (status, body) = ("206 Partial Content", file.subdata(in: from..<to + 1))
+                        extra = "Content-Range: bytes \(from)-\(to)/\(file.count)\r\n"
+                    }
+                }
+            }
+        }
+        let type = name.hasSuffix(".m3u8") ? "application/vnd.apple.mpegurl" : "video/mp4"
+        let head = "HTTP/1.1 \(status)\r\nContent-Type: \(type)\r\nContent-Length: \(body.count)\r\nAccept-Ranges: bytes\r\n\(extra)Connection: close\r\n\r\n"
+        connection.send(content: Data(head.utf8) + body, completion: .contentProcessed { _ in connection.cancel() })
+    }
+}
+
+/// Makes the test video once per test run with the system encoder, so no media file sits in the repository.
+private enum TestVideo {
+    private static let made = Task { try await make() }
+    static func files() async throws -> [String: Data] { try await made.value }
+
+    private final class Collector: NSObject, AVAssetWriterDelegate, @unchecked Sendable {
+        let lock = NSLock()
+        var initial = Data()
+        var segments: [Data] = []
+        func assetWriter(_ writer: AVAssetWriter, didOutputSegmentData data: Data, segmentType: AVAssetSegmentType) {
+            lock.withLock { if segmentType == .initialization { initial = data } else { segments.append(data) } }
+        }
+    }
+
+    private static func make() async throws -> [String: Data] {
+        let (seconds, fps, segment, width, height) = (60, 10, 2, 320, 180)
+        let writer = AVAssetWriter(contentType: .mpeg4Movie)
+        writer.outputFileTypeProfile = .mpeg4AppleHLS
+        writer.preferredOutputSegmentInterval = CMTime(value: CMTimeValue(segment), timescale: 1)
+        writer.initialSegmentStartTime = .zero
+        let collector = Collector()
+        writer.delegate = collector
+        let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
+            AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: width, AVVideoHeightKey: height,
+            AVVideoCompressionPropertiesKey: [AVVideoMaxKeyFrameIntervalKey: fps * segment, AVVideoAllowFrameReorderingKey: false]])
+        let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: [
+            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+            kCVPixelBufferWidthKey as String: width, kCVPixelBufferHeightKey as String: height])
+        writer.add(input)
+        guard writer.startWriting() else { throw writer.error ?? URLError(.cannotCreateFile) }
+        writer.startSession(atSourceTime: .zero)
+        for frame in 0..<seconds * fps {
+            while !input.isReadyForMoreMediaData {
+                guard writer.status == .writing else { throw writer.error ?? URLError(.cannotCreateFile) }
+                try await Task.sleep(nanoseconds: 2_000_000)
+            }
+            var made: CVPixelBuffer?
+            CVPixelBufferPoolCreatePixelBuffer(nil, adaptor.pixelBufferPool!, &made)
+            guard let buffer = made else { throw URLError(.cannotCreateFile) }
+            CVPixelBufferLockBaseAddress(buffer, [])
+            memset(CVPixelBufferGetBaseAddress(buffer)!, Int32(frame % 200 + 20), CVPixelBufferGetDataSize(buffer))
+            CVPixelBufferUnlockBaseAddress(buffer, [])
+            guard adaptor.append(buffer, withPresentationTime: CMTime(value: CMTimeValue(frame), timescale: CMTimeScale(fps))) else {
+                throw writer.error ?? URLError(.cannotCreateFile)
+            }
+        }
+        input.markAsFinished()
+        await writer.finishWriting()
+        guard writer.status == .completed else { throw writer.error ?? URLError(.cannotCreateFile) }
+        let (initial, segments) = collector.lock.withLock { (collector.initial, collector.segments) }
+        var playlist = "#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-TARGETDURATION:\(segment)\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXT-X-MAP:URI=\"init.mp4\"\n"
+        var files = ["init.mp4": initial]
+        for (index, data) in segments.enumerated() {
+            files["s\(index).m4s"] = data
+            playlist += "#EXTINF:\(segment).0,\ns\(index).m4s\n"
+        }
+        files["index.m3u8"] = Data((playlist + "#EXT-X-ENDLIST\n").utf8)
+        return files
+    }
+}
