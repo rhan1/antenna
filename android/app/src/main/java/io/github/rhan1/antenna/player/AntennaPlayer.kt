@@ -83,6 +83,9 @@ class AntennaPlayer(
     private val mutableState = MutableStateFlow(PlayerState())
     val state: StateFlow<PlayerState> = mutableState.asStateFlow()
     private var index = 0
+    /** The last address tried from here, and the refused ones that may still go through another country. */
+    private var lastDirect = 0
+    private val refused = ArrayDeque<Int>()
     private var routedAttempts = 0
     private var country: String? = null
     private var proxy: ProxyConfig? = null
@@ -134,7 +137,7 @@ class AntennaPlayer(
         generation++
         stallTracker.reset()
         routeJob?.cancel(); logJob?.cancel(); engine.stop(); updateClock(false)
-        elapsedMs = 0; index = 0; routedAttempts = 0; country = null; proxy = null; directStatus = null; reportedPlaying = false; routeLogged = false
+        elapsedMs = 0; index = 0; lastDirect = 0; refused.clear(); routedAttempts = 0; country = null; proxy = null; directStatus = null; reportedPlaying = false; routeLogged = false
         resetQuality()
         mutableState.value = PlayerState(channel = channel, status = PlaybackStatus.Loading, muted = state.value.muted)
         logJob = scope.launch {
@@ -208,7 +211,7 @@ class AntennaPlayer(
         routeJob = scope.launch {
             val found = try { withContext(parts.io) { router.proxyFor(cc) } } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
             if (requestGeneration != generation) return@launch
-            if (found == null) { unavailable(PlaybackPolicy.REGION, directStatus); return@launch }
+            if (found == null) { refused.clear(); routedAttempts = 2; nextAfterRoute(); return@launch }
             proxy = found
             try { startStream(router.httpClientFor(found)) } catch (_: Exception) { routedFailure() }
         }
@@ -216,9 +219,13 @@ class AntennaPlayer(
     private fun routedFailure() {
         val cc = country ?: return
         router.invalidate(cc)
-        val channel = state.value.channel ?: return
-        applyAction(PlaybackPolicy.decide(Route.Direct, directStatus, FailureKind.ROUTED, index, channel.streams.size, routedAttempts))
+        nextAfterRoute()
     }
+    private fun nextAfterRoute() {
+        val channel = state.value.channel ?: return
+        applyAction(PlaybackPolicy.decide(routeForRefused(channel), directStatus, FailureKind.ROUTED, lastDirect, channel.streams.size, routedAttempts, refused.isNotEmpty()))
+    }
+    private fun routeForRefused(channel: Channel): Route = if (refused.isEmpty()) Route.Direct else router.decide(channel, availability(channel), directStatus).route
     private fun handleError(error: PlaybackException) {
         if (released) return
         stallTracker.reset()
@@ -235,15 +242,14 @@ class AntennaPlayer(
         }
         if (country != null) { routedFailure(); return }
         val status = generateSequence(error as Throwable?) { it.cause }.filterIsInstance<HttpDataSource.InvalidResponseCodeException>().firstOrNull()?.responseCode
-        if (status in setOf(401, 403, 451)) directStatus = status
-        val decision = if (status in setOf(401, 403, 451)) router.decide(channel, availability(channel), status).route else Route.Direct
-        applyAction(PlaybackPolicy.decide(decision, status, if (status != null) FailureKind.HTTP else FailureKind.OTHER, index, channel.streams.size, routedAttempts), status)
+        if (status in PlaybackPolicy.REFUSALS) { directStatus = status; refused.addLast(index) }
+        applyAction(PlaybackPolicy.decide(routeForRefused(channel), status, if (status != null) FailureKind.HTTP else FailureKind.OTHER, lastDirect, channel.streams.size, routedAttempts, refused.isNotEmpty()), directStatus ?: status)
     }
     private fun applyAction(action: PlaybackAction, status: Int? = directStatus) {
         when (action) {
             is PlaybackAction.PlayDirect -> { index = action.index; country = null; mutableState.value = state.value.copy(status = PlaybackStatus.Loading, routedVia = null); startStream(directClient) }
-            is PlaybackAction.RouteThrough -> route(action.country)
-            PlaybackAction.NextStream -> { index++; mutableState.value = state.value.copy(status = PlaybackStatus.Loading); startStream(directClient) }
+            is PlaybackAction.RouteThrough -> { refused.removeFirstOrNull()?.let { index = it }; routedAttempts = 0; route(action.country) }
+            PlaybackAction.NextStream -> { index = ++lastDirect; country = null; proxy = null; routeLogged = false; mutableState.value = state.value.copy(status = PlaybackStatus.Loading, routedVia = null); startStream(directClient) }
             PlaybackAction.RetryRouted -> route(country ?: return)
             is PlaybackAction.Unavailable -> unavailable(action.message, status)
         }

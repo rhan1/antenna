@@ -17,11 +17,18 @@ internal object PlaybackPolicy {
     const val REGION = "Not available in your region"
     const val STREAM = "Stream unavailable"
 
-    fun decide(route: Route, status: Int?, kind: FailureKind, index: Int, count: Int, routedAttempts: Int): PlaybackAction = when {
-        kind == FailureKind.ROUTED -> if (routedAttempts < 2) PlaybackAction.RetryRouted else PlaybackAction.Unavailable(REGION)
+    val REFUSALS = setOf(401, 403, 451)
+
+    /**
+     * A refusal counts for one address, not for the channel: every address is tried from here ([index] is the last one tried)
+     * before a refused one goes through another country. [refused]: a refused address is still waiting for that.
+     */
+    fun decide(route: Route, status: Int?, kind: FailureKind, index: Int, count: Int, routedAttempts: Int, refused: Boolean = false): PlaybackAction = when {
+        kind == FailureKind.ROUTED && routedAttempts < 2 -> PlaybackAction.RetryRouted
         kind == FailureKind.NONE -> if (route is Route.ViaProxy) PlaybackAction.RouteThrough(route.country) else PlaybackAction.PlayDirect(index)
-        kind == FailureKind.HTTP && status in setOf(401, 403, 451) -> if (route is Route.ViaProxy) PlaybackAction.RouteThrough(route.country) else PlaybackAction.Unavailable(REGION)
         index + 1 < count -> PlaybackAction.NextStream
+        refused || (kind == FailureKind.HTTP && status in REFUSALS) -> if (route is Route.ViaProxy) PlaybackAction.RouteThrough(route.country) else PlaybackAction.Unavailable(REGION)
+        kind == FailureKind.ROUTED -> PlaybackAction.Unavailable(REGION)
         else -> PlaybackAction.Unavailable(STREAM)
     }
 }
