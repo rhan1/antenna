@@ -127,6 +127,23 @@ class AntennaPlayerTest {
         assertEquals(emptyList<Triple<String, Boolean, Int?>>(), reports)
     }
 
+    // tablet-17
+    @Test fun unpluggedHeadphonesMuteAndThePictureGoesOn() {
+        val player = player(); player.play(channel("a")); engine.pictureArrives()
+        engine.headphonesUnplugged()
+        assertTrue(player.state.value.muted)
+        assertEquals(0f, engine.volume)
+        assertTrue(player.state.value.isPlaying)
+    }
+    @Test fun unpluggedHeadphonesMuteAWallTileToo() {
+        val player = player(tile = true); player.play(channel("a")); engine.pictureArrives()
+        player.setMuted(false)
+        engine.headphonesUnplugged()
+        assertTrue(player.state.value.muted)
+        assertEquals(0f, engine.volume)
+        assertTrue(player.state.value.isPlaying)
+    }
+
     // helpers
     /** The heights the library's real selector lets the player choose from on a line of [bitsPerSecond]. */
     private fun offered(bitsPerSecond: Long): List<Int> {

@@ -114,7 +114,7 @@ class AntennaPlayer(
     init {
         resetQuality()
         engine.setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), !tile)
-        if (tile) setMuted(true)
+        setMuted(tile)
         engine.addListener(object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 updateClock(isPlaying)
@@ -122,6 +122,10 @@ class AntennaPlayer(
                 goodPlayJob?.cancel()
                 goodPlayJob = if (isPlaying) scope.launch { delay(PlaybackPolicy.GOOD_PLAY); retries = 0 } else null
                 mutableState.value = state.value.copy(isPlaying = isPlaying)
+            }
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                // Headphones gone: the library has paused; go on without sound, never through the speaker.
+                if (!playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY) { setMuted(true); engine.playWhenReady = true }
             }
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (tile && playbackState == Player.STATE_BUFFERING && stallTracker.onBuffering(engine.playWhenReady)) onStall?.invoke()
@@ -294,6 +298,7 @@ class AntennaPlayer(
     }
     fun setMuted(muted: Boolean) {
         if (released) return
+        engine.setHandleAudioBecomingNoisy(!muted)
         engine.volume = if (muted) 0f else 1f; mutableState.value = state.value.copy(muted = muted)
     }
     fun stop() {
