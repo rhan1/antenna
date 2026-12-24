@@ -175,6 +175,14 @@ class AntennaPlayerTest {
         assertEquals("never saved as offline", emptyList<Any>(), reports.filter { !it.second })
     }
 
+    // tablet-22
+    @Test fun aRoutedSuccessSaysThatItIsBlockedHere() {
+        routing = true; saved = StreamStatus.BLOCKED
+        player().play(channel("a")); pass(0)
+        engine.pictureArrives()
+        assertEquals(listOf(Triple("test", true, 403)), reports)
+    }
+
     // helpers
     /** The heights the library's real selector lets the player choose from on a line of [bitsPerSecond]. */
     private fun offered(bitsPerSecond: Long): List<Int> {

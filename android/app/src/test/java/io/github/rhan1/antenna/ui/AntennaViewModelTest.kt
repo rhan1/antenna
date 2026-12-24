@@ -1,0 +1,60 @@
+package io.github.rhan1.antenna.ui
+
+import io.github.rhan1.antenna.core.Channel
+import io.github.rhan1.antenna.core.NetworkPathSnapshot
+import io.github.rhan1.antenna.core.StreamSource
+import io.github.rhan1.antenna.core.StreamStatus
+import io.github.rhan1.antenna.player.*
+import io.github.rhan1.antenna.routing.AppStreamRouter
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestCoroutineScheduler
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Assert.*
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+/** Runs the app's real view model, player, recovery rule and saved results on a fake clock. */
+@OptIn(ExperimentalCoroutinesApi::class)
+class AntennaViewModelTest {
+    @get:Rule val folder = TemporaryFolder()
+    private val clock = TestCoroutineScheduler()
+    private val engine = FakeEngine { clock.currentTime }
+    private val network = FakeNetwork()
+    private lateinit var model: AntennaViewModel
+    private val channel = Channel("test", "Test", country = "US", streams = listOf(StreamSource("a")))
+    private val wifi = NetworkPathSnapshot(true, listOf("wifi"))
+    private val down = NetworkPathSnapshot(false, emptyList())
+
+    private class FakeNetwork : NetworkMonitor {
+        private var handler: ((NetworkPathSnapshot) -> Unit)? = null
+        override fun start(onChange: (NetworkPathSnapshot) -> Unit) { handler = onChange }
+        override fun stop() { handler = null }
+        fun push(snapshot: NetworkPathSnapshot) { handler?.invoke(snapshot) }
+    }
+
+    @Before fun begin() {
+        Dispatchers.setMain(StandardTestDispatcher(clock))
+        val application = TestApplication(folder.root)
+        // The country lookup goes to a closed port on this machine, never to the internet.
+        model = AntennaViewModel(application, network, engine.parts) { AppStreamRouter(application, it, countryUrl = "http://127.0.0.1:1/") }
+    }
+    @After fun end() { model.release(); Dispatchers.resetMain() }
+    private fun pass(seconds: Long) { clock.advanceTimeBy(seconds * 1000); clock.runCurrent() }
+    private fun playing() { model.start(); network.push(wifi); model.play(channel); engine.pictureArrives(); pass(15) }
+
+    // tablet-22
+    @Test fun aRoutedSuccessIsSavedAsBlockedHereAndStillCountsAsWatched() {
+        model.configureLaunch(muted = true, channelId = null)
+        model.start(); model.play(channel)
+        model.notePlayback("test", true, 403)
+        assertEquals(StreamStatus.BLOCKED, model.repository.availability.availability(channel).single().status)
+        assertEquals("test", model.prefs.lastChannelId)
+        assertEquals("test", model.prefs.recents.recents.value.first())
+    }
+}

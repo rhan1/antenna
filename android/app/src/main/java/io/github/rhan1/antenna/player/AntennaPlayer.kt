@@ -64,6 +64,7 @@ class AntennaPlayer(
     context: Context,
     private val router: StreamRouter,
     private val availability: (Channel) -> List<StreamAvailability>,
+    /** A success with a status: the picture came through another country, the channel itself is blocked here. */
     private val onPlaybackResult: (channelId: String, succeeded: Boolean, httpStatus: Int?) -> Unit,
     private val scope: CoroutineScope,
     private val tile: Boolean = false,
@@ -140,7 +141,7 @@ class AntennaPlayer(
                         AntennaLog.route(country!!, proxy!!.host, directStatus)
                         routeLogged = true
                     }
-                    if (!reportedPlaying) { reportedPlaying = true; if (!tile) onPlaybackResult(channel.id, true, null) }
+                    if (!reportedPlaying) { reportedPlaying = true; if (!tile) onPlaybackResult(channel.id, true, if (country != null) directStatus ?: 403 else null) }
                 }
             }
             override fun onPlayerError(error: PlaybackException) { handleError(error) }
