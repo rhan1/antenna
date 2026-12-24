@@ -103,7 +103,7 @@ class AntennaViewModel @JvmOverloads constructor(application: Application, priva
                 if (started && !released && !wallOpen) mutableCurrent.value?.let {
                     recovery.automaticReloadRan()
                     sampledPosition = null
-                    player.play(it)
+                    player.play(it, automatic = true)
                     observeRecovery()
                 }
             }

@@ -57,4 +57,16 @@ class AntennaViewModelTest {
         assertEquals("test", model.prefs.lastChannelId)
         assertEquals("test", model.prefs.recents.recents.value.first())
     }
+
+    // tablet-23
+    @Test fun theAutomaticReloadKeepsTheSofterPictureAndAPickDoesNot() {
+        playing()
+        fun fixed() = engine.selector.parameters.forceHighestSupportedBitrate
+        assertTrue(fixed())
+        engine.runsDry(); pass(9)
+        assertEquals(2, engine.opened.size)
+        assertFalse(fixed())
+        model.play(channel)
+        assertTrue(fixed())
+    }
 }

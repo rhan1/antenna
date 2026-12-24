@@ -107,6 +107,8 @@ class AntennaPlayer(
     private var elapsedMs = 0L
     private var playingSince: Long? = null
     private var capHeight: Int? = null
+    /** The line stalled at full quality: the picture may adapt until the owner picks or reloads. */
+    private var softened = false
     var onStall: (() -> Unit)? = null
     private val tileCaps = TilePlaybackCaps()
     private val stallTracker = TileStallTracker()
@@ -130,7 +132,9 @@ class AntennaPlayer(
                 if (!playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY) { setMuted(true); engine.playWhenReady = true }
             }
             override fun onPlaybackStateChanged(playbackState: Int) {
-                if (tile && playbackState == Player.STATE_BUFFERING && stallTracker.onBuffering(engine.playWhenReady)) onStall?.invoke()
+                if (playbackState == Player.STATE_BUFFERING && stallTracker.onBuffering(engine.playWhenReady)) {
+                    if (tile) onStall?.invoke() else soften()
+                }
                 if (playbackState == Player.STATE_READY) {
                     val channel = state.value.channel ?: return
                     startTimer?.cancel(); startTimer = null
@@ -149,8 +153,10 @@ class AntennaPlayer(
         })
     }
 
-    fun play(channel: Channel) {
+    /** [automatic]: the app starts the same channel again by itself, so a softened picture stays soft. */
+    fun play(channel: Channel, automatic: Boolean = false) {
         if (released) return
+        if (!automatic) softened = false
         generation++
         stallTracker.reset()
         routeJob?.cancel(); retryJob?.cancel(); startTimer?.cancel(); startTimer = null; logJob?.cancel(); engine.stop(); updateClock(false)
@@ -173,8 +179,14 @@ class AntennaPlayer(
     private fun resetQuality() {
         capHeight = null
         tileCaps.resetDecoder()
-        selector.setParameters(selector.buildUponParameters().setForceHighestSupportedBitrate(!tile).clearViewportSizeConstraints().clearVideoSizeConstraints().setExceedVideoConstraintsIfNecessary(true).setTrackTypeDisabled(C.TRACK_TYPE_TEXT, !captions))
+        selector.setParameters(selector.buildUponParameters().setForceHighestSupportedBitrate(!tile && !softened).clearViewportSizeConstraints().clearVideoSizeConstraints().setExceedVideoConstraintsIfNecessary(true).setTrackTypeDisabled(C.TRACK_TYPE_TEXT, !captions))
         applyTileCaps()
+    }
+    private fun soften() {
+        if (softened) return
+        softened = true
+        AntennaLog.event("quality adapts after a stall")
+        selector.setParameters(selector.buildUponParameters().setForceHighestSupportedBitrate(false))
     }
     private fun applyTileCaps() {
         if (!tile) return

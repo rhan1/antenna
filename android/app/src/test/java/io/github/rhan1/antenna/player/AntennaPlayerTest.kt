@@ -183,6 +183,16 @@ class AntennaPlayerTest {
         assertEquals(listOf(Triple("test", true, 403)), reports)
     }
 
+    // tablet-23
+    @Test fun fullQualityUntilAStallThenThePictureMayAdapt() {
+        val player = player(); player.play(channel("a")); engine.pictureArrives()
+        assertEquals("starts at full quality and cannot step down", listOf(2160), offered(2_000_000))
+        engine.runsDry()
+        assertEquals("after a stall every quality is available", listOf(2160, 1080, 540), offered(2_000_000))
+        player.play(channel("b"))
+        assertEquals("a new pick starts at full quality again", listOf(2160), offered(2_000_000))
+    }
+
     // helpers
     /** The heights the library's real selector lets the player choose from on a line of [bitsPerSecond]. */
     private fun offered(bitsPerSecond: Long): List<Int> {
@@ -193,6 +203,7 @@ class AntennaPlayerTest {
             override fun removeEventListener(eventListener: BandwidthMeter.EventListener) {}
         })
         selectorReady = true
+        engine.selector.onParametersActivated(engine.selector.parameters) // the engine does this before every selection
         val formats = listOf(540 to 1_000_000, 1080 to 5_000_000, 2160 to 16_000_000).map { (height, bitrate) ->
             Format.Builder().setId("$height").setSampleMimeType(MimeTypes.VIDEO_H264).setWidth(height * 16 / 9).setHeight(height)
                 .setLanguage("en").setAverageBitrate(bitrate).setPeakBitrate(bitrate).build()
