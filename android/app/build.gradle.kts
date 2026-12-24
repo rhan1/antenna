@@ -78,6 +78,8 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+    // The unit tests run the real player and view model; Android's own classes answer with empty values there.
+    testOptions { unitTests.isReturnDefaultValues = true }
     packaging {
         resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
     }

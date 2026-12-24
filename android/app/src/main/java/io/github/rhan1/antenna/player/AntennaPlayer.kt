@@ -15,13 +15,16 @@ import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import io.github.rhan1.antenna.AntennaLog
 import io.github.rhan1.antenna.core.Channel
 import io.github.rhan1.antenna.core.StreamAvailability
+import io.github.rhan1.antenna.core.StreamSource
 import io.github.rhan1.antenna.routing.ProxyConfig
 import io.github.rhan1.antenna.routing.Route
 import io.github.rhan1.antenna.routing.StreamRouter
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -44,6 +47,18 @@ sealed interface PlaybackStatus {
 
 data class PlayerState(val channel: Channel? = null, val status: PlaybackStatus = PlaybackStatus.Idle, val height: Int? = null, val codec: String? = null, val muted: Boolean = false, val routedVia: String? = null, val isPlaying: Boolean = false)
 
+/** What a unit test replaces: the library engine, its media source, the clock and the thread for proxy lookups. */
+@androidx.annotation.OptIn(UnstableApi::class)
+class PlayerParts(
+    val engine: ((DefaultTrackSelector) -> ExoPlayer)? = null,
+    val source: (OkHttpClient, StreamSource) -> MediaSource = { client, stream ->
+        val factory = OkHttpDataSource.Factory(client).setDefaultRequestProperties(stream.httpHeaders)
+        DefaultMediaSourceFactory(factory).createMediaSource(MediaItem.fromUri(stream.url))
+    },
+    val now: () -> Long = SystemClock::elapsedRealtime,
+    val io: CoroutineDispatcher = Dispatchers.IO,
+)
+
 @androidx.annotation.OptIn(UnstableApi::class)
 class AntennaPlayer(
     context: Context,
@@ -54,9 +69,10 @@ class AntennaPlayer(
     private val tile: Boolean = false,
     private val directClient: OkHttpClient = newDirectPlaybackClient(),
     val audioTap: TileAudioTap? = null,
+    private val parts: PlayerParts = PlayerParts(),
 ) {
     private val selector = DefaultTrackSelector(context)
-    private val engine = ExoPlayer.Builder(context, (if (tile && audioTap != null) audioTap.renderersFactory(context) else DefaultRenderersFactory(context)).setEnableDecoderFallback(true))
+    private val engine = parts.engine?.invoke(selector) ?: ExoPlayer.Builder(context, (if (tile && audioTap != null) audioTap.renderersFactory(context) else DefaultRenderersFactory(context)).setEnableDecoderFallback(true))
         .setTrackSelector(selector)
         .apply {
             if (tile) setLoadControl(DefaultLoadControl.Builder()
@@ -180,8 +196,7 @@ class AntennaPlayer(
         val channel = state.value.channel ?: return
         val source = channel.streams.getOrNull(index) ?: return
         stallTracker.reset()
-        val factory = OkHttpDataSource.Factory(client).setDefaultRequestProperties(source.httpHeaders)
-        engine.setMediaSource(DefaultMediaSourceFactory(factory).createMediaSource(MediaItem.fromUri(source.url)))
+        engine.setMediaSource(parts.source(client, source))
         engine.prepare()
         engine.playWhenReady = true
     }
@@ -191,7 +206,7 @@ class AntennaPlayer(
         val requestGeneration = generation
         routeJob?.cancel()
         routeJob = scope.launch {
-            val found = try { withContext(Dispatchers.IO) { router.proxyFor(cc) } } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
+            val found = try { withContext(parts.io) { router.proxyFor(cc) } } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
             if (requestGeneration != generation) return@launch
             if (found == null) { unavailable(PlaybackPolicy.REGION, directStatus); return@launch }
             proxy = found
@@ -242,8 +257,8 @@ class AntennaPlayer(
         if (!tile) state.value.channel?.let { onPlaybackResult(it.id, false, status) }
     }
     private fun updateFormat() { val f = engine.videoFormat; mutableState.value = state.value.copy(height = f?.height?.takeIf { it > 0 }, codec = f?.sampleMimeType) }
-    private fun updateClock(playing: Boolean) { val now = SystemClock.elapsedRealtime(); playingSince?.let { elapsedMs += now - it }; playingSince = if (playing) now else null }
-    private fun elapsedNow(): Long = elapsedMs + (playingSince?.let { SystemClock.elapsedRealtime() - it } ?: 0)
+    private fun updateClock(playing: Boolean) { val now = parts.now(); playingSince?.let { elapsedMs += now - it }; playingSince = if (playing) now else null }
+    private fun elapsedNow(): Long = elapsedMs + (playingSince?.let { parts.now() - it } ?: 0)
     /** Position on the stream's own clock: a live window slides, so its start within the period is added back. */
     fun streamPositionMs(): Long {
         val timeline = engine.currentTimeline
