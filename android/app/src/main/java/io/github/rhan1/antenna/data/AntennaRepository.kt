@@ -24,6 +24,7 @@ class AntennaRepository(context: Context) {
     private var popular = PopularityCatalog()
     private val mutableCatalog = MutableStateFlow(Catalog(Seed.channels))
     val catalog: StateFlow<Catalog> = mutableCatalog
+    @Volatile private var lookup = ChannelLookup(Seed.channels)
     private val mutableDirectory = MutableStateFlow(DirectoryData())
     val directory: StateFlow<DirectoryData> = mutableDirectory
     private val mutableIndex = MutableStateFlow(DirectoryIndex.build(Seed.channels, DirectoryData(), emptyList()))
@@ -45,6 +46,7 @@ class AntennaRepository(context: Context) {
         val index = snapshot.index
         mutableDirectory.value = snapshot.directory
         mutableIndex.value = index
+        lookup = ChannelLookup(snapshot.catalog.channels)
         mutableCatalog.value = snapshot.catalog
     }
     suspend fun start() {
@@ -120,5 +122,18 @@ class AntennaRepository(context: Context) {
         val rows = filtered(filter.copy(language = null, searchText = ""), prefs.favorites.value, false)
         return rows.flatMap { directory.value.details[it.id]?.languages.orEmpty().distinctBy { language -> language.code } }.groupBy { it.code }.map { (code, values) -> FilterOption(values.first().name, code, values.size) }.sortedWith(compareBy(naturalNameComparator) { it.name })
     }
-    fun channel(id: String): Channel? = catalog.value.channels.firstOrNull { it.id == id } ?: catalog.value.channels.firstOrNull { Seed.catalogKey(it.id) == id || Seed.catalogKey(id) == it.id }
+    fun channel(id: String): Channel? = lookup.find(id)
+}
+
+/** Finds a channel by its id, or by the id the same channel has in the other list (offline seed or catalog), without walking the list. */
+internal class ChannelLookup(channels: List<Channel>) {
+    private val byId = HashMap<String, Channel>(channels.size * 2)
+    private val byCatalogKey = HashMap<String, Channel>()
+    init {
+        for (channel in channels) {
+            byId.putIfAbsent(channel.id, channel)
+            Seed.catalogKey(channel.id)?.let { byCatalogKey.putIfAbsent(it, channel) }
+        }
+    }
+    fun find(id: String): Channel? = byId[id] ?: byCatalogKey[id] ?: Seed.catalogKey(id)?.let(byId::get)
 }

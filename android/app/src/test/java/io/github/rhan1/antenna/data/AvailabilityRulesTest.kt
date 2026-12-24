@@ -1,6 +1,7 @@
 package io.github.rhan1.antenna.data
 
 import io.github.rhan1.antenna.core.Channel
+import io.github.rhan1.antenna.core.Seed
 import io.github.rhan1.antenna.core.StreamSource
 import io.github.rhan1.antenna.core.StreamStatus
 import java.io.File
@@ -91,6 +92,7 @@ class AvailabilityRulesTest {
         val store = store(); val row = channel("row", "/ok"); val hotel = channel("hotel", "/login")
         store.probe(listOf(row, hotel)); pass(120_000)
         store.recordPlayback("row", false, 404)
+        store.save()
         assertEquals("nothing asked without a network", emptyList<String>(), asked.toList())
         assertEquals(StreamStatus.UNKNOWN, store.status(row)); assertEquals(StreamStatus.UNKNOWN, store.status(hotel))
         assertEquals("nothing saved", StreamStatus.UNKNOWN, store().status(row))
@@ -121,5 +123,67 @@ class AvailabilityRulesTest {
         assertEquals("second failure", StreamStatus.OFFLINE, store.status(row)); assertEquals(2, asked.count { it == "/x" })
         assertEquals("recovered", StreamStatus.OK, store.status(back))
         assertEquals("labeled geo-blocked, as on the Mac", StreamStatus.BLOCKED, store.status(geo))
+    }
+
+    // tablet-18: 12,109 saved results, then a check every two seconds for ten minutes
+    @Test fun writesAtMostOnceEveryTenSeconds() {
+        everyPath = 200 to playlist
+        val rows = (0 until 12_109).map { channel("channel-number-$it.example@SD", "/live/$it/index.m3u8") }
+        val dir = root.resolve("store").apply { mkdirs() }
+        dir.resolve("availability.json").writeText(rows.joinToString(",", "{", "}") {
+            "\"${it.id}\":{\"status\":\"OK\",\"checkedAt\":$start,\"url\":\"${it.streams[0].url}\",\"probed\":true}" })
+        val size = dir.resolve("availability.json").length()
+        val store = store()
+        repeat(300) { store.probe(listOf(channel("new$it", "/new/$it"))); pass(2_000) }
+        println("BYTES ten minutes, 300 checks, file of $size bytes: ${store.bytesWritten}")
+        assertEquals(300, asked.size)
+        assertTrue("at most 60 writes, wrote ${store.bytesWritten / size}", store.bytesWritten <= 61 * (size + 60_000))
+        store.save()
+        assertEquals("saved when the app stops", StreamStatus.OK, store().status(channel("new299", "/new/299")))
+    }
+
+    @Test fun announcesAtMostOnceASecond() {
+        everyPath = 200 to playlist
+        val store = store()
+        store.probe((0 until 200).map { channel("c$it", "/$it") }); pass(5_000)
+        assertEquals(200, asked.size)
+        assertTrue("announced ${store.updates.value} times", store.updates.value in 1..2)
+        assertEquals(StreamStatus.OK, store.status(channel("c199", "/199")))
+    }
+
+    // tablet-18, speed-6
+    @Test fun checksRestWhileTheGuideIsNotShown() {
+        everyPath = 200 to playlist
+        val store = store(); val rows = (0 until 50).map { channel("c$it", "/$it") }
+        store.setGuideShown(false); store.prioritize(rows); pass(60_000)
+        assertEquals("asked while hidden", 0, asked.size)
+        store.setGuideShown(true); pass(1_000)
+        assertEquals(50, asked.size)
+    }
+
+    // speed-6
+    @Test fun qualityBackToAnyEmptiesTheQueue() {
+        everyPath = 200 to playlist
+        val store = store(); val rows = (0 until 50).map { channel("c$it", "/$it") }
+        store.setPaused(true)
+        store.probe(rows.take(3)); store.prioritize(rows); store.prioritize(emptyList())
+        store.setPaused(false); pass(60_000)
+        assertEquals("only the rows on screen", listOf("/0", "/1", "/2"), asked.sorted())
+    }
+
+    // tablet-18: the main screen looks up about 35 channels at each redraw
+    @Test fun channelLookupDoesNotWalkTheList() {
+        val rows = Seed.channels.take(1) + (0 until 12_000).map { channel("c$it", "/$it") } + channel("BloombergTV.us@Asia", "/asia")
+        var walked = 0
+        val lookup = ChannelLookup(object : AbstractList<Channel>() {
+            override val size get() = rows.size
+            override fun get(index: Int): Channel { walked++; return rows[index] }
+        })
+        walked = 0
+        assertSame(rows[12_000], lookup.find("c11999"))
+        assertSame("offline id", rows.last(), lookup.find("bloomberg-asia"))
+        assertSame("catalog id", rows[0], lookup.find("BloombergTV.us@US"))
+        assertNull(lookup.find("unknown"))
+        assertEquals("rows walked", 0, walked)
     }
 }

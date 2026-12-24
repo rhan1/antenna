@@ -25,7 +25,7 @@ class AvailabilityStoreTest {
                     store.probe(listOf(channel)); withTimeout(10000) { store.updates.first { it > 0 } }
                     assertEquals(if (expected == StreamStatus.OK) expected else StreamStatus.UNKNOWN, store.availability(channel).first().status)
                     // A restart keeps the first failure.
-                    time += 30_000; store = store()
+                    store.save(); time += 30_000; store = store()
                     store.probe(listOf(channel)); if (expected != StreamStatus.OK) withTimeout(10000) { store.updates.first { it > 0 } }
                     assertEquals(expected, store.availability(channel).first().status)
                 }

@@ -52,6 +52,7 @@ class QualityFilterTest {
                 val store = AvailabilityStore(root.resolve("new"))
                 store.probe(listOf(channel)); withTimeout(10000) { store.updates.first { it > 0 } }
                 assertEquals(1080, store.verifiedLines(channel))
+                store.save()
                 assertEquals(1080, AvailabilityStore(root.resolve("new")).verifiedLines(channel))
                 store.retainChannels(emptyList()); assertNull(store.verifiedLines(channel))
             }

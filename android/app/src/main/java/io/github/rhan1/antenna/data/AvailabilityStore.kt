@@ -26,7 +26,7 @@ class AvailabilityStore(filesDir: File, client: OkHttpClient = Http.client, priv
     private data class Task(val key: String, val source: StreamSource)
     private val file = File(filesDir, "availability.json")
     private val json = Json { ignoreUnknownKeys = true }
-    private val records = runCatching { json.decodeFromString<Map<String, Record>>(file.readText()) }.getOrDefault(emptyMap()).toMutableMap()
+    private val records = runCatching { json.decodeFromString<Map<String, Record>>(file.readText()) }.getOrDefault(emptyMap()).let { ConcurrentHashMap(it) }
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
     private val hosts = ConcurrentHashMap<String, Mutex>()
     private val probeClient = client.newBuilder().followRedirects(false).cookieJar(okhttp3.CookieJar.NO_COOKIES).build()
@@ -42,15 +42,49 @@ class AvailabilityStore(filesDir: File, client: OkHttpClient = Http.client, priv
     private var wake: Job? = null
     private var workers = 0
     @Volatile private var paused = false
+    private var guideShown = true
+    private var unsaved = false
+    private var saveJob: Job? = null
+    private var announceJob: Job? = null
+    private var announcedAt = 0L
+    private val writing = Any()
+    internal var bytesWritten = 0L
     /** Instrumented tests freeze background probing so the list they check does not change underneath them. */
     fun setPaused(value: Boolean) {
         synchronized(this) { paused = value }
         if (!value) enqueue(emptyList(), false)
     }
+    /** The checks rest in full screen, on the wall and while the app is not visible; what is queued waits. */
+    fun setGuideShown(value: Boolean) {
+        synchronized(this) { guideShown = value }
+        startWorkers()
+    }
     private var validUrls: Map<String, String>? = null
     private fun key(channel: Channel, index: Int) = if (index == 0) channel.id else "${channel.id}|${channel.streams[index].url}"
-    @Synchronized private fun persist() { runCatching { file.parentFile?.mkdirs(); file.writeText(json.encodeToString(records)) }; mutableUpdates.value++ }
-    @Synchronized private fun current(id: String, url: String? = null): Record? = records[id]?.takeIf {
+    /** Results stay in memory: the screen hears of them at most once a second, the file is written at most once every ten. */
+    @Synchronized private fun changed() {
+        unsaved = true
+        if (saveJob == null) saveJob = scope.launch { delay(SAVE_EVERY); synchronized(this@AvailabilityStore) { saveJob = null }; save() }
+        if (announceJob != null) return
+        val wait = (announcedAt + ANNOUNCE_EVERY - now()).coerceIn(0, ANNOUNCE_EVERY)
+        if (wait == 0L) announce() else announceJob = scope.launch { delay(wait); announce() }
+    }
+    @Synchronized private fun announce() { announceJob = null; announcedAt = now(); mutableUpdates.value++ }
+    /** Writes what is not saved yet, without holding up the rows that are being drawn. */
+    internal fun save(): Unit = synchronized(writing) {
+        val copy = synchronized(this) { if (!unsaved) return; unsaved = false; HashMap(records) }
+        try {
+            val bytes = json.encodeToString<Map<String, Record>>(copy).toByteArray()
+            file.parentFile?.mkdirs()
+            val temporary = File(file.path + ".tmp")
+            temporary.writeBytes(bytes)
+            if (!temporary.renameTo(file)) throw IOException("availability not saved")
+            bytesWritten += bytes.size
+        } catch (_: IOException) { synchronized(this) { unsaved = true } }
+    }
+    /** The app is being left: save now, off the main thread. */
+    fun flush() { scope.launch { save() } }
+    private fun current(id: String, url: String? = null): Record? = records[id]?.takeIf {
         now() - it.checkedAt < TTL && (url == null || it.url == null || it.url == url)
     }
     fun availability(channel: Channel): List<StreamAvailability> = channel.streams.mapIndexed { index, source ->
@@ -64,8 +98,8 @@ class AvailabilityStore(filesDir: File, client: OkHttpClient = Http.client, priv
         return !routingActive || StreamStatus.BLOCKED !in statuses
     }
     fun probe(channels: List<Channel>) = enqueue(channels, false)
+    /** The whole Quality queue: an empty list ends it. Rows on screen keep their own place in the other queue. */
     @Synchronized fun prioritize(channels: List<Channel>) {
-        high.forEach { (key, task) -> normal[key] = task }
         high.clear()
         enqueue(channels, true)
     }
@@ -80,25 +114,25 @@ class AvailabilityStore(filesDir: File, client: OkHttpClient = Http.client, priv
             val id = key(channel, index)
             if (needsCheck(id, source, priority)) {
                 val task = Task(id, source)
-                if (priority) { normal.remove(id); high[id] = task } else if (id !in high) normal[id] = task
+                if (priority) high[id] = task else normal[id] = task
             }
         } }
         startWorkers()
     }
     @Synchronized private fun startWorkers() {
-        if (paused) return
+        if (paused || !guideShown) return
         while (workers < 4 && (high.isNotEmpty() || normal.isNotEmpty() || confirm.isNotEmpty())) { workers++; scope.launch { work() } }
     }
     private fun nextTask(): Task? {
         val queue = if (confirm.isNotEmpty() && confirmAt(confirm.keys.first()) <= now()) confirm else if (high.isNotEmpty()) high else normal
         val first = queue.entries.firstOrNull() ?: return null
-        queue.remove(first.key); running.add(first.key)
+        high.remove(first.key); normal.remove(first.key); confirm.remove(first.key); running.add(first.key)
         return first.value
     }
     /** Work is left but cannot be done yet: look again when the second check is due, or every few seconds without a network. */
     private fun wakeLater(connected: Boolean) {
         if (!connected) silentUntil.clear()
-        if (paused || wake != null || (high.isEmpty() && normal.isEmpty() && confirm.isEmpty())) return
+        if (paused || !guideShown || wake != null || (high.isEmpty() && normal.isEmpty() && confirm.isEmpty())) return
         val wait = if (!connected) NETWORK_RETRY else (confirmAt(confirm.keys.firstOrNull() ?: return) - now()).coerceIn(0, CONFIRM)
         wake = scope.launch { delay(wait); synchronized(this@AvailabilityStore) { wake = null }; startWorkers() }
     }
@@ -106,7 +140,7 @@ class AvailabilityStore(filesDir: File, client: OkHttpClient = Http.client, priv
         while (true) {
             val connected = online()
             val task = synchronized(this) {
-                val next = if (paused || !connected) null else nextTask()
+                val next = if (paused || !guideShown || !connected) null else nextTask()
                 if (next == null) { workers--; wakeLater(connected) }
                 next
             } ?: return
@@ -137,7 +171,7 @@ class AvailabilityStore(filesDir: File, client: OkHttpClient = Http.client, priv
             }
             else -> Record(status, at, false, resolution, task.source.url, true)
         }
-        persist()
+        changed()
     }
     /** Follows up to five forwards by hand, so that each address waits its turn at its own host; eight seconds of network time in all. */
     private suspend fun fetch(source: StreamSource): Answer {
@@ -176,7 +210,7 @@ class AvailabilityStore(filesDir: File, client: OkHttpClient = Http.client, priv
         high.entries.removeAll { (key, task) -> valid[key] != task.source.url }
         normal.entries.removeAll { (key, task) -> valid[key] != task.source.url }
         confirm.entries.removeAll { (key, task) -> valid[key] != task.source.url }
-        if (changed) persist()
+        if (changed) changed()
     }
     @Synchronized fun recordPlayback(channelId: String, succeeded: Boolean, httpStatus: Int?) {
         // Only what the channel's server said counts against it, never a lost connection.
@@ -184,10 +218,12 @@ class AvailabilityStore(filesDir: File, client: OkHttpClient = Http.client, priv
         val old = current(channelId)
         confirm.remove(channelId)
         records[channelId] = Record(if (succeeded) StreamStatus.OK else if (httpStatus in REFUSALS) StreamStatus.BLOCKED else StreamStatus.OFFLINE, now(), true, old?.resolution, old?.url, old?.probed ?: false)
-        persist()
+        changed()
     }
     companion object {
         private const val TTL = 6 * 60 * 60 * 1000L
+        private const val SAVE_EVERY = 10_000L
+        private const val ANNOUNCE_EVERY = 1_000L
         private const val CONFIRM = 30_000L
         private const val NETWORK_RETRY = 5_000L
         private const val SILENCE = 10 * 60_000L

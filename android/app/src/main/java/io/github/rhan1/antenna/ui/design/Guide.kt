@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
+import androidx.lifecycle.compose.LifecycleStartEffect
 import coil3.compose.AsyncImage
 import io.github.rhan1.antenna.core.Channel
 import io.github.rhan1.antenna.core.GuideFilterState
@@ -111,6 +112,12 @@ fun AntennaApp(model: AntennaViewModel, activity: Activity) {
     // Only when the whole screen leaves composition with the wall up; keyed on Unit so opening the wall never re-runs it.
     val wallOpenNow by rememberUpdatedState(wallOpen)
     DisposableEffect(Unit) { onDispose { if (wallOpenNow) model.exitWall() } }
+    // Channel checks run only while the guide can be seen: not in full screen, not on the wall, not after the app is left.
+    LifecycleStartEffect(fullScreen, wallOpen) {
+        repository.availability.setGuideShown(!fullScreen && !wallOpen)
+        onStopOrDispose { repository.availability.setGuideShown(false) }
+    }
+    LifecycleStartEffect(repository) { onStopOrDispose { repository.availability.flush() } }
     var showSwipeHint by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(fullScreen) {
         showSwipeHint = fullScreen && !model.prefs.fullScreenSwipeHintShown
@@ -144,9 +151,12 @@ fun AntennaApp(model: AntennaViewModel, activity: Activity) {
     LaunchedEffect(filter, favorites, catalog, directory, index, routingActive, visibleRows) {
         if (filter.minQualityLines != null && filter.minQualityLines != 0) {
             delay(350)
-            val candidates = withContext(Dispatchers.Default) { repository.filtered(filter.copy(minQualityLines = null), favorites, routingActive) }
-            val ids = candidates.map { it.id }.toHashSet()
-            model.prioritizeQuality((visibleRows.filter { it.id in ids } + candidates).distinctBy { it.id }.filter { repository.availability.verifiedLines(it) == null })
+            val onScreen = visibleRows
+            model.prioritizeQuality(withContext(Dispatchers.Default) {
+                val candidates = repository.filtered(filter.copy(minQualityLines = null), favorites, routingActive)
+                val ids = candidates.map { it.id }.toHashSet()
+                (onScreen.filter { it.id in ids } + candidates).distinctBy { it.id }.filter { repository.availability.verifiedLines(it) == null }
+            })
         } else model.prioritizeQuality(emptyList())
     }
     LaunchedEffect(visibleRows, current, clock) {
