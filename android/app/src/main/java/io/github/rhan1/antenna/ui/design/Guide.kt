@@ -492,7 +492,7 @@ private fun MenuPill(spec: Spec, label: String, selected: String?, selectedName:
     val rows = if (open) options() else emptyList()
     Box {
         NativeButton(spec, menuTitle(if (selected == null) label else "$label: ${selectedName ?: selected}"), selected != null, modifier, chevron = true, surfaceHeight = surfaceHeight) { open = true }
-        if (open) Popup(offset = IntOffset(0, with(LocalDensity.current) { spec.d(34f).roundToPx() }), onDismissRequest = { open = false }, properties = PopupProperties(focusable = true)) {
+        if (open) Popup(offset = IntOffset(0, with(LocalDensity.current) { ((spec.minTarget + UNIFORM_CONTROL_HEIGHT) / 2 + 4.dp).roundToPx() }), onDismissRequest = { open = false }, properties = PopupProperties(focusable = true)) {
             LazyColumn(Modifier.width(spec.d(260f)).heightIn(max = spec.d(380f)).clip(RoundedCornerShape(spec.d(8f))).background(spec.popoverColor)
                 .border(1.dp, Color.White.copy(alpha = .1f), RoundedCornerShape(spec.d(8f))).padding(vertical = spec.d(5f))) {
                 item { MenuRow(spec, allLabel, selected == null, optionTagPrefix?.let { Modifier.testTag(it + "0") } ?: Modifier) { onSelect(null); open = false } }
