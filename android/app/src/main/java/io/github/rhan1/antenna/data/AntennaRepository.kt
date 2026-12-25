@@ -17,8 +17,9 @@ class AntennaRepository(context: Context, online: () -> Boolean = { true }) {
     val prefs = AppPrefs(appContext)
     val availability = AvailabilityStore(appContext.filesDir, online = online)
     private val store = CatalogStore(appContext)
-    private val guides = GuideStore(appContext, online = online)
+    private val guides = GuideStore(appContext, online = online, wantedChannels = { code -> wantedBySource[code] })
     private var guideMap = GuideMap()
+    @Volatile private var wantedBySource: Map<String, Set<String>> = emptyMap()
     private var popular = PopularityCatalog()
     private val mutableCatalog = MutableStateFlow(Catalog(Seed.channels))
     val catalog: StateFlow<Catalog> = mutableCatalog
@@ -49,6 +50,7 @@ class AntennaRepository(context: Context, online: () -> Boolean = { true }) {
         try {
             withContext(Dispatchers.IO) {
                 guideMap = runCatching { GuideMap.parse(appContext.assets.open("guide-map.json").bufferedReader().use { it.readText() }) }.getOrDefault(GuideMap())
+                wantedBySource = guideMap.rows.groupBy({ it.source }, { it.sourceChannel }).mapValues { it.value.toSet() }
                 popular = runCatching { PopularityCatalog.parse(appContext.assets.open("popular.json").bufferedReader().use { it.readText() }) }.getOrDefault(PopularityCatalog())
             }
             val cached = withContext(Dispatchers.IO) { store.loadCached() }

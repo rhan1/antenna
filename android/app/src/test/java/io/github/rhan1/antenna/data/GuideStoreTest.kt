@@ -1,11 +1,13 @@
 package io.github.rhan1.antenna.data
 
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.zip.GZIPOutputStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
@@ -37,8 +39,16 @@ class GuideStoreTest {
             .code(code).message("test").body(body.toResponseBody()).build()
     }.build()
 
-    private fun store(client: OkHttpClient, dir: File = root) =
-        GuideStore(dir, client, online = { online }, now = { clock })
+    private fun store(
+        client: OkHttpClient,
+        dir: File = root,
+        wanted: (String) -> Set<String>? = { null },
+        maxMemorySources: Int = GuideStore.MAX_MEMORY_SOURCES,
+    ) = GuideStore(dir, client, online = { online }, now = { clock }, wantedChannels = wanted, maxMemorySources = maxMemorySources)
+
+    private fun gzip(bytes: ByteArray): ByteArray = ByteArrayOutputStream().apply {
+        GZIPOutputStream(this).use { it.write(bytes) }
+    }.toByteArray()
 
     @After fun cleanUp() { root.deleteRecursively() }
 
@@ -142,5 +152,84 @@ class GuideStoreTest {
         assertNotNull("fast guide must not wait behind a slow guide", fastResult)
         assertEquals(listOf("UK News"), fastResult!!.map { it.title })
         assertEquals(listOf("US News"), slowResult.map { it.title })
+    }
+
+    // tablet-12, speed-7
+    @Test fun keepsOnlyWantedChannelsInMemory() = runBlocking {
+        val xml = buildString {
+            append("<tv>")
+            append("""<programme channel="wanted" start="20260101000000 +0000" stop="20260101010000 +0000"><title>Keep 1</title></programme>""")
+            append("""<programme channel="wanted" start="20260101010000 +0000" stop="20260101020000 +0000"><title>Keep 2</title></programme>""")
+            for (i in 0 until 50) {
+                append("""<programme channel="extra-$i" start="20260101000000 +0000" stop="20260101010000 +0000"><title>Drop $i</title></programme>""")
+            }
+            append("</tv>")
+        }.toByteArray()
+        val http = client { 200 to gzip(xml) }
+        val wanted: (String) -> Set<String> = { setOf("wanted") }
+
+        val first = store(http, wanted = wanted)
+        assertEquals(listOf("Keep 1", "Keep 2"), first.programs("PU", "wanted").map { it.title })
+        assertEquals("only wanted channel programs stay in memory", 2, first.cachedProgramCount())
+        assertTrue("unwanted channel must not be kept in memory", first.programs("PU", "extra-0").isEmpty())
+
+        // Reloading from disk after restart must also filter to wanted channels.
+        val restarted = store(http, wanted = wanted)
+        assertEquals(listOf("Keep 1", "Keep 2"), restarted.programs("PU", "wanted").map { it.title })
+        assertEquals("disk reload must keep only wanted channels", 2, restarted.cachedProgramCount())
+    }
+
+    // tablet-12
+    @Test fun dropsOldestSourcesFromMemoryAndReloadsFromDisk() = runBlocking {
+        val http = client { path ->
+            val label = path.substringAfterLast('/')
+            200 to gzip(xmlFor("ch", "Show $label").toByteArray())
+        }
+        val store = store(http, maxMemorySources = 3)
+        assertEquals(listOf("Show us.xml.gz"), store.programs("PU", "ch").map { it.title })
+        assertEquals(listOf("Show gb.xml.gz"), store.programs("PG", "ch").map { it.title })
+        assertEquals(listOf("Show unitedkingdom.xml.gz"), store.programs("O", "ch").map { it.title })
+        // Touch PU so PG becomes the oldest-used source in memory.
+        assertEquals(listOf("Show us.xml.gz"), store.programs("PU", "ch").map { it.title })
+        assertEquals(listOf("Show gb.xml.gz"), store.programs("XG", "ch").map { it.title })
+
+        assertEquals("oldest source must be evicted from memory", setOf("PU", "O", "XG"), store.loadedSourceCodes())
+
+        // Reading PG again must reload from disk without downloading again.
+        val before = requests.size
+        assertEquals(listOf("Show gb.xml.gz"), store.programs("PG", "ch").map { it.title })
+        assertEquals("evicted source reloads from disk without network", before, requests.size)
+        assertEquals(setOf("PU", "XG", "PG"), store.loadedSourceCodes())
+    }
+
+    // speed-7
+    @Test fun savesPackedGzipFileOnDisk() = runBlocking {
+        val xml = buildString {
+            append("<tv>")
+            repeat(50) { i ->
+                append("""<programme channel="ch1" start="20260101000000 +0000" stop="20260101010000 +0000"><title>Repeated Program Title $i</title><desc>Long repeated description for compression check</desc></programme>""")
+            }
+            append("</tv>")
+        }.toByteArray()
+        val http = client { path ->
+            if (path.endsWith("/us.xml.gz")) 200 to gzip(xml) else 200 to xml
+        }
+        val store = store(http)
+        assertEquals(50, store.programs("PU", "ch1").size)
+        assertEquals(50, store.programs("PG", "ch1").size)
+
+        val gzPU = File(root, "guides/PU.xml.gz")
+        val gzPG = File(root, "guides/PG.xml.gz")
+        assertTrue("gzipped download must be saved as .xml.gz", gzPU.isFile)
+        assertFalse("unpacked .xml must not be written", File(root, "guides/PU.xml").exists())
+        assertTrue("plain XML download must also be saved packed as .xml.gz", gzPG.isFile)
+        assertFalse("unpacked .xml must not be written for plain download", File(root, "guides/PG.xml").exists())
+
+        val headerPU = gzPU.readBytes()
+        val headerPG = gzPG.readBytes()
+        assertEquals(0x1f.toByte(), headerPU[0]); assertEquals(0x8b.toByte(), headerPU[1])
+        assertEquals(0x1f.toByte(), headerPG[0]); assertEquals(0x8b.toByte(), headerPG[1])
+        assertTrue("packed file must be smaller than unpacked XML", gzPU.length() < xml.size)
+        assertTrue("packed plain XML must be smaller than unpacked XML", gzPG.length() < xml.size)
     }
 }

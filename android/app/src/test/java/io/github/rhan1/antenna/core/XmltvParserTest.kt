@@ -36,4 +36,30 @@ class XmltvParserTest {
         assertEquals("Less < More", program.description)
         assertEquals("E3", program.episode)
     }
+    @Test fun streamsCompressedGuideAndFiltersChannels() {
+        val xml = """<tv><!-- extra ---><programme channel="drop" start="20260101000000 +0000" stop="20260101010000 +0000"><title>Ignored &amp; <![CDATA[</programme>]]]></title></programme><programme channel="keep" start="20260101240000 +0000" stop="20260102010000 +0000"><title>Kept &amp; <![CDATA[Raw &amp; Tag [x]]]></title><category>News</category><category>News</category><icon src="https://example.org/i.png" /></programme></tv>"""
+        val parsed = GuideXMLTVParser.parse(GuideGzip.openStream(xml.byteInputStream()), channels = setOf("keep"))
+        assertEquals(setOf("keep"), parsed.keys)
+        val program = parsed["keep"]!!.single()
+        assertEquals("Kept & Raw &amp; Tag [x]", program.title)
+        assertEquals(Instant.parse("2026-01-02T00:00:00Z").toEpochMilli(), program.startMillis)
+        assertEquals(listOf("News"), program.categories)
+        assertEquals("https://example.org/i.png", program.iconUrl)
+    }
+    @Test fun parseDateIsThreadSafeAndFast() {
+        val failure = java.util.concurrent.atomic.AtomicReference<Throwable>()
+        val threads = (0 until 4).map { t ->
+            Thread {
+                runCatching {
+                    val expected = Instant.parse("2026-01-01T0${t}:00:00Z").toEpochMilli()
+                    repeat(500) {
+                        assertEquals(expected, GuideXMLTVParser.parseDate("202601010${t}0000 +0000"))
+                    }
+                }.onFailure { failure.compareAndSet(null, it) }
+            }
+        }
+        threads.forEach { it.start() }
+        threads.forEach { it.join() }
+        failure.get()?.let { throw it }
+    }
 }
