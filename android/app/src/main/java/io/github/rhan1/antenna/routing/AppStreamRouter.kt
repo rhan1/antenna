@@ -5,12 +5,13 @@ import io.github.rhan1.antenna.core.Channel
 import io.github.rhan1.antenna.core.StreamAvailability
 import io.github.rhan1.antenna.core.StreamStatus
 import kotlinx.coroutines.*
+import okhttp3.Call
 import okhttp3.Credentials
+import okhttp3.EventListener
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.net.*
 import java.util.Locale
-import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import javax.net.SocketFactory
 import javax.net.ssl.SSLSocket
@@ -88,7 +89,7 @@ class AppStreamRouter(
     private suspend fun proxyFor(countryCode: String, s: RoutingSettings): ProxyConfig? = when (s.provider) {
         ProviderKind.NONE -> null
         ProviderKind.NORD -> directory.proxyFor(countryCode, s.nordUsername, s.nordPassword)
-        ProviderKind.CUSTOM -> s.customRows.firstOrNull { validate(it) == null && normalizedCountryCode(it.country) == normalizedCountryCode(countryCode) }?.let { ProxyConfig(it.host, it.port, it.scheme, it.username, it.password) }
+        ProviderKind.CUSTOM -> s.customRow(countryCode)?.let { ProxyConfig(it.host, it.port, it.scheme, it.username, it.password) }
     }
 
     override suspend fun proxyFor(countryCode: String): ProxyConfig? {
@@ -117,6 +118,7 @@ internal fun routingDecision(s: RoutingSettings, country: String?, availability:
     val raw = country?.trim()?.takeIf { it.isNotEmpty() } ?: return direct("Channel has no country")
     val target = normalizedCountryCode(raw)
     val name = Locale("", target).getDisplayCountry(Locale.US).ifEmpty { target }
+    if (s.provider == ProviderKind.CUSTOM && s.customRow(target) == null) return direct("No proxy for $name")
     if (currentCountry?.let { normalizedCountryCode(it) } == target) return direct("Already in $name")
     fun via(reason: String) = RouteDecision(Route.ViaProxy(target), "$reason; playing via $name")
     if (directFailureStatus in REGION_REFUSALS) return via("Blocked here (HTTP $directFailureStatus)")
@@ -126,24 +128,31 @@ internal fun routingDecision(s: RoutingSettings, country: String?, availability:
     return direct("Not blocked")
 }
 
-// Decision: use a per-client TLS-wrapping socket factory for HTTPS proxies; SOCKS authentication requires a process-wide JVM authenticator, scoped to registered proxy endpoints.
+// Decision: use a per-client TLS-wrapping socket factory for HTTPS proxies; SOCKS authentication requires a process-wide JVM authenticator, which answers with the login of the client that is connecting on this thread.
 fun proxyClient(proxy: ProxyConfig, tlsFactory: SSLSocketFactory = SSLSocketFactory.getDefault() as SSLSocketFactory): OkHttpClient {
     val type = if (proxy.scheme == ProxyScheme.SOCKS5) Proxy.Type.SOCKS else Proxy.Type.HTTP
     val builder = OkHttpClient.Builder().proxy(Proxy(type, InetSocketAddress.createUnresolved(proxy.host, proxy.port))).connectTimeout(15, TimeUnit.SECONDS).readTimeout(20, TimeUnit.SECONDS)
     if (proxy.scheme == ProxyScheme.HTTPS) builder.socketFactory(ProxyTlsSocketFactory(proxy.host, tlsFactory))
-    if (proxy.scheme == ProxyScheme.SOCKS5 && !proxy.username.isNullOrEmpty() && !proxy.password.isNullOrEmpty()) SocksAuthentication.register(proxy)
+    if (proxy.scheme == ProxyScheme.SOCKS5) builder.eventListener(SocksAuthentication.listener(proxy))
     if (type == Proxy.Type.HTTP && !proxy.username.isNullOrEmpty() && !proxy.password.isNullOrEmpty()) builder.proxyAuthenticator { _, response ->
         if (response.request.header("Proxy-Authorization") != null) null else response.request.newBuilder().header("Proxy-Authorization", Credentials.basic(proxy.username, proxy.password)).build()
     }
     return builder.build()
 }
 private object SocksAuthentication {
-    private val credentials = ConcurrentHashMap<String, PasswordAuthentication>()
-    @Synchronized fun register(p: ProxyConfig) {
-        credentials["${p.host.lowercase()}:${p.port}"] = PasswordAuthentication(p.username, p.password!!.toCharArray())
+    private val connecting = ThreadLocal<PasswordAuthentication?>()
+    init {
         java.net.Authenticator.setDefault(object : java.net.Authenticator() {
-            override fun getPasswordAuthentication(): PasswordAuthentication? = if (requestorType == RequestorType.PROXY && requestingProtocol.equals("SOCKS5", true)) credentials["${requestingHost?.lowercase()}:$requestingPort"] else null
+            // The JDK asks for a SOCKS login as RequestorType.SERVER, so only the protocol tells it apart.
+            override fun getPasswordAuthentication(): PasswordAuthentication? = if (requestingProtocol.equals("SOCKS5", true)) connecting.get() else null
         })
+    }
+    /** OkHttp calls connectStart on the thread that opens the socket, right before it does. */
+    fun listener(p: ProxyConfig): EventListener {
+        val login = if (p.username.isNullOrEmpty() || p.password.isNullOrEmpty()) null else PasswordAuthentication(p.username, p.password.toCharArray())
+        return object : EventListener() {
+            override fun connectStart(call: Call, inetSocketAddress: InetSocketAddress, proxy: Proxy) = connecting.set(login)
+        }
     }
 }
 private class ProxyTlsSocketFactory(private val host: String, private val factory: SSLSocketFactory) : SocketFactory() {
@@ -160,7 +169,9 @@ private class ProxyTlsSocket(private val host: String, private val factory: SSLS
         raw.connect(endpoint, timeout)
         try {
             val tls = factory.createSocket(raw, host, (endpoint as InetSocketAddress).port, true) as SSLSocket
-            tls.sslParameters = tls.sslParameters.apply { endpointIdentificationAlgorithm = "HTTPS"; serverNames = listOf(javax.net.ssl.SNIHostName(host)) }
+            tls.sslParameters = tls.sslParameters.apply { endpointIdentificationAlgorithm = "HTTPS"
+                // An IPv6 address or my_proxy.example is no valid SNI name; connect without one.
+                runCatching { javax.net.ssl.SNIHostName(host) }.onSuccess { serverNames = listOf(it) } }
             tls.soTimeout = timeout; tls.startHandshake(); socket = tls
         } catch (e: Exception) { raw.close(); throw e }
     }
