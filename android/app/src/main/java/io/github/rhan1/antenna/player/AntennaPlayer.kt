@@ -206,21 +206,17 @@ class AntennaPlayer(
     fun setTileCap(widthPx: Int, heightPx: Int) {
         if (released) return
         tileCaps.setTileSize(widthPx, heightPx)
-        if (tile) { applyTileCaps(); return }
-        selector.setParameters(selector.buildUponParameters().setForceHighestSupportedBitrate(false)
-            .setMaxVideoSize(widthPx, heightPx).setViewportSize(widthPx, heightPx, true).setExceedVideoConstraintsIfNecessary(true))
+        applyTileCaps()
     }
     fun setPeakBitrate(bps: Long) {
         if (released) return
         tileCaps.setPeakBitrate(bps)
-        if (tile) { applyTileCaps(); return }
-        selector.setParameters(selector.buildUponParameters().setMaxVideoBitrate(if (bps <= 0) Int.MAX_VALUE else bps.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()))
+        applyTileCaps()
     }
     fun clearCaps() {
         if (released) return
-        if (tile) { tileCaps.expand(); applyTileCaps(); return }
-        selector.setParameters(selector.buildUponParameters().clearVideoSizeConstraints().clearViewportSizeConstraints()
-            .setMaxVideoBitrate(Int.MAX_VALUE).setForceHighestSupportedBitrate(true))
+        tileCaps.expand()
+        applyTileCaps()
     }
     fun setCaptions(on: Boolean) {
         if (released) return

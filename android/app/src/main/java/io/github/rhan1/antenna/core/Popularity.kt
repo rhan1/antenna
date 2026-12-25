@@ -24,7 +24,6 @@ class PopularityHistoryStore(private val storage: PopularityKeyValue, private va
         records[id] = PopularityWatchRecord(if (count.isFinite()) count else Double.MAX_VALUE, stamp)
         storage.put(key, Json.encodeToString(records))
     }
-    @Synchronized fun removeAll() = storage.remove(key)
 }
 class PopularityCatalog(val rows: List<Row> = emptyList()) {
     @Serializable data class Row(val iptvChannel: String, val tier: Int, val preferredFeed: String? = null)

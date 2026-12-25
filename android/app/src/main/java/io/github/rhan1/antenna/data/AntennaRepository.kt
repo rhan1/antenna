@@ -10,7 +10,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
 
-data class NowNext(val now: GuideProgram?, val next: GuideProgram?)
 data class FilterOption(val name: String, val code: String, val count: Int)
 class AntennaRepository(context: Context, online: () -> Boolean = { true }) {
     private val appContext = context.applicationContext
@@ -28,8 +27,6 @@ class AntennaRepository(context: Context, online: () -> Boolean = { true }) {
     val directory: StateFlow<DirectoryData> = mutableDirectory
     private val mutableIndex = MutableStateFlow(DirectoryIndex.build(Seed.channels, DirectoryData(), emptyList()))
     val index: StateFlow<DirectoryIndex> = mutableIndex
-    private val mutableCachedLoaded = MutableStateFlow(false)
-    val cachedLoaded: StateFlow<Boolean> = mutableCachedLoaded
     private val mutableReady = MutableStateFlow(false)
     val ready: StateFlow<Boolean> = mutableReady
     private val mutableLoading = MutableStateFlow(false)
@@ -46,7 +43,6 @@ class AntennaRepository(context: Context, online: () -> Boolean = { true }) {
         val startedAt = System.nanoTime()
         mutableLoading.value = true
         // Seed rows are already published; allow playback before any disk or network work.
-        mutableCachedLoaded.value = true
         try {
             withContext(Dispatchers.IO) {
                 guideMap = runCatching { GuideMap.parse(appContext.assets.open("guide-map.json").bufferedReader().use { it.readText() }) }.getOrDefault(GuideMap())
@@ -71,15 +67,6 @@ class AntennaRepository(context: Context, online: () -> Boolean = { true }) {
         } finally { mutableLoading.value = false }
     }
     fun hasGuide(channel: Channel): Boolean = guideMap.hasMatch(channel)
-    suspend fun nowNext(channel: Channel): NowNext? {
-        val now = System.currentTimeMillis()
-        for (row in guideMap.matchingRows(channel)) {
-            val programs = guides.programs(row.source, row.sourceChannel)
-            val (current, next) = GuideSchedule.nowNext(programs, now)
-            if (current != null || next != null) return NowNext(current, next)
-        }
-        return null
-    }
     suspend fun programs(channel: Channel, fromMillis: Long, toMillis: Long): List<GuideProgram> {
         for (row in guideMap.matchingRows(channel)) {
             val programs = guides.programs(row.source, row.sourceChannel)

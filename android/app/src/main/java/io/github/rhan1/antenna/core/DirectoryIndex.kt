@@ -9,7 +9,6 @@ import kotlinx.serialization.Serializable
     fun countryCount(code: String) = countriesByCode[code]?.count ?: 0
     fun region(code: String) = regions.firstOrNull { it.code == code }
     fun countriesInRegion(code: String) = region(code)?.countries.orEmpty()
-    fun regionsContaining(country: String) = regions.filter { r -> r.countries.any { it.code == country } }
     companion object {
         fun build(channels: List<Channel>, data: DirectoryData, countries: List<CatalogCountry>): DirectoryIndex {
             val counts = mutableMapOf<String, MutableSet<String>>(); val subs = mutableMapOf<String, MutableSet<String>>(); val international = mutableSetOf<String>()
