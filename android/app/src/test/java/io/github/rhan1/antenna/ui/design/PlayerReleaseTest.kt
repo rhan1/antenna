@@ -10,6 +10,12 @@ class PlayerReleaseTest {
     private val fiveArgAndroidView =
         "(Lkotlin/jvm/functions/Function1;Landroidx/compose/ui/Modifier;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Landroidx/compose/runtime/Composer;II)V"
 
+    @Test fun wallPlayerViewKeepsScreenOn() {
+        val wall = Class.forName("io.github.rhan1.antenna.ui.design.BatmanWallKt")
+        val info = wall.getResourceAsStream("BatmanWallKt.class")!!.use { parseClass(it.readBytes()) }
+        assertTrue("Wall tiles must set PlayerView.keepScreenOn to true", info.keepsScreenOn)
+    }
+
     @Test fun wallPlayerViewReleasesPlayerOnDispose() {
         assertReleasesPlayerView(Class.forName("io.github.rhan1.antenna.ui.design.BatmanWallKt"))
     }
@@ -39,6 +45,7 @@ class PlayerReleaseTest {
     private data class ClassInfo(
         val androidViewDescriptors: List<String>,
         val hasPlayerViewNullRelease: Boolean,
+        val keepsScreenOn: Boolean,
     )
 
     private fun parseClass(bytes: ByteArray): ClassInfo {
@@ -92,6 +99,7 @@ class PlayerReleaseTest {
         }
         val androidViews = mutableListOf<String>()
         var hasNullRelease = false
+        var keepsScreenOn = false
         repeat(input.readUnsignedShort()) { // methods
             input.readUnsignedShort() // access
             input.readUnsignedShort() // name
@@ -117,11 +125,12 @@ class PlayerReleaseTest {
                         resolve = ::methodTarget,
                         onAndroidView = { androidViews += it },
                         onNullSetPlayer = { hasNullRelease = true },
+                        onKeepScreenOn = { keepsScreenOn = true },
                     )
                 }
             }
         }
-        return ClassInfo(androidViews, hasNullRelease)
+        return ClassInfo(androidViews, hasNullRelease, keepsScreenOn)
     }
 
     private fun scanCode(
@@ -130,6 +139,7 @@ class PlayerReleaseTest {
         resolve: (Int) -> Triple<String, String, String>?,
         onAndroidView: (String) -> Unit,
         onNullSetPlayer: () -> Unit,
+        onKeepScreenOn: () -> Unit,
     ) {
         val isPlayerViewLambda = methodDesc == "(Landroidx/media3/ui/PlayerView;)Lkotlin/Unit;"
         var pc = 0
@@ -142,6 +152,9 @@ class PlayerReleaseTest {
                 if (target != null && target.first == "androidx/compose/ui/viewinterop/AndroidView_androidKt" && target.second == "AndroidView") {
                     onAndroidView(target.third)
                 }
+            } else if (op == 0xB6 && pc + 2 < code.size && prevOpcode == 0x04) { // iconst_1 + invokevirtual
+                val idx = ((code[pc + 1].toInt() and 0xFF) shl 8) or (code[pc + 2].toInt() and 0xFF)
+                if (resolve(idx) == Triple("androidx/media3/ui/PlayerView", "setKeepScreenOn", "(Z)V")) onKeepScreenOn()
             } else if (op == 0xB6 && pc + 2 < code.size && isPlayerViewLambda && prevOpcode == 0x01) { // aconst_null + invokevirtual
                 val idx = ((code[pc + 1].toInt() and 0xFF) shl 8) or (code[pc + 2].toInt() and 0xFF)
                 val target = resolve(idx)

@@ -192,6 +192,7 @@ internal fun BatmanWall(model: AntennaViewModel, activity: Activity, onExit: () 
                                 factory = { context ->
                                     PlayerView(context).apply {
                                         player = session.players[i].exoPlayer
+                                        keepScreenOn = true
                                         useController = false
                                         resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
                                         subtitleView?.apply {
