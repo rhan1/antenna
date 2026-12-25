@@ -601,7 +601,7 @@ final class GuideGridView: NSView {
         guide.selectedRowID = rows[i].id
         guide.selectedProgram = program
         scrollRowVisible(i)
-        if app.current?.id != rows[i].id { onPlay(rows[i]) }
+        onPlay(rows[i])
         needsDisplay = true
     }
 
