@@ -355,7 +355,7 @@ private final class MPVEngineCore: @unchecked Sendable {
             try Self.check(mpv_set_property_string(handle, "options/demuxer-lavf-format",
                                                    selected4KPlaylist ? "hls" : ""), "set demuxer format")
             try Self.check(mpv_set_property_string(handle, "options/demuxer-lavf-probesize",
-                                                   selected4KPlaylist ? "131072" : "0"), "set demuxer probe size")
+                                                   selected4KPlaylist ? "131072" : "5000000"), "set demuxer probe size")
             try Self.check(mpv_set_property_string(handle, "options/demuxer-lavf-probe-info",
                                                    selected4KPlaylist ? "no" : "auto"), "set demuxer probe mode")
             try command(["loadfile", url.absoluteString, "replace"])
