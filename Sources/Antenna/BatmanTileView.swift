@@ -45,6 +45,9 @@ final class BatmanTileView: NSView, AVPlayerItemLegibleOutputPushDelegate {
     private var lastStall: Date?
     private var streams: [StreamSource] = []
     private var streamIndex = 0
+    private var lastPlayed: StreamSource?
+    private var userPick = false
+    private var channelTimeout: DispatchWorkItem?
     private var stopped = false
     private var captionsEnabled = false
     private var legibleGroup: AVMediaSelectionGroup?
@@ -54,6 +57,7 @@ final class BatmanTileView: NSView, AVPlayerItemLegibleOutputPushDelegate {
     private var loadGeneration = 0
     var resolveURL: ((Channel, StreamSource, _ directFailureStatus: Int?) async -> (url: URL, country: String?, failure: String?))?
     var onReleaseRoute: (() -> Void)?
+    static let channelStartTimeout: TimeInterval = 40
     static let startTimeout: TimeInterval = 20
     static let stallTimeout: TimeInterval = 30
     static let retryDelay: TimeInterval = 2
@@ -70,7 +74,7 @@ final class BatmanTileView: NSView, AVPlayerItemLegibleOutputPushDelegate {
     private var stallWork: DispatchWorkItem?
     private var exhausted = false
     var onExhausted: ((Int) -> Void)?
-    var onPlaying: ((Int) -> Void)?
+    var onPlaying: ((Int, StreamSource) -> Void)?
     private var retryWork: DispatchWorkItem?
     private var statusObserver: NSKeyValueObservation?
     private var timeObserver: NSKeyValueObservation?
@@ -139,7 +143,12 @@ final class BatmanTileView: NSView, AVPlayerItemLegibleOutputPushDelegate {
                     let first = !self.hadPlayed
                     self.hadPlayed = true
                     if self.playingSince == nil { self.playingSince = self.uptime() }
-                    if first { self.onPlaying?(self.index) }
+                    if first {
+                        self.channelTimeout?.cancel(); self.channelTimeout = nil
+                        let stream = self.streams[self.streamIndex]
+                        self.lastPlayed = stream
+                        self.onPlaying?(self.index, stream)
+                    }
                     if self.firstPlayingMediaTime == nil {
                         let time = self.player.currentTime().seconds
                         if time.isFinite {
@@ -228,7 +237,16 @@ final class BatmanTileView: NSView, AVPlayerItemLegibleOutputPushDelegate {
         return self
     }
 
-    func load(_ channel: Channel, language: String, flag: String, captions: Bool, preferred: StreamSource? = nil) {
+    nonisolated static func orderedStreams(for channel: Channel, preferred: StreamSource?) -> [StreamSource] {
+        var streams = MPVEnginePolicy.streams(for: channel, mpvAvailable: false)
+        if let preferred, let i = streams.firstIndex(of: preferred), i > 0 {
+            streams.insert(streams.remove(at: i), at: 0)
+        }
+        return streams
+    }
+
+    func load(_ channel: Channel, language: String, flag: String, captions: Bool,
+              preferred: StreamSource? = nil, userPick: Bool = false) {
         stop()
         stopped = false
         video.player = player
@@ -240,10 +258,9 @@ final class BatmanTileView: NSView, AVPlayerItemLegibleOutputPushDelegate {
         lastStall = nil
         playbackErrors = []
         hoverLabel.stringValue = [flag, channel.name].filter { !$0.isEmpty }.joined(separator: " ")
-        streams = MPVEnginePolicy.streams(for: channel, mpvAvailable: false)
-        if let preferred, let i = streams.firstIndex(of: preferred), i > 0 {
-            streams.insert(streams.remove(at: i), at: 0)
-        }
+        self.userPick = userPick
+        lastPlayed = nil
+        streams = Self.orderedStreams(for: channel, preferred: preferred)
         streamIndex = 0
         streamRetried = false
         channelRetried = false
@@ -254,7 +271,9 @@ final class BatmanTileView: NSView, AVPlayerItemLegibleOutputPushDelegate {
     }
 
     func reload() {
-        guard channel != nil else { return }
+        guard let channel else { return }
+        channelTimeout?.cancel(); channelTimeout = nil
+        if let lastPlayed { streams = Self.orderedStreams(for: channel, preferred: lastPlayed) }
         stopped = false
         video.player = player
         retryWork?.cancel(); retryWork = nil
@@ -301,6 +320,13 @@ final class BatmanTileView: NSView, AVPlayerItemLegibleOutputPushDelegate {
         unavailable = false
         unavailableLabel.isHidden = true
         guard isNetworkAvailable() else { return }
+        if !userPick, channelTimeout == nil {
+            let work = DispatchWorkItem { [weak self] in
+                MainActor.assumeIsolated { self?.exhaust() }
+            }
+            channelTimeout = work
+            runLater(Self.channelStartTimeout, work)
+        }
         let stream = streams[streamIndex]
         let generation = loadGeneration
         routeTask = Task { [weak self] in
@@ -417,12 +443,14 @@ final class BatmanTileView: NSView, AVPlayerItemLegibleOutputPushDelegate {
     private func exhaust() {
         guard !stopped, !exhausted, isNetworkAvailable() else { return }
         exhausted = true
+        channelTimeout?.cancel(); channelTimeout = nil
         detachItem()
         onCaptionAvailabilityChanged?(index)
         if let onExhausted { onExhausted(index) } else { markUnavailable() }
     }
 
     func markUnavailable(channelName: String? = nil) {
+        channelTimeout?.cancel(); channelTimeout = nil
         unavailableLabel.stringValue = channelName.map { "\($0) is not playing" } ?? "Unavailable"
         detachItem()
         unavailable = true
@@ -433,10 +461,7 @@ final class BatmanTileView: NSView, AVPlayerItemLegibleOutputPushDelegate {
         let work = DispatchWorkItem { [weak self] in
             MainActor.assumeIsolated {
                 guard let self, !self.stopped, self.isNetworkAvailable() else { return }
-                self.streamIndex = 0
-                self.streamRetried = false
-                self.channelRetried = false
-                self.loadStream()
+                self.reload()
             }
         }
         retryWork = work
@@ -530,6 +555,7 @@ final class BatmanTileView: NSView, AVPlayerItemLegibleOutputPushDelegate {
 
     func stop() {
         stopped = true
+        channelTimeout?.cancel(); channelTimeout = nil
         retryWork?.cancel(); retryWork = nil
         retryLoadWork?.cancel(); retryLoadWork = nil
         detachItem()

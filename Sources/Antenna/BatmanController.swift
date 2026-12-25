@@ -55,6 +55,7 @@ final class BatmanController: NSObject {
     private var governor = BandwidthGovernor(tileCount: 0)
     private var governorTimer: Timer?
     private enum LiveStatus: Sendable, Equatable { case ok, blocked(Int), dead }
+    private var lastPlayed: [String: StreamSource] = [:]
     private var playableCache: [String: (status: LiveStatus, stream: StreamSource)] = [:]
     private var routePool: RegionRoutePool?
     private var slots: [Int: BatmanSlot] = [:]
@@ -377,7 +378,10 @@ final class BatmanController: NSObject {
                 self.applyCaps(self.governor.noteStall(index, at: Date()))
             }
             tile.onExhausted = { [weak self] in self?.replaceExhausted($0) }
-            tile.onPlaying = { [weak self] in self?.replacementPlaying($0) }
+            tile.onPlaying = { [weak self, weak tile] index, stream in
+                if let id = tile?.channel?.id { self?.lastPlayed[id] = stream }
+                self?.replacementPlaying(index)
+            }
             tile.onReleaseRoute = { [weak self] in self?.routePool?.release("tile-\(index)") }
             tile.resolveURL = { [weak self] channel, stream, status in
                 guard let self, self.isActive else { return (stream.url, nil, "Route canceled") }
@@ -434,17 +438,17 @@ final class BatmanController: NSObject {
             guard !Task.isCancelled, isActive, generation == resolutionGeneration else { return }
             let ids = Set(BatmanLineup.defaultEntries.map(\.id))
             if isNetworkAvailable {
-                var probes: [Channel] = []
+                var probes: [(Channel, StreamSource?)] = []
                 for id in ids.sorted() where playableCache[id] == nil {
-                    if let channel = model.channel(id: id) { probes.append(channel) }
+                    if let channel = model.channel(id: id) { probes.append((channel, lastPlayed[id])) }
                 }
                 let session = liveSession
                 await withTaskGroup(of: (String, (LiveStatus, StreamSource)?).self) { group in
                     var next = 0
                     func enqueue() {
-                        let channel = probes[next]
+                        let (channel, preferred) = probes[next]
                         next += 1
-                        group.addTask { (channel.id, await Self.checkLive(channel, session: session)) }
+                        group.addTask { (channel.id, await Self.checkLive(channel, preferred: preferred, session: session)) }
                     }
                     for _ in 0..<min(12, probes.count) { enqueue() }
                     while let (id, playable) = await group.next() {
@@ -480,7 +484,8 @@ final class BatmanController: NSObject {
                 if tile.channel?.id != channel.id || tile.language != slot.language {
                     let flag = model.catalog.countries.first { $0.code == channel.country }?.flag ?? ""
                     tile.load(channel, language: slot.language, flag: flag, captions: model.prefs.batmanCaptions,
-                              preferred: playableCache[channel.id]?.stream)
+                              preferred: playableCache[channel.id]?.stream ?? lastPlayed[channel.id],
+                              userPick: userOverrides[slot.index] == channel.id)
                     tile.peakBitrate = governor.cap(for: slot.index)
                 }
             }
@@ -502,11 +507,11 @@ final class BatmanController: NSObject {
         }
     }
 
-    nonisolated private static func checkLive(_ channel: Channel, session: URLSession) async -> (LiveStatus, StreamSource)? {
+    nonisolated private static func checkLive(_ channel: Channel, preferred: StreamSource?, session: URLSession) async -> (status: LiveStatus, stream: StreamSource)? {
         var blocked: (LiveStatus, StreamSource)?
         var dead: (LiveStatus, StreamSource)?
         var unanswered = false
-        for stream in MPVEnginePolicy.streams(for: channel, mpvAvailable: false) {
+        for stream in BatmanTileView.orderedStreams(for: channel, preferred: preferred) {
             guard !Task.isCancelled else { return nil }
             guard let status = await checkLive(stream, session: session) else { unanswered = true; continue }
             switch status {
@@ -603,7 +608,7 @@ final class BatmanController: NSObject {
                       !tiles.contains(where: { $0.index != index && BatmanLineup.sameChannel($0.channel?.id ?? "", entry.id) }),
                       let channel = model.channel(id: entry.id) else { continue }
                 if playableCache[entry.id]?.status == .dead { continue }
-                let live = await Self.checkLive(channel, session: liveSession)
+                let live = await Self.checkLive(channel, preferred: lastPlayed[channel.id], session: liveSession)
                 // Another slot, a manual lineup change, or a network drop may have happened while probing.
                 guard !Task.isCancelled, isActive, isNetworkAvailable, sessionGeneration == generation,
                       resolutionGeneration == resolution, tiles.indices.contains(index), tiles[index].channel?.id == old.id else { return }
@@ -619,7 +624,7 @@ final class BatmanController: NSObject {
                 BatmanProof.event("tile \(index) replaced \(old.id) -> \(channel.id) (\(entry.region))")
                 let flag = model.catalog.countries.first { $0.code == channel.country }?.flag ?? ""
                 tiles[index].load(channel, language: entry.language, flag: flag, captions: model.prefs.batmanCaptions,
-                                  preferred: live.1)
+                                  preferred: live.stream)
                 tiles[index].peakBitrate = governor.cap(for: index)
                 applyAudio(); updateTranscription()
                 return
@@ -823,7 +828,8 @@ final class BatmanController: NSObject {
             let region = self.region(for: channel.id) ?? "Custom"
             self.slots[index] = BatmanSlot(index: index, id: channel.id, region: region, language: language, isOverride: true)
             let flag = self.model.catalog.countries.first { $0.code == channel.country }?.flag ?? ""
-            self.tiles[index].load(channel, language: language, flag: flag, captions: self.model.prefs.batmanCaptions)
+            self.tiles[index].load(channel, language: language, flag: flag, captions: self.model.prefs.batmanCaptions,
+                                   preferred: self.lastPlayed[channel.id], userPick: true)
             self.tiles[index].peakBitrate = self.governor.cap(for: index)
             self.applyAudio()
             self.updateTranscription()
