@@ -7,7 +7,7 @@ import Combine
     var onText: ((String) -> Void)? { get set }
     var transcript: [String] { get }
     var diagnostics: [String: Any] { get }
-    func start(player: AVPlayer, item: AVPlayerItem, silenceOutput: Bool) async throws
+    func start(item: AVPlayerItem) async throws
     func stop()
 }
 
@@ -104,6 +104,9 @@ final class BatmanController: NSObject {
     private var sleepObserver: NSObjectProtocol?
     private var wakeObserver: NSObjectProtocol?
     var makeTranscriber: (String) async -> BatmanTranscribing? = { _ in nil }
+    var makeRoutePool: (RegionProxyProvider, RegionRoutingSettings) -> RegionRoutePool = {
+        RegionRoutePool(provider: $0, settings: $1, country: CurrentCountryProvider())
+    }
     var uptime: () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
     var runLater: (TimeInterval, DispatchWorkItem) -> Void = { DispatchQueue.main.asyncAfter(deadline: .now() + $0, execute: $1) }
     var onChange: () -> Void = {}
@@ -256,7 +259,7 @@ final class BatmanController: NSObject {
         }
         playableCache = [:]; slots = [:]; failedIDs = []; replacements = []; sessionOverrides = [:]
         if let provider = model.regionRouter.provider {
-            routePool = RegionRoutePool(provider: provider, settings: model.regionRouter.settings, country: CurrentCountryProvider())
+            routePool = makeRoutePool(provider, model.regionRouter.settings)
         }
         if options.isSelfTest && options.batmanCaptions { model.prefs.batmanCaptions = true }
         if !model.casting.isActive { model.playerController.stop() }
@@ -396,6 +399,9 @@ final class BatmanController: NSObject {
             tile.onPlaying = { [weak self, weak tile] index, stream in
                 if let id = tile?.channel?.id { self?.lastPlayed[id] = stream }
                 self?.replacementPlaying(index)
+            }
+            tile.onRecoverRoute = { [weak self] error in
+                self?.routePool?.recoverPlayback("tile-\(index)", after: error as NSError) ?? false
             }
             tile.onReleaseRoute = { [weak self] in self?.routePool?.release("tile-\(index)") }
             tile.resolveURL = { [weak self] channel, stream, status in
@@ -858,7 +864,7 @@ final class BatmanController: NSObject {
             }
             applyAudio()
             do {
-                try await service.start(player: tile.player, item: item, silenceOutput: outputMuted)
+                try await service.start(item: item)
                 if Task.isCancelled || transcriptionGeneration != generation { service.stop() }
             } catch {
                 guard transcriptionGeneration == generation else { return }

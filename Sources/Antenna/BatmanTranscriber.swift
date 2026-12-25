@@ -27,7 +27,7 @@ final class BatmanTranscriber {
         var errors = diagnostics["errors"] as? [String] ?? []; errors.append(message); diagnostics["errors"] = errors; diagnostics["lastError"] = message
         return NSError(domain: "BatmanTranscriber", code: 1, userInfo: [NSLocalizedDescriptionKey: message])
     }
-    func start(player: AVPlayer, item: AVPlayerItem, silenceOutput: Bool) async throws {
+    func start(item: AVPlayerItem) async throws {
         guard let url = (item.asset as? AVURLAsset)?.url else { throw failure("Player item has no AVURLAsset stream URL") }
         guard await Self.supports(language: language) else { throw failure("No on-device SpeechTranscriber for \(language)") }
         let locales = await SpeechTranscriber.installedLocales

@@ -772,7 +772,7 @@ final class BatmanWallAppTests: XCTestCase {
         var diagnostics: [String: Any] = [:]
         var startCount = 0
         var stopCount = 0
-        func start(player: AVPlayer, item: AVPlayerItem, silenceOutput: Bool) async throws { startCount += 1 }
+        func start(item: AVPlayerItem) async throws { startCount += 1 }
         func stop() { stopCount += 1 }
     }
 
@@ -1024,5 +1024,72 @@ final class BatmanWallAppTests: XCTestCase {
         tile.mouseUp(with: try mouse(.leftMouseUp, clicks: 2))
         XCTAssertEqual(ctrl.enlargedIndex, 1)
         XCTAssertEqual(ctrl.audibleIndex, 1)
+    }
+
+    func testRoutedTileRecoversTransientPlaybackFailureThroughRoutePool() async throws {
+        struct StubProxyProvider: RegionProxyProvider {
+            let id = "stub"
+            let displayName = "Stub"
+            func supportedCountries() async throws -> [String] { ["US"] }
+            func proxy(for countryCode: String) async throws -> ProxyConfig? {
+                ProxyConfig(host: "127.0.0.1", port: 8080)
+            }
+        }
+        Offscreen.size = CGSize(width: 600, height: 400)
+        let channels = BatmanLineup.defaultEntries.map { entry in
+            Channel(id: entry.id, name: entry.id,
+                    country: entry.id == "CNNInternational.us@NorthAmerica" ? "US" : nil,
+                    streams: [StreamSource(url: server.url(entry.id))])
+        }
+        let (model, ctrl, _) = makeController(channels: channels)
+        model.regionRouter.provider = StubProxyProvider()
+        model.regionRouter.settings = RegionRoutingSettings(activeProviderID: "stub", defaultMode: .always)
+        var capturedPool: RegionRoutePool?
+        ctrl.makeRoutePool = { provider, settings in
+            let pool = RegionRoutePool(provider: provider, settings: settings,
+                country: CurrentCountryProvider(fetcher: { "VN" }),
+                makeRelay: { _, headers in try ProxyRelay(config: nil, headers: headers) })
+            capturedPool = pool
+            return pool
+        }
+        ctrl.enter()
+        let playing = await waitUntil(15) {
+            ctrl.tiles.count == 4 && ctrl.tiles[0].isPlaying && ctrl.tiles[0].routeCountry == "US"
+        }
+        XCTAssertTrue(playing, "routed tile did not start playing: country=\(ctrl.tiles.first?.routeCountry ?? "nil")")
+        let pool = try XCTUnwrap(capturedPool)
+        let itemBefore = try XCTUnwrap(ctrl.tiles[0].player.currentItem)
+        let portBefore = try XCTUnwrap((itemBefore.asset as? AVURLAsset)?.url.port)
+        XCTAssertEqual(pool.relayStats("tile-0")?.playbackRecoveries, 0)
+
+        let transient = NSError(domain: "CoreMediaErrorDomain", code: -12865)
+        NotificationCenter.default.post(
+            name: AVPlayerItem.failedToPlayToEndTimeNotification,
+            object: itemBefore,
+            userInfo: [AVPlayerItemFailedToPlayToEndTimeErrorKey: transient]
+        )
+        let recovered = await waitUntil(15) {
+            ctrl.tiles[0].player.currentItem !== itemBefore && ctrl.tiles[0].isPlaying
+        }
+        XCTAssertTrue(recovered, "routed tile did not resume playing after transient failure")
+        XCTAssertEqual(pool.relayStats("tile-0")?.playbackRecoveries, 1,
+                       "routed tile did not recover through RegionRoutePool.recoverPlayback")
+        let itemAfter = try XCTUnwrap(ctrl.tiles[0].player.currentItem)
+        XCTAssertEqual((itemAfter.asset as? AVURLAsset)?.url.port, portBefore,
+                       "routed recovery must keep the existing relay")
+        XCTAssertEqual(ctrl.tiles[0].routeCountry, "US")
+
+        // A second transient failure exhausts the one-shot recovery budget and falls through to normal retry.
+        NotificationCenter.default.post(
+            name: AVPlayerItem.failedToPlayToEndTimeNotification,
+            object: itemAfter,
+            userInfo: [AVPlayerItemFailedToPlayToEndTimeErrorKey: transient]
+        )
+        let retried = await waitUntil(15) {
+            ctrl.tiles[0].player.currentItem !== itemAfter && ctrl.tiles[0].isPlaying
+        }
+        XCTAssertTrue(retried, "second transient failure did not fall through to normal retry")
+        let portAfterRetry = try XCTUnwrap((ctrl.tiles[0].player.currentItem?.asset as? AVURLAsset)?.url.port)
+        XCTAssertNotEqual(portAfterRetry, portBefore, "normal retry after budget exhaustion opens a fresh relay")
     }
 }

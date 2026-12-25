@@ -10,7 +10,6 @@ struct Probe {
         }
         let asset = AVURLAsset(url: url, options: ProcessInfo.processInfo.environment["BATMAN_PRECISE"] == "1" ? [AVURLAssetPreferPreciseDurationAndTimingKey: true] : nil)
         let item = AVPlayerItem(asset: asset)
-        let player = AVPlayer(playerItem: item)
         guard let transcriber = BatmanTranscriber(language: args[3]) else {
             print("{\"feedSegments\":0,\"feedSeconds\":0,\"container\":\"\",\"recognizer\":\"unavailable\",\"lines\":0,\"chars\":0,\"errors\":[\"SpeechTranscriber unavailable for language\"]}"); return
         }
@@ -22,7 +21,7 @@ struct Probe {
             }
         }
         var errors: [String] = []
-        do { try await transcriber.start(player: player, item: item, silenceOutput: true) }
+        do { try await transcriber.start(item: item) }
         catch { errors.append(error.localizedDescription) }
         try? await Task.sleep(for: .seconds(seconds))
         let d = transcriber.diagnostics

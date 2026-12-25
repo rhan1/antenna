@@ -32,7 +32,6 @@ final class BatmanTileView: NSView, AVPlayerItemLegibleOutputPushDelegate {
     var unavailableMessage: String { unavailableLabel.stringValue }
     private(set) var hasLegibleGroup = false
     private(set) var legibleResolved = false
-    private(set) var receivedCaption = false
     /// Broadcast caption text (WebVTT / CEA-608) actually arrived for the current item. HLS items often expose a
     /// legible group with nothing in it, so this, not the group, decides whether live transcription is needed.
     private(set) var receivedBroadcastCaption = false
@@ -53,9 +52,11 @@ final class BatmanTileView: NSView, AVPlayerItemLegibleOutputPushDelegate {
     private var legibleGroup: AVMediaSelectionGroup?
     private var legibleOutput: AVPlayerItemLegibleOutput?
     private(set) var routeCountry: String?
+    private var resolvedURL: URL?
     private var routeTask: Task<Void, Never>?
     private var loadGeneration = 0
     var resolveURL: ((Channel, StreamSource, _ directFailureStatus: Int?) async -> (url: URL, country: String?, failure: String?))?
+    var onRecoverRoute: ((Error) -> Bool)?
     var onReleaseRoute: (() -> Void)?
     static let channelStartTimeout: TimeInterval = 40
     static let startTimeout: TimeInterval = 20
@@ -259,7 +260,6 @@ final class BatmanTileView: NSView, AVPlayerItemLegibleOutputPushDelegate {
         self.channel = channel
         self.language = language
         captionsEnabled = captions
-        receivedCaption = false
         stallCount = 0
         lastStall = nil
         playbackErrors = []
@@ -291,13 +291,16 @@ final class BatmanTileView: NSView, AVPlayerItemLegibleOutputPushDelegate {
         loadStream()
     }
 
-    private func detachItem() {
+    private func detachItem(keepingRoute: Bool = false) {
         stallWork?.cancel(); stallWork = nil
         retryLoadWork?.cancel(); retryLoadWork = nil
         loadGeneration += 1
         routeTask?.cancel(); routeTask = nil
-        routeCountry = nil
-        onReleaseRoute?()
+        if !keepingRoute {
+            routeCountry = nil
+            resolvedURL = nil
+            onReleaseRoute?()
+        }
         startupWork?.cancel(); startupWork = nil
         captionTask?.cancel(); captionTask = nil
         statusObserver = nil
@@ -341,6 +344,7 @@ final class BatmanTileView: NSView, AVPlayerItemLegibleOutputPushDelegate {
             guard !Task.isCancelled, !self.stopped, generation == self.loadGeneration else { return }
             if let failure = resolved.failure { self.fail(failure); return }
             self.routeCountry = resolved.country
+            self.resolvedURL = resolved.url
             self.loadAsset(stream, url: resolved.url)
         }
     }
@@ -355,7 +359,7 @@ final class BatmanTileView: NSView, AVPlayerItemLegibleOutputPushDelegate {
             guard item.status == .failed else { return }
             Task { @MainActor in
                 guard let self, self.player.currentItem === item else { return }
-                self.fail(item.error.map(Self.describe) ?? "player item failed")
+                self.fail(item.error.map(Self.describe) ?? "player item failed", error: item.error)
             }
         }
         let nc = NotificationCenter.default
@@ -363,7 +367,7 @@ final class BatmanTileView: NSView, AVPlayerItemLegibleOutputPushDelegate {
             let error = n.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? Error
             MainActor.assumeIsolated {
                 guard let self, self.player.currentItem === item else { return }
-                self.fail(error.map(Self.describe) ?? "failed to play")
+                self.fail(error.map(Self.describe) ?? "failed to play", error: error)
             }
         })
         notifications.append(nc.addObserver(forName: AVPlayerItem.playbackStalledNotification, object: item, queue: .main) { [weak self] _ in
@@ -407,11 +411,18 @@ final class BatmanTileView: NSView, AVPlayerItemLegibleOutputPushDelegate {
         player.play()
     }
 
-    private func fail(_ message: String) {
+    private func fail(_ message: String, error: Error? = nil) {
         guard !stopped else { return }
         BatmanProof.event("tile \(index) failed: \(message)")
         playbackErrors.append("\(channel?.id ?? ""): \(message)")
         guard isNetworkAvailable() else { detachItem(); return }
+        if routeCountry != nil, let url = resolvedURL, streams.indices.contains(streamIndex),
+           let error, onRecoverRoute?(error) == true {
+            let stream = streams[streamIndex]
+            detachItem(keepingRoute: true)
+            loadAsset(stream, url: url)
+            return
+        }
         if let since = playingSince, uptime() - since >= FeedRecoveryPolicy.healthyAfter {
             streamRetried = false
             channelRetried = false
@@ -561,7 +572,6 @@ final class BatmanTileView: NSView, AVPlayerItemLegibleOutputPushDelegate {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         captionLabel.stringValue = captionsEnabled ? text : ""
         captionPill.isHidden = !captionsEnabled || text.isEmpty
-        if captionsEnabled && !text.isEmpty { receivedCaption = true }
         needsLayout = true
     }
 
