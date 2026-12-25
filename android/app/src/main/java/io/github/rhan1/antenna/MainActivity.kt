@@ -3,14 +3,28 @@ package io.github.rhan1.antenna
 import android.app.PictureInPictureParams
 import android.content.pm.PackageManager
 import android.content.res.Configuration
+import android.graphics.Color as AndroidColor
 import android.os.Build
 import android.os.Bundle
 import android.util.Rational
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.PlayerView
 import io.github.rhan1.antenna.player.PlaybackStatus
 import io.github.rhan1.antenna.player.PlayerState
 import io.github.rhan1.antenna.ui.AntennaViewModel
@@ -19,22 +33,27 @@ import io.github.rhan1.antenna.ui.theme.AntennaTheme
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
-/** Off until the floating-window picture for tablet-35 is approved. */
-internal const val PICTURE_IN_PICTURE_ENABLED = false
+/** Approved floating-window picture-in-picture for tablet-35 (t-float). */
+internal const val PICTURE_IN_PICTURE_ENABLED = true
 
 class MainActivity : ComponentActivity() {
     private lateinit var model: AntennaViewModel
     val forceMuted: Boolean get() = intent.getBooleanExtra("muted", false)
-    private var inPictureInPicture = false
+    private var inPictureInPicture by mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         model = ViewModelProvider(this)[AntennaViewModel::class.java]
         model.configureLaunch(forceMuted, intent.getStringExtra("channel"))
+        inPictureInPicture = isInPictureInPictureMode
         lifecycleScope.launch { observeRoutingChanges(model) }
         lifecycleScope.launch { observePictureInPicture(model) }
-        setContent { AntennaTheme { AntennaApp(model, this) } }
+        setContent {
+            AntennaTheme {
+                if (inPictureInPicture) PipVideoSurface(model) else AntennaApp(model, this)
+            }
+        }
     }
 
     override fun onStart() { super.onStart(); model.start() }
@@ -79,6 +98,30 @@ class MainActivity : ComponentActivity() {
             builder.setSeamlessResizeEnabled(true)
         }
         return builder.build()
+    }
+}
+
+@androidx.annotation.OptIn(UnstableApi::class)
+@Composable
+private fun PipVideoSurface(model: AntennaViewModel) {
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        AndroidView(
+            factory = { context ->
+                PlayerView(context).apply {
+                    player = model.player.exoPlayer
+                    useController = false
+                    resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                    setBackgroundColor(AndroidColor.BLACK)
+                    keepScreenOn = true
+                }
+            },
+            update = {
+                if (it.player !== model.player.exoPlayer) it.player = model.player.exoPlayer
+                it.keepScreenOn = true
+            },
+            onRelease = { it.player = null },
+            modifier = Modifier.fillMaxSize(),
+        )
     }
 }
 

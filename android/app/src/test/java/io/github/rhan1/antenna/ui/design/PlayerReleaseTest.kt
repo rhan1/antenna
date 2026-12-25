@@ -18,6 +18,10 @@ class PlayerReleaseTest {
         assertReleasesPlayerView(Class.forName("io.github.rhan1.antenna.ui.design.PlayerKt"))
     }
 
+    @Test fun pipPlayerViewReleasesPlayerOnDispose() {
+        assertReleasesPlayerView(Class.forName("io.github.rhan1.antenna.MainActivityKt"))
+    }
+
     private fun assertReleasesPlayerView(clazz: Class<*>) {
         val stream = clazz.getResourceAsStream("${clazz.simpleName}.class")
             ?: error("Class bytes not found for ${clazz.name}")

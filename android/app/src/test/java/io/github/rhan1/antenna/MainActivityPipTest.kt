@@ -45,7 +45,7 @@ class MainActivityPipTest {
         assertTrue("MainActivity must override onPictureInPictureModeChanged", hasPipChanged)
     }
 
-    @Test fun pipLogicEntersOnlyWhenPlayingSingleChannelAndOffUntilApproved() {
+    @Test fun pipLogicEntersOnlyWhenPlayingSingleChannel() {
         val clock = TestCoroutineScheduler()
         Dispatchers.setMain(StandardTestDispatcher(clock))
         val app = TestApplication(folder.root)
@@ -59,42 +59,42 @@ class MainActivityPipTest {
         }
         try {
             val channel = Channel("live", "Live", streams = listOf(StreamSource("http://example.com/a.m3u8")))
-            assertFalse("off by default until picture is approved", PICTURE_IN_PICTURE_ENABLED)
-            assertFalse("idle never enters PiP", shouldEnterPictureInPicture(model.player.state.value, enabled = true))
+            assertTrue("approved t-float enables PiP", PICTURE_IN_PICTURE_ENABLED)
+            assertFalse("idle never enters PiP", shouldEnterPictureInPicture(model.player.state.value))
 
             model.start()
             model.play(channel)
             clock.runCurrent()
-            assertFalse("loading without picture does not enter PiP", shouldEnterPictureInPicture(model.player.state.value, enabled = true))
+            assertFalse("loading without picture does not enter PiP", shouldEnterPictureInPicture(model.player.state.value))
 
             engine.pictureArrives()
             clock.runCurrent()
-            assertFalse("stays off while approval constant is false", shouldEnterPictureInPicture(model.player.state.value))
-            assertTrue("playing single channel enters PiP when enabled", shouldEnterPictureInPicture(model.player.state.value, enabled = true))
-            assertFalse("already in PiP does not re-enter", shouldEnterPictureInPicture(model.player.state.value, enabled = true, alreadyInPip = true))
-            assertFalse("unsupported device does not enter PiP", shouldEnterPictureInPicture(model.player.state.value, enabled = true, supported = false))
+            assertTrue("playing single channel enters PiP", shouldEnterPictureInPicture(model.player.state.value))
+            assertFalse("can still be disabled via constant", shouldEnterPictureInPicture(model.player.state.value, enabled = false))
+            assertFalse("already in PiP does not re-enter", shouldEnterPictureInPicture(model.player.state.value, alreadyInPip = true))
+            assertFalse("unsupported device does not enter PiP", shouldEnterPictureInPicture(model.player.state.value, supported = false))
 
             engine.otherAppTakesTheSound()
             clock.runCurrent()
-            assertFalse("paused by another app does not enter PiP", shouldEnterPictureInPicture(model.player.state.value, enabled = true))
+            assertFalse("paused by another app does not enter PiP", shouldEnterPictureInPicture(model.player.state.value))
 
             model.reload()
             engine.pictureArrives()
             clock.runCurrent()
-            assertTrue(shouldEnterPictureInPicture(model.player.state.value, enabled = true))
+            assertTrue(shouldEnterPictureInPicture(model.player.state.value))
 
             model.enterWall()
             clock.runCurrent()
-            assertFalse("Batman wall open never enters PiP", shouldEnterPictureInPicture(model.player.state.value, enabled = true))
+            assertFalse("Batman wall open never enters PiP", shouldEnterPictureInPicture(model.player.state.value))
 
             model.exitWall()
             engine.pictureArrives()
             clock.runCurrent()
-            assertTrue("after leaving wall and resuming playback, PiP is allowed again", shouldEnterPictureInPicture(model.player.state.value, enabled = true))
+            assertTrue("after leaving wall and resuming playback, PiP is allowed again", shouldEnterPictureInPicture(model.player.state.value))
 
             model.stop()
             clock.runCurrent()
-            assertFalse("stopped player does not enter PiP", shouldEnterPictureInPicture(model.player.state.value, enabled = true))
+            assertFalse("stopped player does not enter PiP", shouldEnterPictureInPicture(model.player.state.value))
         } finally {
             model.release()
             Dispatchers.resetMain()
