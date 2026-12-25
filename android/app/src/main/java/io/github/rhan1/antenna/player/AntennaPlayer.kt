@@ -264,8 +264,10 @@ class AntennaPlayer(
         val requestGeneration = generation
         routeJob?.cancel()
         routeJob = scope.launch {
-            val found = try { withContext(parts.io) { router.proxyFor(cc) } } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
+            var mayPass = false
+            val found = try { withContext(parts.io) { router.proxyFor(cc) } } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { mayPass = e is java.io.IOException; null }
             if (requestGeneration != generation) return@launch
+            if (mayPass) { delay(PlaybackPolicy.RETRY_DELAY); nextAfterRoute(); return@launch }
             if (found == null) { refused.clear(); routedAttempts = 2; nextAfterRoute(); return@launch }
             proxy = found
             try { startStream(router.httpClientFor(found)) } catch (_: Exception) { routedFailure() }

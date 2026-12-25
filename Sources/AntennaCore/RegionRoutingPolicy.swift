@@ -21,7 +21,11 @@ public struct RouteDecision: Equatable, Sendable {
     public var route: Route
     public var reason: String
     public var failure: String?
-    public init(route: Route, reason: String, failure: String? = nil) { self.route = route; self.reason = reason; self.failure = failure }
+    /// The failure may be over in a moment, so trying again makes sense.
+    public var failureMayPass: Bool
+    public init(route: Route, reason: String, failure: String? = nil, failureMayPass: Bool = false) {
+        self.route = route; self.reason = reason; self.failure = failure; self.failureMayPass = failureMayPass
+    }
 }
 
 public struct RegionRoutingInput: Sendable {

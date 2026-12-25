@@ -556,6 +556,7 @@ final class PlayerController: ObservableObject {
                 }
                 if let failure = result.route.failure {
                     self.unavailableReason = failure
+                    if result.route.failureMayPass { self.apply(self.machine.handle(.failed(failure))); return }
                     if self.recovery.isNetworkSatisfied { self.onPlaybackObservation?(stream, false, true, 403) }
                     self.apply(self.machine.handle(.unplayable(failure)))
                     return

@@ -520,4 +520,48 @@ final class RegionAppTests: XCTestCase {
         await waitForPlay(player, route: "proxy")
         XCTAssertEqual(nord.used, ["one", "one"])
     }
+
+    // MARK: playback-19
+
+    func testFailedServerLookupIsTriedAgain() async {
+        let model = makeModel(Country("US"), mode: .always)
+        let player = model.playerController, nord = makeNord(model)
+        nord.failLookups(2)
+        player.play(british("bbc"))
+        await waitForPlay(player, route: "proxy")
+        XCTAssertEqual(player.errors.count, 2, "\(player.errors)")
+        XCTAssertFalse(player.everUnavailable)
+    }
+
+    func testServersThatDoNotConnectForAMomentAreTriedAgain() async {
+        let model = makeModel(Country("US"), mode: .always)
+        let player = model.playerController, nord = makeNord(model)
+        nord.refuseConnections(2)
+        player.play(british("bbc"))
+        await waitForPlay(player, route: "proxy")
+        XCTAssertEqual(player.errors.count, 1, "\(player.errors)")
+    }
+
+    func testServerLookupThatKeepsFailingEndsAfterTheNormalRetries() async {
+        let model = makeModel(Country("US"), mode: .always)
+        let player = model.playerController, nord = makeNord(model)
+        nord.failLookups(100)
+        player.play(british("bbc"))
+        await waitForEnd(player)
+        XCTAssertEqual(player.errors.count, PlaybackStateMachine.maxRetries + 1, "\(player.errors)")
+        XCTAssertEqual(player.unavailableReason, "Not available in your region")
+    }
+
+    func testCountryWithoutAServerOrMissingLoginEndsAtOnce() async {
+        let model = makeModel(Country("US"), mode: .always)
+        let player = model.playerController, nord = makeNord(model)
+        nord.setServers([])
+        player.play(british("bbc"))
+        await waitForEnd(player)
+        XCTAssertEqual(player.errors, ["stream 0: No server for United Kingdom from Test"])
+        nord.removeLogin()
+        player.play(british("bbc"))
+        await waitForEnd(player)
+        XCTAssertEqual(player.errors, ["stream 0: Not available in your region"])
+    }
 }

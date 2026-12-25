@@ -43,13 +43,15 @@ class AntennaPlayerTest {
     private val invalidated = mutableListOf<String>()
     private var saved = StreamStatus.UNKNOWN
     private var routing = false
+    private var lookups = 0
+    private var lookup: () -> ProxyConfig? = { ProxyConfig("proxy.example", 1080, ProxyScheme.SOCKS5) }
     private var selectorReady = false
 
     /** The app's real routing rule with a proxy that needs no network. */
     private val router = object : StreamRouter {
         override fun decide(channel: Channel, availability: List<StreamAvailability>, directFailureStatus: Int?) =
             routingDecision(RoutingSettings(ProviderKind.NORD, routing, "user-example", "pass-example"), channel.country, availability, directFailureStatus, null)
-        override suspend fun proxyFor(countryCode: String) = ProxyConfig("proxy.example", 1080, ProxyScheme.SOCKS5)
+        override suspend fun proxyFor(countryCode: String): ProxyConfig? { lookups++; return lookup() }
         override fun httpClientFor(proxy: ProxyConfig) = proxied
         override fun invalidate(countryCode: String) { invalidated += countryCode }
     }
@@ -173,6 +175,33 @@ class AntennaPlayerTest {
         engine.fails(connectionError()); pass(1)
         assertTrue(player.state.value.status is PlaybackStatus.Unavailable)
         assertEquals("never saved as offline", emptyList<Any>(), reports.filter { !it.second })
+    }
+
+    // playback-19
+    @Test fun aFailedServerLookupIsTriedAgain() {
+        routing = true; saved = StreamStatus.BLOCKED
+        val works = lookup
+        lookup = { if (lookups == 1) throw java.io.IOException("no line") else works() }
+        val player = player(); player.play(channel("a")); pass(0)
+        assertEquals(PlaybackStatus.Connecting("United States"), player.state.value.status)
+        pass(1); engine.pictureArrives()
+        assertEquals(PlaybackStatus.Playing, player.state.value.status)
+        assertEquals(listOf("a" to proxied), engine.opened)
+    }
+    @Test fun aServerLookupThatKeepsFailingEnds() {
+        routing = true; saved = StreamStatus.BLOCKED
+        lookup = { throw java.io.IOException("no line") }
+        val player = player(); player.play(channel("a")); pass(5)
+        assertEquals(PlaybackStatus.Unavailable(PlaybackPolicy.REGION), player.state.value.status)
+        assertEquals(2, lookups)
+        assertEquals("no proof against the channel", emptyList<Any>(), reports)
+    }
+    @Test fun aCountryWithoutAServerEndsAtOnce() {
+        routing = true; saved = StreamStatus.BLOCKED
+        lookup = { null }
+        val player = player(); player.play(channel("a")); pass(0)
+        assertEquals(PlaybackStatus.Unavailable(PlaybackPolicy.REGION), player.state.value.status)
+        assertEquals(1, lookups)
     }
 
     // playback-18

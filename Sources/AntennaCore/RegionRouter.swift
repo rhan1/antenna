@@ -160,7 +160,12 @@ public final class RegionRouter: @unchecked Sendable {
                 case .noCredentials: failure = "Not available in your region"
                 }
             } else { failure = "Not available in your region" }
-            return (stream.url, RouteDecision(route: decision.route, reason: decision.reason, failure: failure))
+            let mayPass: Bool
+            switch error {
+            case NordProxyError.unknownCountry, NordProxyError.noServers, NordProxyError.noCredentials, is RegionProviderError: mayPass = false
+            default: mayPass = true
+            }
+            return (stream.url, RouteDecision(route: decision.route, reason: decision.reason, failure: failure, failureMayPass: mayPass))
         }
     }
 
