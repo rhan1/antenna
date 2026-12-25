@@ -800,12 +800,14 @@ class HLSLoader:
         request_id: int,
         media_session_id: int,
         ctx: ActiveFetchContext,
+        require_cors: bool = False,
     ) -> None:
         self.logger = logger
         self.conn_id = conn_id
         self.request_id = request_id
         self.media_session_id = media_session_id
         self.ctx = ctx
+        self.require_cors = require_cors
         self.deadline = time.monotonic() + HTTP_TOTAL_LOAD_TIMEOUT_SEC
 
     def load(self, url: str) -> dict[str, Any]:
@@ -886,6 +888,11 @@ class HLSLoader:
             error_msg = f"HTTP status {res.status}"
         elif len(res.body) == 0:
             error_msg = "Empty HTTP response body"
+        elif self.require_cors:
+            acao = (res.headers.get("access-control-allow-origin") or "").strip()
+            if acao not in ("*", CAST_ORIGIN):
+                ok = False
+                error_msg = f"CORS disallowed (Access-Control-Allow-Origin: {acao or 'missing'})"
 
         self._log_fetch(
             kind=kind,
@@ -1113,6 +1120,7 @@ class CastReceiverServer:
         self._connections: dict[int, CastConnection] = {}
         self.refuse_connections = False
         self.silent = False
+        self.require_cors = False
         self.hold_loads = False
         self.hold_launch = False
         self._held_launches: list[tuple[CastConnection, CastMessage]] = []
@@ -1165,6 +1173,8 @@ class CastReceiverServer:
                 self._running_app = None
                 self._media_state = None
             self._broadcast(conns, RECEIVER_PLATFORM_ID, NS_RECEIVER, self.receiver_status_payload(0))
+        elif command == "cors":  # enforce CORS like a real Chromecast receiver
+            self.require_cors = value == "on"
         elif command == "break-media":  # the running stream fails
             with self._state_lock:
                 if self._running_app is None or self._media_state is None:
@@ -1891,6 +1901,7 @@ class CastReceiverServer:
             request_id=req_id,
             media_session_id=media_session_id,
             ctx=ctx,
+            require_cors=self.require_cors,
         )
         try:
             summary = loader.load(url)

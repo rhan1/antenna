@@ -806,4 +806,35 @@ final class CastAppTests: XCTestCase {
         model.casting.stop()
         XCTAssertFalse(hasCastSleepAssertion())
     }
+
+    // cast-7
+    func testChannelWithoutCORSRelaysThroughTheMac() async {
+        let model = sandbox.makeModel()
+        tv.tell("cors on")
+        let armed = await waitUntil(5) { tv.count("control") == 1 }
+        XCTAssertTrue(armed)
+
+        // Missing Access-Control-Allow-Origin fails direct and plays through the Mac relay.
+        model.play(testChannel("no-cors", server.url("no-cors")))
+        model.casting.cast(to: tv.device)
+        let playedNoCORS = await waitUntil(15) { model.casting.playsOnTV }
+        XCTAssertTrue(playedNoCORS, "\(tv.loads) \(model.casting.state) \(model.casting.errors)")
+        XCTAssertEqual(tv.loads.count, 2)
+        XCTAssertEqual(tv.loads.first, "no-cors")
+        XCTAssertTrue(hasCastSleepAssertion())
+
+        // Mismatching Access-Control-Allow-Origin fails direct and plays through the Mac relay.
+        server.setCORS("wrong-cors", "http://pluto.tv")
+        model.play(testChannel("wrong-cors", server.url("wrong-cors")))
+        let playedWrongCORS = await waitUntil(15) { tv.count("load_succeeded") == 2 && model.casting.playsOnTV }
+        XCTAssertTrue(playedWrongCORS, "\(tv.loads) \(model.casting.state) \(model.casting.errors)")
+        XCTAssertTrue(hasCastSleepAssertion())
+
+        // Open CORS plays directly without keeping the Mac awake.
+        server.setCORS("open-cors", "*")
+        model.play(testChannel("open-cors", server.url("open-cors")))
+        let playedOpen = await waitUntil(15) { tv.loads.last == "open-cors" && model.casting.playsOnTV }
+        XCTAssertTrue(playedOpen, "\(tv.loads) \(model.casting.state) \(model.casting.errors)")
+        XCTAssertFalse(hasCastSleepAssertion())
+    }
 }
