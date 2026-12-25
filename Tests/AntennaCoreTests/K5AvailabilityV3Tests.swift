@@ -101,7 +101,6 @@ final class K5AvailabilityV3Tests: XCTestCase {
         await store.runDueChecks()
         var snap = await store.snapshot()
         XCTAssertEqual(snap.status(for: ch), .unknown)
-        XCTAssertEqual(snap.visibleChannels([ch]).count, 1)
 
         // At +20 s (< 30 s): not due yet, still unknown.
         clock.advance(by: 20)
@@ -115,14 +114,12 @@ final class K5AvailabilityV3Tests: XCTestCase {
         snap = await store.snapshot()
         XCTAssertEqual(snap.status(for: ch), .blocked)
         XCTAssertEqual(snap.status(for: ch).label, "Not available in your region")
-        XCTAssertEqual(snap.visibleChannels([ch]).count, 0)
         XCTAssertEqual(snap.countText(for: [ch]), "0 channels · 1 hidden")
 
         // Real playback success overrides immediately to ok.
         await store.recordPlayback(s1, succeeded: true)
         snap = await store.snapshot()
         XCTAssertEqual(snap.status(for: ch), .ok)
-        XCTAssertEqual(snap.visibleChannels([ch]).count, 1)
     }
 
     func testConcurrencyLimitsPrioritySelfTestGuardAndGuidePause() async {
@@ -177,23 +174,5 @@ final class K5AvailabilityV3Tests: XCTestCase {
         clock.advance(by: 11 * 60)
         let paused = await store.isPaused
         XCTAssertTrue(paused)
-    }
-
-    func testQuickSwitchRankingPlacesUnavailableLast() {
-        let sOK = makeStream("ok")
-        let sDead = makeStream("dead")
-        let c1 = Channel(id: "c1", name: "CNN", streams: [sDead.source])
-        let c2 = Channel(id: "c2", name: "CNBC", streams: [sOK.source])
-        let c3 = Channel(id: "c3", name: "CNN International", streams: [makeStream("unk").source])
-
-        let snap = AvailabilitySnapshot(
-            records: [
-                sDead.id: AvailabilityRecord(status: .offline, checkedAt: Date()),
-                sOK.id: AvailabilityRecord(status: .ok, checkedAt: Date()),
-            ],
-            streamIDsByChannel: [c1.id: [sDead.id], c2.id: [sOK.id], c3.id: []],
-            hideUnavailable: true
-        )
-        XCTAssertEqual(snap.rankingUnavailableLast([c1, c2, c3]).map(\.id), [c2.id, c3.id, c1.id])
     }
 }

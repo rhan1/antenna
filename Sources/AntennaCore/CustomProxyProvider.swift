@@ -88,7 +88,7 @@ public struct CustomProxyProvider: RegionProxyProvider {
     public func supportedCountries() async throws -> [String] { Array(Set(parsed.rows.map(\.country))).sorted() }
 }
 
-/// MODEL ONLY (nothing is executed yet; running the command is a TODO): a full-tunnel VPN driven by its own CLI.
+/// A full-tunnel VPN driven by its own CLI; `CommandVPNRuntime` runs the commands.
 /// `connectTemplate` contains `{country}`, e.g. `vpn-cli connect {country}`.
 public struct CommandVPNProvider: SystemVPNProvider {
     public let id = "command"

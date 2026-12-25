@@ -173,7 +173,7 @@ public final class NordProxyDirectory: @unchecked Sendable {
     }
 }
 
-/// NordVPN HTTPS proxies; credentials come from the Keychain service `antenna-nord-proxy`.
+/// NordVPN HTTPS proxies; the directory's `credentials` reads them from the private 0600 credentials file.
 public struct NordProxyProvider: RegionProxyProvider {
     public let id = "nord"
     public let displayName = "NordVPN"

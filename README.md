@@ -113,6 +113,8 @@ For 4K and non-HLS streams: `brew install mpv`, then `scripts/build.sh`.
 
 `scripts/build.sh` detects libmpv through pkg-config or Homebrew and links to the installed library without bundling it; without mpv it builds AVPlayer-only. `ANTENNA_NO_MPV=1 scripts/build.sh` forces AVPlayer-only. The second engine is used only for streams the Mac player cannot show, with hardware decoding.
 
+After removing or upgrading mpv, build again with `scripts/build.sh`: an app built with mpv does not open when that library is missing.
+
 ## Using it
 
 - **Mute:** click the button in the bottom-right corner (it appears when the pointer is over the video and stays visible while muted), or press `M`. Up/Down change the volume by 5 %.

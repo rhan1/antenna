@@ -5,7 +5,7 @@ import Foundation
 /// - A stream that does not start within `startTimeout` (20 s), stalls for `stallTimeout` (15 s), or fails
 ///   is retried up to `maxRetries` (3) times.
 /// - Then the channel's next stream is tried (same rules).
-/// - When every stream is exhausted the machine enters `.unavailable` ("Channel unavailable" + Retry).
+/// - When every stream is exhausted the machine enters `.unavailable` ("Channel unavailable").
 public struct PlaybackStateMachine: Equatable, Sendable {
     public enum Phase: Equatable, Sendable {
         case idle
@@ -26,7 +26,6 @@ public struct PlaybackStateMachine: Equatable, Sendable {
         case failed(String)
         /// The stream can never work here (e.g. it has no decodable video): skip its retries, go to the next stream.
         case unplayable(String)
-        case retryTapped
         case stop
     }
 
@@ -124,9 +123,6 @@ public struct PlaybackStateMachine: Equatable, Sendable {
             }
             phase = .unavailable
             return [.cancelTimer, .stopPlayer, .showUnavailable]
-
-        case .retryTapped:
-            return handle(.start(streamCount: streamCount))
 
         case .stop:
             attempt = 0

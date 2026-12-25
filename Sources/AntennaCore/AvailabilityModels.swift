@@ -218,23 +218,9 @@ public struct AvailabilitySnapshot: Sendable {
         return counts
     }
 
-    public func visibleChannels(_ channels: [Channel]) -> [Channel] {
-        hideUnavailable ? channels.filter { !status(for: $0).isUnavailable } : channels
-    }
-
     public func countText(for channels: [Channel]) -> String {
         let counts = counts(for: channels)
         let hidden = hideUnavailable ? counts.unavailable : 0
         return "\(counts.total - hidden) channels · \(hidden) hidden"
-    }
-
-    /// Stable partition, preserving popularity/match ordering inside each group. Call BEFORE limiting results.
-    public func rankingUnavailableLast(_ channels: [Channel]) -> [Channel] {
-        var available: [Channel] = [], unavailable: [Channel] = []
-        for channel in channels {
-            if status(for: channel).isUnavailable { unavailable.append(channel) }
-            else { available.append(channel) }
-        }
-        return available + unavailable
     }
 }

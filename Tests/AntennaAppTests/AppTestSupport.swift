@@ -222,10 +222,20 @@ final class LoopbackHLS: @unchecked Sendable {
     }
     /// The whole video as one plain file, which only the second player opens.
     func fileURL(_ name: String) -> URL { URL(string: "http://localhost:\(listener.port!.rawValue)/\(name)/whole.mp4")! }
+    /// The 4K rendition of `name` gets another address, as servers with expiring links do; the old one is gone.
+    func moveRendition(_ name: String) {
+        lock.withLock {
+            let master = String(decoding: replaced["/\(name)/index.m3u8"]!, as: UTF8.self)
+            replaced["/\(name)/index.m3u8"] = Data(master.replacingOccurrences(of: "media.m3u8", with: "moved.m3u8").utf8)
+            replaced["/\(name)/moved.m3u8"] = replaced.removeValue(forKey: "/\(name)/media.m3u8")
+        }
+    }
     /// Give the video of `name` a codec no player knows.
-    func setUndecodable(_ name: String) {
+    func setUndecodable(_ name: String) { setCodec(name, "zzzz") }
+    /// Label the video of `name` with another codec name; "avc2" is one that only the second player takes.
+    func setCodec(_ name: String, _ codec: String) {
         var initial = files["init.mp4"]!
-        while let codec = initial.range(of: Data("avc1".utf8)) { initial.replaceSubrange(codec, with: Data("zzzz".utf8)) }
+        while let old = initial.range(of: Data("avc1".utf8)), codec != "avc1" { initial.replaceSubrange(old, with: Data(codec.utf8)) }
         lock.withLock { replaced["/\(name)/init.mp4"] = initial }
     }
     /// The playlist of `name` arrives, its video sits on an address that refuses every connection.

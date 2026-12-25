@@ -38,8 +38,10 @@ final class PlayerController: ObservableObject {
     private var audioVolume: Float = 1
     private var currentStreamIndex = 0
     private var mpvOnlyStreams = Set<Int>()
+    /// The player each link turned out to need, and the 4K rendition the check chose; kept until the app quits.
+    private var knownEngines: [URL: MPVEnginePolicy.Engine] = [:]
+    private var resolvedFormatVariants: [URL: URL] = [:]
     private var formatProbe: Task<Void, Never>?
-    private var resolvedFormatVariant: URL?
     private var mpvLoadRequests = 0
     private var observedSuccess = false
     private var observedMPVFailure = false
@@ -66,7 +68,11 @@ final class PlayerController: ObservableObject {
         guard !observedSuccess, let stream = currentStream else { return }
         observedSuccess = true
         unavailableReason = nil
+        rememberSecondPlayer(for: stream)
         onPlaybackObservation?(stream, true, route != "direct", lastHTTPStatus)
+    }
+    private func rememberSecondPlayer(for stream: StreamSource) {
+        if engineName == "mpv", mpvOnlyStreams.contains(currentStreamIndex) { knownEngines[stream.url] = .mpv }
     }
     private var currentStream: StreamSource? {
         guard let channel, channel.streams.indices.contains(currentStreamIndex) else { return nil }
@@ -217,6 +223,7 @@ final class PlayerController: ObservableObject {
         guard let channel = requestedChannel else { return }
         pendingReload?.cancel(); pendingReload = nil
         if manual { recovery.channelStarted() } else { recovery.automaticReloadRan() }
+        for stream in channel.streams { resolvedFormatVariants[stream.url] = nil }
         begin(channel)
         recoveryObserve()
     }
@@ -255,13 +262,6 @@ final class PlayerController: ObservableObject {
         firstPlayingMediaTime = nil
         startupSeconds = nil
         apply(machine.handle(.start(streamCount: channel.streams.count)))
-    }
-
-    func retry() {
-        guard channel != nil else { return }
-        recovery.channelStarted()
-        routedAttempts.removeAll(); routedRecovery.removeAll(); unavailableReason = nil
-        apply(machine.handle(.retryTapped))
     }
 
     /// Stops playback completely (no audio from a closed window).
@@ -444,6 +444,7 @@ final class PlayerController: ObservableObject {
                 case .failed:
                     guard !self.observedMPVFailure else { return }
                     self.observedMPVFailure = true
+                    if value.undecodable { self.rememberSecondPlayer(for: stream) }
                     let message = value.errors.last ?? "libmpv playback failed"
                     if !self.handleRegionFailure(status: nil, message: message) {
                         self.send(value.undecodable ? .unplayable(message) : .failed(message))
@@ -451,7 +452,7 @@ final class PlayerController: ObservableObject {
                 default: break
                 }
             }
-            engine.load(stream, resolvedURL: resolvedFormatVariant ?? playableURL)
+            engine.load(stream, resolvedURL: playableURL ?? resolvedFormatVariants[stream.url])
         } catch { send(.unplayable(error.localizedDescription)) }
     }
 
@@ -479,10 +480,11 @@ final class PlayerController: ObservableObject {
         guard let channel, channel.streams.indices.contains(streamIndex) else { return }
         detachItem()
         currentStreamIndex = streamIndex
-        resolvedFormatVariant = nil
         observedSuccess = false
         lastHTTPStatus = directFailureStatus
         let stream = channel.streams[streamIndex]
+        // A rendition's address may expire: after a failure mpv reads the playlist again.
+        if case .loading(_, let attempt) = machine.phase, attempt > 0 { resolvedFormatVariants[stream.url] = nil }
         playableURL = nil
         let generation = routeGeneration
         routeTask = Task { [weak self] in
@@ -525,15 +527,16 @@ final class PlayerController: ObservableObject {
     }
 
     private func loadResolved(_ stream: StreamSource) {
-        let streamIndex = currentStreamIndex
-        if mpvOnlyStreams.contains(streamIndex) || MPVEnginePolicy.initialEngine(for: stream.url, mpvAvailable: MPVEngine.isAvailable) == .mpv {
+        let known = knownEngines[stream.url]
+        if known == .mpv { mpvOnlyStreams.insert(currentStreamIndex) }
+        if mpvOnlyStreams.contains(currentStreamIndex) || MPVEnginePolicy.initialEngine(for: stream.url, mpvAvailable: MPVEngine.isAvailable) == .mpv {
             startMPV(stream)
             return
         }
         // Check a 4K candidate before AVPlayer opens its media connections.
         // Other HLS streams retain the existing immediate AVPlayer path.
         let is4KCandidate = stream.qualityLines >= 2160
-        if MPVEngine.isAvailable, is4KCandidate {
+        if MPVEngine.isAvailable, is4KCandidate, known == nil {
             loadStartedAt = Date()
             formatProbe = Task { [weak self] in
                 let began = Date()
@@ -542,10 +545,13 @@ final class PlayerController: ObservableObject {
                 let result = await Self.probeDeclaredVideoFormats(requestStream)
                 self?.codecProbeSeconds = Date().timeIntervalSince(began)
                 guard !Task.isCancelled, let self, self.currentStream?.url == stream.url else { return }
-                self.resolvedFormatVariant = result.variant
-                if result.unsupported {
+                if self.playableURL == nil { self.resolvedFormatVariants[stream.url] = result.variant }
+                if result.unsupported == true {
                     self.send(.unplayable("AVFoundation cannot decode any declared video codec"))
-                } else { self.loadAV(stream) }
+                } else {
+                    if result.unsupported == false { self.knownEngines[stream.url] = .av }
+                    self.loadAV(stream)
+                }
             }
         } else { loadAV(stream) }
     }
@@ -592,7 +598,8 @@ final class PlayerController: ObservableObject {
         player.play()
     }
 
-    private static func probeDeclaredVideoFormats(_ stream: StreamSource) async -> (unsupported: Bool, variant: URL?) {
+    /// `unsupported` is nil when the server gave no usable answer.
+    private static func probeDeclaredVideoFormats(_ stream: StreamSource) async -> (unsupported: Bool?, variant: URL?) {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.timeoutIntervalForRequest = 4
         configuration.timeoutIntervalForResource = 5
@@ -606,13 +613,13 @@ final class PlayerController: ObservableObject {
             let (data, response) = try await session.data(for: request)
             guard !Task.isCancelled, data.count <= 512 * 1024,
                   let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
-                  let text = String(data: data, encoding: .utf8) else { return (false, nil) }
+                  let text = String(data: data, encoding: .utf8), text.contains("#EXTM3U") else { return (nil, nil) }
             let unsupported = MPVEnginePolicy.hasNoPlayableVideoVariant(in: text, supportsCodecs: {
                 AVURLAsset.isPlayableExtendedMIMEType("video/mp4; codecs=\"\($0)\"")
             })
             return (unsupported, unsupported ? MPVEnginePolicy.selectHighestBandwidthVariant(
                 from: text, baseURL: response.url ?? stream.url) : nil)
-        } catch { return (false, nil) } // Network errors are not format evidence.
+        } catch { return (nil, nil) } // Network errors are not format evidence.
     }
 
     private func timeControlChanged(_ status: AVPlayer.TimeControlStatus) {

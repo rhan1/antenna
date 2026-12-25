@@ -17,8 +17,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private var playerWindow: PlayerWindow?
     private var rootView: PlayerRootView?
     private(set) var fullScreenController: FullScreenController?
-    /// Player routing integration: true requests the highest full-screen variant.
-    var onFullScreenPlaybackRequirementChanged: (Bool) -> Void = { _ in }
     var fullScreenProof: FullScreenProof?
     private var fullScreenMenuItem: NSMenuItem?
     private(set) var batmanController: BatmanController?
@@ -221,7 +219,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 allowPrimaryDisplay: options.allowsPrimaryDisplayForProof)
             fullScreen.onChange = { [weak self] active in
                 self?.fullScreenMenuItem?.title = active ? "Exit Full Screen" : "Enter Full Screen"
-                self?.onFullScreenPlaybackRequirementChanged(active)
             }
             fullScreenController = fullScreen
             if let p = options.pointer { root.simulatedPointer = p }

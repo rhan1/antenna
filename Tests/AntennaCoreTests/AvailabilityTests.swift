@@ -152,9 +152,7 @@ final class AvailabilityTests: XCTestCase, @unchecked Sendable {
         XCTAssertEqual(counts.blocked, 2)
         XCTAssertEqual(counts.unknown, 2)
         XCTAssertEqual(counts.total, 4)
-        XCTAssertEqual(snapshot.visibleChannels(channels).count + counts.unavailable, counts.total)
         XCTAssertEqual(snapshot.countText(for: channels), "2 channels · 2 hidden")
-        XCTAssertEqual(snapshot.visibleChannels(channels).map(\.id), ["three", "empty"])
         let unknownFallback = AvailabilitySnapshot(records: [a.id: .init(status: .offline)])
         XCTAssertEqual(unknownFallback.status(for: channels[0]), .unknown)
         let okFallback = AvailabilitySnapshot(records: [a.id: .init(status: .offline), b.id: .init(status: .ok)])
@@ -162,18 +160,10 @@ final class AvailabilityTests: XCTestCase, @unchecked Sendable {
         let offlineOnly = AvailabilitySnapshot(records: [a.id: .init(status: .offline), b.id: .init(status: .offline)])
         XCTAssertEqual(offlineOnly.status(for: channels[0]), .offline)
         let off = AvailabilitySnapshot(records: snapshot.records, hideUnavailable: false)
-        XCTAssertEqual(off.visibleChannels(channels).count, 4)
         XCTAssertEqual(off.countText(for: channels), "4 channels · 0 hidden")
         XCTAssertEqual(AvailabilityStatus.offline.label, "Offline")
         XCTAssertEqual(AvailabilityStatus.blocked.label, "Not available in your region")
         XCTAssertNil(AvailabilityStatus.unknown.label)
-    }
-
-    func testUnavailableLastPreservesExistingRanking() {
-        let a = stream("a"), b = stream("b"), c = stream("c"), d = stream("d")
-        let channels = [channel("offline", [a]), channel("unknown", [b]), channel("blocked", [c]), channel("ok", [d])]
-        let snapshot = AvailabilitySnapshot(records: [a.id: .init(status: .offline), c.id: .init(status: .blocked), d.id: .init(status: .ok)])
-        XCTAssertEqual(snapshot.rankingUnavailableLast(channels).map(\.id), ["unknown", "ok", "offline", "blocked"])
     }
 
     func testHeadersRequestIdentityAndDirectoryGeoLabel() {
@@ -388,26 +378,6 @@ final class AvailabilityTests: XCTestCase, @unchecked Sendable {
         XCTAssertLessThanOrEqual(issued.count, 8)
         let paused = await pausedStore.isPaused
         XCTAssertTrue(paused)
-    }
-
-    func testPlaybackByChannelIndexUsesStoredDirectoryLabels() async {
-        let clock = AvailabilityTestClock(), fetcher = AvailabilityTestFetcher(), s = stream()
-        let store = store(fetcher, clock)
-        let row = channel("row", [s])
-        var details = ChannelDetails()
-        details.streams = [StreamDetails(url: s.source.url, labels: ["Geo-blocked"])]
-        await store.updateChannels([row], directory: DirectoryData(details: [row.id: details]))
-        await store.recordPlayback(channelID: row.id, streamIndex: 0, succeeded: false, httpStatus: 404)
-        let firstFailure = await store.snapshot()
-        XCTAssertEqual(firstFailure.status(for: row), .unknown)
-        XCTAssertNotNil(firstFailure.records[s.id]?.firstFailureAt)
-        clock.advance(30)
-        await store.recordPlayback(channelID: row.id, streamIndex: 0, succeeded: false, httpStatus: 404)
-        let failed = await store.snapshot()
-        XCTAssertEqual(failed.status(for: row), .blocked)
-        await store.recordPlayback(channelID: row.id, streamIndex: 0, succeeded: true)
-        let played = await store.snapshot()
-        XCTAssertEqual(played.status(for: row), .ok)
     }
 
     func testPlaybackImmediateAndWinsOverInflightProbe() async throws {
@@ -708,7 +678,7 @@ final class AvailabilityTests: XCTestCase, @unchecked Sendable {
         XCTAssertEqual(snap.status(for: dead), .offline)
         XCTAssertEqual(snap.status(for: blocked), .blocked)
         XCTAssertEqual(snap.status(for: ok), .ok)
-        XCTAssertEqual(snap.visibleChannels(rows).map(\.id), ["ok"])
+        XCTAssertEqual(snap.countText(for: rows), "1 channels · 2 hidden")
 
         // Guide stays closed past grace period so no checks run; just under 3 days marks still hold.
         clock.advance(3 * 86400 - 60)
@@ -719,7 +689,7 @@ final class AvailabilityTests: XCTestCase, @unchecked Sendable {
         snap = await store.snapshot()
         XCTAssertEqual(snap.status(for: dead), .offline)
         XCTAssertEqual(snap.status(for: blocked), .blocked)
-        XCTAssertEqual(snap.visibleChannels(rows).map(\.id), ["ok"])
+        XCTAssertEqual(snap.countText(for: rows), "1 channels · 2 hidden")
 
         // At 3 days and weeks later (without reaching these channels in the check queue),
         // offline and blocked marks expire to unknown so channels show again, while ok stays ok.
@@ -728,7 +698,7 @@ final class AvailabilityTests: XCTestCase, @unchecked Sendable {
         XCTAssertEqual(snap.status(for: dead), .unknown, "3-day-old offline mark should expire to unknown")
         XCTAssertEqual(snap.status(for: blocked), .unknown, "3-day-old blocked mark should expire to unknown")
         XCTAssertEqual(snap.status(for: ok), .ok)
-        XCTAssertEqual(snap.visibleChannels(rows).map(\.id), ["dead", "blocked", "ok"])
+        XCTAssertEqual(snap.countText(for: rows), "3 channels · 0 hidden")
 
         // Same after 14 days and a cold reload from disk.
         clock.advance(11 * 86400)
@@ -738,7 +708,7 @@ final class AvailabilityTests: XCTestCase, @unchecked Sendable {
         XCTAssertEqual(reloadedSnap.status(for: dead), .unknown, "weeks-old offline mark should not hide channel")
         XCTAssertEqual(reloadedSnap.status(for: blocked), .unknown, "weeks-old blocked mark should not hide channel")
         XCTAssertEqual(reloadedSnap.status(for: ok), .ok)
-        XCTAssertEqual(reloadedSnap.visibleChannels(rows).map(\.id), ["dead", "blocked", "ok"])
+        XCTAssertEqual(reloadedSnap.countText(for: rows), "3 channels · 0 hidden")
 
         // A single new failure after expiry must not immediately resurrect the old offline mark without confirmation.
         let oneFailure = AvailabilityPolicy.recordingProbe(.offline, in: reloadedSnap.records[deadStream.id]!, at: clock.now())

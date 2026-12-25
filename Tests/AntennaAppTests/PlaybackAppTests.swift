@@ -1,5 +1,7 @@
 import AntennaCore
 import AppKit
+import AVFoundation
+import Combine
 import IOKit.pwr_mgt
 import XCTest
 @testable import Antenna
@@ -540,6 +542,151 @@ final class PlaybackAppTests: XCTestCase {
             XCTAssertTrue(set, "volume \(volume) sounds like \(gain() ?? -1)")
         }
         XCTAssertEqual(engine.snapshot.volume, 1)
+    }
+
+    // playback-23
+    private func watch(_ channel: Channel, stream: Int = 0, on player: PlayerController) async {
+        player.play(channel)
+        let playing = await waitUntil(15) {
+            if player.phase == .playing(stream: stream) { return true }
+            if case .loading(_, let attempt) = player.phase, attempt > 0 { sandbox.clock.advance(by: PlaybackStateMachine.retryDelay) }
+            return false
+        }
+        XCTAssertTrue(playing, "\(channel.id): phase \(player.phase), errors \(player.errors)")
+    }
+
+    func testReturnTo4KChannelSkipsTheCheck() async throws {
+        try XCTSkipUnless(MPVEngine.isAvailable, "this build has no second player")
+        let player = sandbox.makeModel().playerController
+        let fourK = twoQualities("tv"), other = testChannel("news", server.url("news"))
+        await watch(fourK, on: player)
+        XCTAssertEqual(server.playlistRequests("tv-4k"), 1)
+        await watch(other, on: player)
+        await watch(fourK, on: player)
+        XCTAssertEqual(player.engineName, "mpv")
+        XCTAssertEqual(player.errors, [])
+        XCTAssertEqual(server.playlistRequests("tv-4k"), 1, "the second visit must not check the link again")
+    }
+
+    func testReturnTo4KChannelAVPlayerPlaysSkipsTheCheck() async throws {
+        try XCTSkipUnless(MPVEngine.isAvailable, "this build has no second player")
+        let player = sandbox.makeModel().playerController
+        let fourK = Channel(id: "plain", name: "Test plain", streams: [StreamSource(url: server.url("plain"), quality: "2160p")])
+        await watch(fourK, on: player)
+        let first = server.playlistRequests("plain")
+        await watch(testChannel("news", server.url("news")), on: player)
+        await watch(fourK, on: player)
+        XCTAssertEqual(player.engineName, "av")
+        XCTAssertEqual(server.playlistRequests("plain") - first, first - 1, "only the first visit has the check")
+    }
+
+    func testReturnToChannelNoPlayerShowsLeavesAVPlayerOut() async throws {
+        try XCTSkipUnless(MPVEngine.isAvailable, "this build has no second player")
+        let player = sandbox.makeModel().playerController
+        server.setUndecodable("odd")
+        var opened = 0
+        let items = player.player.publisher(for: \.currentItem).sink { if $0 != nil { opened += 1 } }
+        defer { items.cancel() }
+        for visit in 1...2 {
+            player.play(testChannel("odd", server.url("odd")))
+            let gaveUp = await waitUntil(10) { player.phase == .unavailable }
+            XCTAssertTrue(gaveUp, "visit \(visit): phase \(player.phase), errors \(player.errors)")
+            XCTAssertEqual(opened, 1, "AVPlayer must not try again what it could not show (visit \(visit))")
+        }
+    }
+
+    func testReturnTo4KChannelWhoseRenditionMovedStillPlays() async throws {
+        try XCTSkipUnless(MPVEngine.isAvailable, "this build has no second player")
+        let player = sandbox.makeModel().playerController
+        let fourK = twoQualities("tv"), other = testChannel("news", server.url("news"))
+        await watch(fourK, on: player)
+        await watch(other, on: player)
+        server.moveRendition("tv-4k")
+        await watch(fourK, on: player)
+        XCTAssertEqual(player.engineName, "mpv")
+        XCTAssertEqual(player.errors.count, 1, "one failed try, then the new address: \(player.errors)")
+        // The old address is forgotten, so the next visit has no failed try.
+        await watch(other, on: player)
+        await watch(fourK, on: player)
+        XCTAssertEqual(player.errors, [])
+    }
+
+    func testNormalLinkOnlyTheSecondPlayerShowsPlaysThereAndIsRemembered() async throws {
+        try XCTSkipUnless(MPVEngine.isAvailable, "this build has no second player")
+        let player = sandbox.makeModel().playerController
+        let odd = testChannel("odd", server.url("odd"))
+        server.setCodec("odd", "avc2")
+        var engines: [String] = []
+        let changes = player.$engineName.removeDuplicates().sink { engines.append($0) }
+        defer { changes.cancel() }
+        var opened = 0
+        let items = player.player.publisher(for: \.currentItem).sink { if $0 != nil { opened += 1 } }
+        defer { items.cancel() }
+        await watch(odd, on: player)
+        XCTAssertEqual(player.engineName, "mpv", "\(player.errors)")
+        XCTAssertEqual(opened, 1)
+        player.stop()
+        await watch(odd, on: player)
+        XCTAssertEqual(player.engineName, "mpv", "\(player.errors)")
+        XCTAssertEqual(opened, 1, "AVPlayer must not try again what it could not show")
+    }
+
+    func testLinkTheSecondPlayerNeverOpenedIsNotRemembered() async throws {
+        try XCTSkipUnless(MPVEngine.isAvailable, "this build has no second player")
+        let player = sandbox.makeModel().playerController
+        let odd = testChannel("odd", server.url("odd"), server.url("spare"))
+        server.setUndecodable("odd")
+        var engines: [String] = []
+        let changes = player.$engineName.sink { [server] in
+            engines.append($0)
+            if $0 == "mpv" { server?.setDrop("odd", true) }
+        }
+        defer { changes.cancel() }
+        await watch(odd, stream: 1, on: player)
+        XCTAssertTrue(engines.contains("mpv"), "\(player.errors)")
+        server.setDrop("odd", false)
+        server.setCodec("odd", "avc1")
+        player.stop()
+        engines = []
+        await watch(odd, on: player)
+        XCTAssertEqual(Set(engines), ["av"], "a lost connection says nothing about the right player")
+    }
+
+    // playback-24
+    func testSecondPlayerRestsWhileANormalChannelPlays() async throws {
+        try XCTSkipUnless(MPVEngine.isAvailable, "this build has no second player")
+        let player = sandbox.makeModel().playerController
+        let fourK = twoQualities("tv")
+        await watch(fourK, on: player)
+        await watch(testChannel("news", server.url("news")), on: player)
+        let engine = try XCTUnwrap(player.mpvEngine)
+        try await Task.sleep(nanoseconds: 500_000_000)
+        var ticks = 0
+        engine.onUpdate = { _ in ticks += 1 }
+        try await Task.sleep(nanoseconds: 1_000_000_000)
+        XCTAssertEqual(ticks, 0, "the 4K player must not wake the app while it is stopped")
+        XCTAssertEqual(engine.snapshot.state, .stopped)
+
+        // The next 4K channel ticks again, also right after a stop.
+        await watch(fourK, on: player)
+        player.stop()
+        await watch(fourK, on: player)
+        XCTAssertTrue(player.mpvEngine === engine)
+        let before = player.secondsAdvanced
+        let advanced = await waitUntil(5) { player.secondsAdvanced > before + 0.5 }
+        XCTAssertTrue(advanced, "\(engine.snapshot)")
+    }
+
+    func testSecondPlayerReadsTestStatisticsOnlyInSelfTests() async throws {
+        try XCTSkipUnless(MPVEngine.isAvailable, "this build has no second player")
+        for selfTest in [true, false] {
+            let engine = try MPVEngine(muted: true, volume: 0, selfTest: selfTest)
+            defer { engine.shutdown() }
+            engine.load(StreamSource(url: server.fourKURL("tv"), quality: "2160p"))
+            let playing = await waitUntil(10) { engine.snapshot.secondsAdvanced > 0.5 }
+            XCTAssertTrue(playing, "\(engine.snapshot)")
+            XCTAssertEqual(engine.snapshot.numericStats["droppedFrames"] != nil, selfTest)
+        }
     }
 
     // tests-5

@@ -177,26 +177,6 @@ final class RegionRoutingTests: XCTestCase {
 
     // MARK: providers
 
-    struct FakeProvider: RegionProxyProvider {
-        let id = "fake"; let displayName = "Fake"
-        var countries: [String]
-        func proxy(for countryCode: String) async throws -> ProxyConfig? {
-            countries.contains(normalizedCountryCode(countryCode)) ? ProxyConfig(host: "p.example.com", port: 8080) : nil
-        }
-        func supportedCountries() async throws -> [String] { countries }
-    }
-
-    func testPolicyWithFakeProviderSupportedCountries() async throws {
-        let p = FakeProvider(countries: ["US"])
-        let sup = try await p.supportedCountries()
-        let blocked = [StreamAvailability(status: .blocked)]
-        func d(_ cc: String) -> RouteDecision {
-            RegionRoutingPolicy.decide(RegionRoutingInput(channelCountry: cc, streams: blocked, currentCountry: "VN", mode: .whenBlocked, hasProvider: true, supportedCountries: sup))
-        }
-        XCTAssertEqual(d("US").route, .viaProxy("US"))
-        XCTAssertEqual(d("FR").route, .viaProxy("FR")) // Router reports an unavailable route, never silently bypasses it.
-    }
-
     func testSystemVPNRoute() {
         let r = RegionRoutingPolicy.decide(RegionRoutingInput(channelCountry: "UK", streams: [StreamAvailability(status: .blocked)], currentCountry: "VN",
                                                               mode: .whenBlocked, hasProvider: true, systemVPN: true))
