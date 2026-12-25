@@ -12,6 +12,8 @@ final class CastAirPlayController: NSObject, @preconcurrency AVRoutePickerViewDe
     var onChange: ((Bool, String) -> Void)?
     /// Terminal playback failures end the session and use this callback.
     var onError: ((String) -> Void)?
+    /// Return true when the caller loads another version on the same AirPlay route instead of ending it.
+    var onStreamFailed: ((String) -> Bool)?
     /// The picker was closed and no TV connected in time.
     var onNoRoute: (() -> Void)?
     var onAvailabilityChange: ((Bool) -> Void)?
@@ -96,8 +98,12 @@ final class CastAirPlayController: NSObject, @preconcurrency AVRoutePickerViewDe
     /// Pass the selected stream and optionally the receiver-reachable relay URL supplied by the cast session.
     func prepare(stream: StreamSource, title: String, resolvedURL: URL? = nil) {
         var options: [String: Any] = [:]
-        if resolvedURL == nil, let userAgent = stream.userAgent, !userAgent.isEmpty {
-            options[AVURLAssetHTTPUserAgentKey] = userAgent
+        if resolvedURL == nil {
+            if let userAgent = stream.userAgent, !userAgent.isEmpty {
+                options[AVURLAssetHTTPUserAgentKey] = userAgent
+            }
+            let headers = stream.httpHeaders
+            if !headers.isEmpty { options["AVURLAssetHTTPHeaderFieldsKey"] = headers }
         }
         prepare(asset: AVURLAsset(url: resolvedURL ?? stream.url, options: options), title: title)
     }
@@ -288,7 +294,9 @@ final class CastAirPlayController: NSObject, @preconcurrency AVRoutePickerViewDe
             guard change.newValue == .failed else { return }
             let message = item.error?.localizedDescription ?? failure
             DispatchQueue.main.async { [weak self] in
-                guard let self, self.player.currentItem === item else { return }
+                guard let self, self.player.currentItem === item, self.itemObserver != nil else { return }
+                self.stopObservingItem()
+                if self.onStreamFailed?(message) == true { return }
                 self.handle(.failure(message))
             }
         }
@@ -299,13 +307,17 @@ final class CastAirPlayController: NSObject, @preconcurrency AVRoutePickerViewDe
                 let error = notification.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? Error
                 let message = error?.localizedDescription ?? failure
                 DispatchQueue.main.async { [weak self] in
-                    guard let self, self.player.currentItem === item else { return }
+                    guard let self, self.player.currentItem === item, self.itemObserver != nil else { return }
+                    self.stopObservingItem()
+                    if self.onStreamFailed?(message) == true { return }
                     self.handle(.failure(message))
                 }
             },
             center.addObserver(forName: AVPlayerItem.didPlayToEndTimeNotification, object: item, queue: nil) { [weak self] _ in
                 DispatchQueue.main.async { [weak self] in
-                    guard let self, self.player.currentItem === item else { return }
+                    guard let self, self.player.currentItem === item, self.itemObserver != nil else { return }
+                    self.stopObservingItem()
+                    if self.onStreamFailed?("AirPlay stream ended") == true { return }
                     self.handle(.stop(reason: "AirPlay stream ended"))
                 }
             },

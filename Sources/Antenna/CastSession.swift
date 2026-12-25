@@ -102,6 +102,17 @@ final class CastSession: ObservableObject {
         }
         airPlay.runLater = { [weak self] delay, work in self?.model.playerController.runLater(delay, work) }
         airPlay.onError = { [weak self] reason in self?.failed(reason) }
+        airPlay.onStreamFailed = { [weak self] reason in
+            guard let self, case .airPlay = self.destination, let channel = self.model.current else { return false }
+            if let since = self.playedSince,
+               self.model.playerController.uptime() - since >= PlaybackStateMachine.healthyPlayDuration {
+                self.load(channel)
+                return true
+            }
+            guard !self.versions.isEmpty || self.playedOnTV else { return false }
+            self.loadNextVersion(of: channel, after: reason)
+            return true
+        }
         airPlay.onNoRoute = { [weak self] in self?.report("No TVs found") }
     }
 
@@ -226,8 +237,10 @@ final class CastSession: ObservableObject {
                 let version = self.versions.removeFirst()
                 do {
                     guard try await self.send(version, of: channel, to: destination, generation: expected) else { continue }
-                    self.playedOnTV = true
-                    self.playedSince = self.model.playerController.uptime()
+                    if case .chromecast = destination {
+                        self.playedOnTV = true
+                        self.playedSince = self.model.playerController.uptime()
+                    }
                     return
                 } catch is CancellationError { return }
                 catch {
@@ -312,6 +325,8 @@ final class CastSession: ObservableObject {
     }
 
     private func startedOnTV() {
+        playedOnTV = true
+        if playedSince == nil { playedSince = model.playerController.uptime() }
         guard !playsOnTV else { return }
         playsOnTV = true
         if let channel = model.current { model.noteWatched(channel.id) }

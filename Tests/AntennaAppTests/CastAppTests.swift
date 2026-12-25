@@ -718,4 +718,92 @@ final class CastAppTests: XCTestCase {
         model.casting.stop()
         XCTAssertFalse(hasCastSleepAssertion(), "stopping releases the sleep assertion")
     }
+
+    // cast-6
+    func testChannelRequiringHeadersRelaysThroughTheMac() async {
+        let model = sandbox.makeModel()
+        let ua = "CustomTV/1.0"
+        let ref = "https://site.example/"
+        server.setRequiredHeaders("hdr", ["User-Agent": ua, "Referer": ref])
+        let channel = Channel(id: "hdr", name: "Test hdr",
+                              streams: [StreamSource(url: server.url("hdr"), userAgent: ua, referrer: ref)])
+        model.play(channel)
+        let watching = await waitUntil(10) { model.playerController.phase == .playing(stream: 0) }
+        XCTAssertTrue(watching, "\(model.playerController.phase)")
+
+        model.casting.cast(to: tv.device)
+        let playing = await waitUntil(15) { model.casting.playsOnTV }
+        XCTAssertTrue(playing, "\(tv.loads) \(model.casting.state) \(model.casting.errors)")
+        XCTAssertEqual(tv.loads.count, 2, "direct lacks headers, Mac relay adds them")
+        XCTAssertEqual(tv.loads.first, "hdr")
+        XCTAssertTrue(hasCastSleepAssertion())
+        model.casting.stop()
+        XCTAssertFalse(hasCastSleepAssertion())
+    }
+
+    // cast-6: Press TV shape (720p with Referer + plain second stream)
+    func testChannelWithPlainSecondVersionPlaysDirectlyBeforeUsingMacRelay() async {
+        let model = sandbox.makeModel()
+        let ref = "https://odysee.example/"
+        server.setRequiredHeaders("press-ref", ["Referer": ref])
+        let channel = Channel(id: "press", name: "Test press", streams: [
+            StreamSource(url: server.url("press-ref"), referrer: ref, quality: "720p"),
+            StreamSource(url: server.url("press-open")),
+        ])
+        model.play(channel)
+        model.casting.cast(to: tv.device)
+        let direct = await waitUntil(15) { model.casting.playsOnTV }
+        XCTAssertTrue(direct, "\(tv.loads) \(model.casting.state) \(model.casting.errors)")
+        XCTAssertEqual(tv.loads, ["press-ref", "press-open"])
+        XCTAssertFalse(hasCastSleepAssertion(), "the plain version plays directly without relaying")
+
+        // When the plain version is also refused, the Referer version plays through the Mac relay.
+        server.setRefuse("press-open")
+        model.casting.reload()
+        let relayed = await waitUntil(15) { tv.count("load_succeeded") == 2 && model.casting.playsOnTV }
+        XCTAssertTrue(relayed, "\(tv.loads) \(model.casting.state) \(model.casting.errors)")
+        XCTAssertTrue(hasCastSleepAssertion())
+        model.casting.stop()
+        XCTAssertFalse(hasCastSleepAssertion())
+    }
+
+    // cast-6: AirPlay sends Referer and falls back to the Mac relay when the TV fails direct playback.
+    func testAirPlaySendsRefererAndFallsBackToMacRelay() async throws {
+        let model = sandbox.makeModel()
+        let ref = "https://odysee.example/"
+        let ua = "CustomAirPlay/1.0"
+        server.setRequiredHeaders("air-ref", ["Referer": ref, "User-Agent": ua])
+        let stream = StreamSource(url: server.url("air-ref"), userAgent: ua, referrer: ref)
+        let channel = Channel(id: "air-ref", name: "Test air-ref", streams: [stream])
+
+        // 1. Direct prepare (picker preroll) sends Referer as well as User-Agent.
+        let airPlay = model.casting.airPlay
+        airPlay.prepare(stream: stream, title: channel.name)
+        airPlay.player.currentItem?.add(AVPlayerItemVideoOutput(pixelBufferAttributes: nil))
+        airPlay.player.play()
+        let prerolled = await waitUntil(10) { airPlay.player.timeControlStatus == .playing }
+        XCTAssertTrue(prerolled, "AirPlay preroll failed: \(airPlay.player.currentItem?.error?.localizedDescription ?? "none")")
+        airPlay.stop()
+
+        // 2. Active AirPlay route: when the TV fails the direct URL, it falls back to the Mac relay with headers.
+        model.play(channel)
+        airPlay.onChange?(true, "AirPlay")
+        let firstSent = await waitUntil(10) { model.casting.loadedURLs.count == 1 && airPlay.player.currentItem != nil }
+        XCTAssertTrue(firstSent, "\(model.casting.loadedURLs) \(model.casting.errors)")
+        let failedItem = try XCTUnwrap(airPlay.player.currentItem)
+        NotificationCenter.default.post(name: AVPlayerItem.failedToPlayToEndTimeNotification, object: failedItem,
+            userInfo: [AVPlayerItemFailedToPlayToEndTimeErrorKey: NSError(domain: NSURLErrorDomain, code: NSURLErrorNoPermissionsToReadFile)])
+
+        let fellBack = await waitUntil(10) { model.casting.loadedURLs.count == 2 && model.casting.isActive }
+        XCTAssertTrue(fellBack, "active=\(model.casting.isActive), urls=\(model.casting.loadedURLs), errors=\(model.casting.errors)")
+        let relayURL = try XCTUnwrap(model.casting.loadedURLs.last.flatMap(URL.init(string:)))
+        XCTAssertNotEqual(relayURL, stream.url)
+        XCTAssertTrue(hasCastSleepAssertion())
+        let session = URLSession(configuration: .ephemeral)
+        defer { session.invalidateAndCancel() }
+        let (_, response) = try await session.data(from: relayURL)
+        XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
+        model.casting.stop()
+        XCTAssertFalse(hasCastSleepAssertion())
+    }
 }
