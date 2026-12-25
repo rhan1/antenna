@@ -59,7 +59,9 @@ import androidx.compose.ui.window.PopupProperties
 import androidx.lifecycle.compose.LifecycleStartEffect
 import coil3.compose.AsyncImage
 import io.github.rhan1.antenna.core.Channel
+import io.github.rhan1.antenna.core.DirectoryFilter
 import io.github.rhan1.antenna.core.GuideFilterState
+import io.github.rhan1.antenna.core.naturalNameComparator
 import io.github.rhan1.antenna.core.PopularityWatchRecord
 import io.github.rhan1.antenna.core.QualityTier
 import io.github.rhan1.antenna.core.effectiveLines
@@ -111,6 +113,11 @@ fun AntennaApp(model: AntennaViewModel, activity: Activity) {
     val guideOpen = !fullScreen && !wallOpen && !settingsOpen
     val listState = remember(repository) { GuideListState(repository) }
     val availabilityKey = if (filter.hideUnavailable || (filter.minQualityLines ?: 0) > 0) availabilityRevision else 0L
+    val menuFilter = filter.copy(searchText = "")
+    val menuOptions by produceState(emptyList<FilterOption>() to emptyList<FilterOption>(),
+        menuFilter, favorites.takeIf { filter.favoritesOnly }, catalog, directory, index, availabilityKey) {
+        value = guideMenuOptions(repository, menuFilter)
+    }
     val rows by produceState(emptyList<Channel>(), filter, favorites, catalog, directory, index, availabilityKey, routingActive, guideOpen) {
         value = withContext(Dispatchers.Default) { listState.computeRows(filter, favorites, routingActive, guideOpen) }
     }
@@ -231,7 +238,7 @@ fun AntennaApp(model: AntennaViewModel, activity: Activity) {
                         }
                     }
                     Spacer(Modifier.height(12.dp))
-                    FilterBar(spec, repository, filter, model.prefs::setFilter) { settingsOpen = true }
+                    FilterBar(spec, repository, filter, menuOptions, model.prefs::setFilter) { settingsOpen = true }
                     Spacer(Modifier.height(8.dp))
                     if (rows.isEmpty() && QualityTier.fromLines(filter.minQualityLines) != QualityTier.ANY) {
                         Box(Modifier.weight(1f).fillMaxWidth().background(spec.gridColor), contentAlignment = Alignment.Center) {
@@ -338,8 +345,43 @@ private fun HeaderButton(
     }
 }
 
+internal suspend fun guideMenuOptions(repository: AntennaRepository, filter: GuideFilterState) =
+    withContext(Dispatchers.Default) {
+        val catalog = repository.catalog.value
+        val directory = repository.directory.value
+        val channels = if (filter.favoritesOnly) repository.prefs.favorites.value.toSet().let { ids ->
+            catalog.channels.filter { it.id in ids }
+        } else catalog.channels
+        val rows = DirectoryFilter.apply(channels,
+            filter.copy(searchText = "", favoritesOnly = false, category = null, language = null),
+            directory, repository.index.value, emptyList(), repository.availability::verifiedLines, repository::hasGuide)
+        val categoryNames = catalog.categories.associate { it.id to it.name }
+        val languageNames = mutableMapOf<String, String>()
+        val categories = mutableMapOf<String, Int>()
+        val languages = mutableMapOf<String, Int>()
+        for (row in rows) {
+            if (filter.hideUnavailable && repository.availability.isUnavailable(row, false)) continue
+            val detail = directory.details[row.id]
+            val codes = detail?.categories ?: row.categories
+            val spoken = detail?.languages.orEmpty()
+            if (filter.language == null || spoken.any { it.code == filter.language }) {
+                for (code in codes) categories[code] = (categories[code] ?: 0) + 1
+            }
+            if (filter.category == null || filter.category in codes) {
+                for (language in spoken.distinctBy { it.code }) {
+                    languageNames[language.code] = language.name
+                    languages[language.code] = (languages[language.code] ?: 0) + 1
+                }
+            }
+        }
+        fun options(counts: Map<String, Int>, names: Map<String, String>) = counts.map { (code, count) ->
+            FilterOption(names[code] ?: code, code, count)
+        }.sortedWith(compareBy(naturalNameComparator) { it.name })
+        options(categories, categoryNames) to options(languages, languageNames)
+    }
+
 @Composable
-private fun FilterBar(spec: Spec, repository: AntennaRepository, filter: GuideFilterState, onChange: (GuideFilterState) -> Unit, onSettings: () -> Unit) {
+private fun FilterBar(spec: Spec, repository: AntennaRepository, filter: GuideFilterState, menuOptions: Pair<List<FilterOption>, List<FilterOption>>, onChange: (GuideFilterState) -> Unit, onSettings: () -> Unit) {
     var countryOpen by remember { mutableStateOf(false) }
     val catalog by repository.catalog.collectAsState()
     val index by repository.index.collectAsState()
@@ -363,10 +405,10 @@ private fun FilterBar(spec: Spec, repository: AntennaRepository, filter: GuideFi
                 onChange(filter.copy(country = it, subdivision = null)); countryOpen = false
             }, onDismiss = { countryOpen = false })
         }
-        MenuPill(spec, "Category", filter.category, catalog.categories.firstOrNull { it.id == filter.category }?.name, "All Categories", { repository.categoryOptions(filter) }, uniform) {
+        MenuPill(spec, "Category", filter.category, catalog.categories.firstOrNull { it.id == filter.category }?.name, "All Categories", { menuOptions.first }, uniform) {
             onChange(filter.copy(category = it))
         }
-        MenuPill(spec, "Language", filter.language, directory.languages.firstOrNull { it.code == filter.language }?.name, "All Languages", { repository.languageOptions(filter) }, uniform) {
+        MenuPill(spec, "Language", filter.language, directory.languages.firstOrNull { it.code == filter.language }?.name, "All Languages", { menuOptions.second }, uniform) {
             onChange(filter.copy(language = it))
         }
         val tier = QualityTier.fromLines(filter.minQualityLines)
