@@ -25,6 +25,7 @@ public actor AvailabilityStore {
     }
 
     public nonisolated let checksEnabled: Bool
+    public nonisolated let isSelfTest: Bool
     private let cacheURL: URL
     private let fetcher: any AvailabilityFetcher
     private let now: @Sendable () -> Date
@@ -38,6 +39,11 @@ public actor AvailabilityStore {
     private var revisions: [String: UInt64] = [:]
     private var guideOpen = false
     private var guideClosedAt: Date
+    private var isOnline = true
+    private var noAnswerUntil: [String: Date] = [:]
+    private var outageAffected = Set<String>()
+    private var reconnectUnavailable = Set<String>()
+    private var reconnectOutage = Set<String>()
     private var runner: Task<Void, Never>?
     private var checking = false
     private var observers: [UUID: AsyncStream<AvailabilitySnapshot>.Continuation] = [:]
@@ -51,6 +57,7 @@ public actor AvailabilityStore {
                 now: @escaping @Sendable () -> Date = Date.init) {
         self.cacheURL = cacheDirectory.appendingPathComponent("availability.json")
         self.fetcher = fetcher; self.now = now
+        self.isSelfTest = isSelfTest
         self.checksEnabled = !isSelfTest || checkAvailability
         self.guideClosedAt = now()
         if let bytes = try? Data(contentsOf: self.cacheURL),
@@ -123,8 +130,32 @@ public actor AvailabilityStore {
         guideOpen = open
     }
 
+    public func setOnline(_ online: Bool) {
+        guard isOnline != online else { return }
+        isOnline = online
+        if !online {
+            outageAffected.formUnion(noAnswerUntil.keys)
+        } else {
+            let cutoff = now().addingTimeInterval(-AvailabilityPolicy.otherRefreshInterval)
+            noAnswerUntil.removeAll()
+            var unavailable = Set<String>()
+            var pending = outageAffected
+            for (id, record) in disk.records {
+                if record.status.isUnavailable, record.checkedAt.map({ $0 >= cutoff }) ?? true {
+                    unavailable.insert(id)
+                } else if record.firstFailureAt != nil {
+                    pending.insert(id)
+                }
+            }
+            pending.subtract(unavailable)
+            outageAffected.removeAll()
+            reconnectUnavailable = unavailable
+            reconnectOutage = pending
+        }
+    }
+
     public var isPaused: Bool {
-        !checksEnabled || (!guideOpen && now().timeIntervalSince(guideClosedAt) > AvailabilityPolicy.guideClosedGraceInterval)
+        !checksEnabled || !isOnline || (!guideOpen && now().timeIntervalSince(guideClosedAt) > AvailabilityPolicy.guideClosedGraceInterval)
     }
 
     public func setHideUnavailable(_ hide: Bool) {
@@ -133,14 +164,31 @@ public actor AvailabilityStore {
         persistAndPublish()
     }
 
-    /// Playback evidence is immediate, clears pending confirmation, and wins over an older in-flight probe.
-    /// A nil HTTP code denotes a non-HTTP playback failure; geo-labeled failures still classify as blocked.
+    /// Playback success is immediate and wins over an older in-flight probe.
+    /// Playback failures are ignored while offline; while online, one failure is a first sign
+    /// that needs a second look, and a failure without an HTTP answer never marks a channel unavailable.
     public func recordPlayback(_ stream: AvailabilityStream, succeeded: Bool, httpStatus: Int? = nil) {
-        let status: AvailabilityStatus = succeeded ? .ok :
-            AvailabilityPolicy.classify(httpStatus.map { AvailabilityResponse(statusCode: $0, body: Data()) },
-                                        isGeoBlocked: stream.isGeoBlocked)
+        if succeeded {
+            revisions[stream.id, default: 0] &+= 1
+            noAnswerUntil[stream.id] = nil
+            reconnectUnavailable.remove(stream.id)
+            reconnectOutage.remove(stream.id)
+            disk.records[stream.id] = AvailabilityRecord(status: .ok, checkedAt: now())
+            persistAndPublish()
+            return
+        }
+        guard isOnline else { return }
         revisions[stream.id, default: 0] &+= 1
-        disk.records[stream.id] = AvailabilityRecord(status: status, checkedAt: now())
+        let date = now()
+        let old = disk.records[stream.id] ?? AvailabilityRecord()
+        if let httpStatus {
+            let status = AvailabilityPolicy.classify(AvailabilityResponse(statusCode: httpStatus, body: Data()),
+                                                     isGeoBlocked: stream.isGeoBlocked)
+            disk.records[stream.id] = AvailabilityPolicy.recordingProbe(status, in: old, at: date)
+        } else {
+            disk.records[stream.id] = AvailabilityRecord(status: old.status, checkedAt: old.checkedAt,
+                                                         firstFailureAt: old.firstFailureAt ?? date)
+        }
         persistAndPublish()
     }
 
@@ -183,14 +231,21 @@ public actor AvailabilityStore {
                 while active < AvailabilityPolicy.maximumConcurrentRequests && !isPaused && !Task.isCancelled {
                     let date = now()
                     let priority = Dictionary(qualityPriority.enumerated().map { ($0.element, $0.offset) }, uniquingKeysWith: { first, _ in first })
-                    let candidates = qualityStreams + orderedStreams
+                    let firstReconnect = reconnectUnavailable.isEmpty ? [] : orderedStreams.filter { reconnectUnavailable.contains($0.id) }
+                    let nextReconnect = reconnectOutage.isEmpty ? [] : orderedStreams.filter { reconnectOutage.contains($0.id) }
+                    let candidates = firstReconnect + nextReconnect + qualityStreams + orderedStreams
                     guard let stream = candidates.first(where: {
                         let record = disk.records[$0.id] ?? AvailabilityRecord()
                         let attempts = attempted[$0.id, default: 0]
+                        let cooledDown = noAnswerUntil[$0.id].map { date < $0 } ?? false
+                        let isReconnect = reconnectUnavailable.contains($0.id) || reconnectOutage.contains($0.id)
                         return (attempts == 0 || (attempts == 1 && record.firstFailureAt != nil)) &&
-                            !hosts.contains($0.host) && (date >= AvailabilityPolicy.nextCheck(for: record) || (priority[$0.id] != nil && !qualityAttempted.contains($0.id)))
+                            !hosts.contains($0.host) && !cooledDown &&
+                            (date >= AvailabilityPolicy.nextCheck(for: record) || isReconnect || (priority[$0.id] != nil && !qualityAttempted.contains($0.id)))
                     }) else { break }
                     if priority[stream.id] != nil { qualityAttempted.insert(stream.id) }
+                    reconnectUnavailable.remove(stream.id)
+                    reconnectOutage.remove(stream.id)
                     attempted[stream.id, default: 0] += 1; hosts.insert(stream.host)
                     active += 1
                     peakConcurrentRequests = max(peakConcurrentRequests, active)
@@ -214,7 +269,12 @@ public actor AvailabilityStore {
                 active -= 1; hosts.remove(result.stream.host)
                 if let status = result.status {
                     completedRequests += 1
-                    if revisions[result.stream.id, default: 0] == result.revision {
+                    if !isOnline && status != .ok {
+                        outageAffected.insert(result.stream.id)
+                    } else if status == .unknown {
+                        noAnswerUntil[result.stream.id] = now().addingTimeInterval(AvailabilityPolicy.noAnswerRetryInterval)
+                    } else if revisions[result.stream.id, default: 0] == result.revision {
+                        noAnswerUntil[result.stream.id] = nil
                         if let body = result.body, validResolutionStreams?.contains(result.stream.id) != false {
                             let resolution = PlaylistResolution.maxHeight(in: body)
                             if disk.verifiedResolutions == nil { disk.verifiedResolutions = [:] }

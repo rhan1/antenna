@@ -89,6 +89,7 @@ public struct AvailabilityResponse: Sendable {
 public enum AvailabilityPolicy {
     public static let requestTimeout: TimeInterval = 8
     public static let confirmationInterval: TimeInterval = 30
+    public static let noAnswerRetryInterval: TimeInterval = 10 * 60
     public static let okRefreshInterval: TimeInterval = 24 * 60 * 60
     public static let otherRefreshInterval: TimeInterval = 6 * 60 * 60
     public static let guideClosedGraceInterval: TimeInterval = 10 * 60
@@ -111,8 +112,9 @@ public enum AvailabilityPolicy {
     }
 
     public static func classify(_ response: AvailabilityResponse?, isGeoBlocked: Bool) -> AvailabilityStatus {
-        if let response, (200..<300).contains(response.statusCode), isValidPlaylist(response.body) { return .ok }
-        if let response, [401, 403, 451].contains(response.statusCode) { return .blocked }
+        guard let response else { return .unknown }
+        if (200..<300).contains(response.statusCode), isValidPlaylist(response.body) { return .ok }
+        if [401, 403, 451].contains(response.statusCode) { return .blocked }
         return isGeoBlocked ? .blocked : .offline
     }
 
@@ -125,7 +127,7 @@ public enum AvailabilityPolicy {
     public static func recordingProbe(_ status: AvailabilityStatus, in record: AvailabilityRecord,
                                       at date: Date) -> AvailabilityRecord {
         if status == .ok { return AvailabilityRecord(status: .ok, checkedAt: date) }
-        guard status.isUnavailable else { return AvailabilityRecord(status: .unknown, checkedAt: date) }
+        guard status.isUnavailable else { return record }
         if let first = record.firstFailureAt, date.timeIntervalSince(first) >= confirmationInterval {
             return AvailabilityRecord(status: status, checkedAt: date)
         }

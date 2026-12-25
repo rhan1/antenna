@@ -40,6 +40,8 @@ final class AppModel: ObservableObject {
     @Published private(set) var availability = AvailabilitySnapshot()
     @Published private(set) var popularityRevision = 0
     private var availabilityTask: Task<Void, Never>?
+    private var networkMonitor: (any NetworkPathMonitoring)?
+    private(set) var isNetworkOnline = true
     private var watchRecorded = false
 
     @Published private(set) var catalog: Catalog { didSet { availabilityCatalogRevision += 1 } }
@@ -97,10 +99,15 @@ final class AppModel: ObservableObject {
                 try? self.popularityHistory.noteWatched(id)
                 self.popularityRevision += 1
             }
+            let succeededDirect = succeeded && !routed
+            guard succeededDirect || self.isNetworkOnline else { return }
             let detail = self.availabilityDetails?.details[self.current?.id ?? ""]
             let request = AvailabilityStream.streams(for: self.current ?? Channel(id: "", name: "", streams: []), details: detail)
                 .first { $0.source.url == stream.url } ?? AvailabilityStream(source: stream)
-            Task { await availabilityStore.recordPlayback(request, succeeded: succeeded && !routed, httpStatus: routed ? 403 : httpStatus) }
+            Task { await availabilityStore.recordPlayback(request, succeeded: succeededDirect, httpStatus: routed ? 403 : httpStatus) }
+        }
+        if !availabilityStore.isSelfTest {
+            startNetworkMonitor(SystemNetworkPathMonitor())
         }
         updateAvailabilityPriorities()
         Task {
@@ -219,6 +226,18 @@ final class AppModel: ObservableObject {
         launchTask = nil
         casting.shutdown()
         playerController.stop()
+    }
+
+    func startNetworkMonitor(_ monitor: (any NetworkPathMonitoring)?) {
+        networkMonitor?.stop()
+        networkMonitor = monitor
+        let store = availabilityStore
+        monitor?.start { [weak self] snapshot in
+            Task { @MainActor [weak self] in
+                self?.isNetworkOnline = snapshot.satisfied
+            }
+            Task { await store.setOnline(snapshot.satisfied) }
+        }
     }
 
     func resumeIfStopped() {
