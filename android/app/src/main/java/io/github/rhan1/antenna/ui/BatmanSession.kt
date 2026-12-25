@@ -68,7 +68,8 @@ internal class BatmanSession(context: Context, private val model: AntennaViewMod
         private set
     private val active get() = playbackJobs.active
     private var online = false
-    private var audible: Int? = null
+    var audible by mutableStateOf<Int?>(null)
+        private set
     private var enlarged: Int? = null
     private fun connected(): Boolean {
         if (online && !network.isOnline()) online = false
@@ -227,16 +228,21 @@ internal class BatmanSession(context: Context, private val model: AntennaViewMod
             engine.stop(); liveCaptionIndex = null; liveCaption = ""
         }
     }
-    fun sound(index: Int): Boolean {
-        if (playbackJobs.released) return false
-        audible = if (audible == index) null else index
-        audibleSince = now()
+    fun sound(index: Int, toggle: Boolean = true) {
+        if (playbackJobs.released) return
+        val next = if (toggle && audible == index) null else index
         governor.noteFocus(index, now())
-        players.forEachIndexed { i, player -> player.setMuted(forceMuted || audible != i) }
-        return audible == index
+        if (next != audible) {
+            audible?.let { players[it].setMuted(true) }
+            audible = next
+            audibleSince = now()
+            updateTranscription()
+        }
+        next?.let { players[it].setMuted(forceMuted) }
     }
     fun enlarge(index: Int?) {
         if (playbackJobs.released) return
+        (index ?: enlarged)?.let { sound(it, toggle = false) }
         enlarged = index; governor.exempt = index
         players.forEachIndexed { i, player ->
             if (i == index) player.clearCaps() else { player.setTileCap(width, height); player.setPeakBitrate(cap(i)) }

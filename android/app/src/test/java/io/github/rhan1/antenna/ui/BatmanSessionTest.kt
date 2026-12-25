@@ -118,6 +118,22 @@ class BatmanSessionTest {
         }
     }
 
+    @Test fun enlargingTransfersSoundAndShrinkingKeepsIt() {
+        wall.sound(1)
+        assertEquals(listOf(0f, 1f), engines.map { it.volume })
+        wall.enlarge(0)
+        assertEquals(listOf(1f, 0f), engines.map { it.volume })
+        wall.enlarge(null)
+        assertEquals(listOf(1f, 0f), engines.map { it.volume })
+        wall.enlarge(0)
+        assertEquals(listOf(1f, 0f), engines.map { it.volume })
+        wall.enlarge(null)
+        wall.sound(0)
+        assertEquals(listOf(0f, 0f), engines.map { it.volume })
+        wall.enlarge(1)
+        assertEquals(listOf(0f, 1f), engines.map { it.volume })
+    }
+
     @Test fun hiddenTilesStayAtLowestBitrateUntilRestored() {
         engines.forEach { it.pictureArrives() }
         wall.enlarge(0)

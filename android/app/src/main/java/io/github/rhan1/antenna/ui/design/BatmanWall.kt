@@ -98,7 +98,6 @@ internal fun BatmanWall(model: AntennaViewModel, activity: Activity, onExit: () 
     var carried by remember { mutableStateOf<List<BatmanSlot>?>(null) }
     var carriedSound by remember { mutableStateOf<String?>(null) }
     var enlarged by remember { mutableStateOf<Int?>(null) }
-    var audible by remember { mutableStateOf<Int?>(null) }
     var captions by remember { mutableStateOf(model.prefs.batmanCaptions) }
     var picker by remember { mutableStateOf<Int?>(null) }
     var namedTile by remember { mutableStateOf<Int?>(null) }
@@ -138,7 +137,7 @@ internal fun BatmanWall(model: AntennaViewModel, activity: Activity, onExit: () 
             LaunchedEffect(session) {
                 val sound = session.slots.indexOfFirst { it != null && it.id == carriedSound }
                 carriedSound = null
-                audible = if (sound >= 0 && session.sound(sound)) sound else null
+                if (sound >= 0) session.sound(sound)
                 namedTile = null
                 Log.i("ANTENNA_BATMAN", "budget=${measured.budget} grid=${grid.columns}x${grid.rows} tiles=${rects.size} reason=${measured.reason}")
             }
@@ -150,7 +149,7 @@ internal fun BatmanWall(model: AntennaViewModel, activity: Activity, onExit: () 
             LaunchedEffect(session, session.shrinkTo, enlarged, picker) {
                 val next = session.shrinkTo
                 if (next != null && enlarged == null && picker == null) {
-                    carriedSound = audible?.let { session.slots.getOrNull(it)?.id }
+                    carriedSound = session.audible?.let { session.slots.getOrNull(it)?.id }
                     carried = session.carry(next)
                     limit = next
                 }
@@ -191,7 +190,7 @@ internal fun BatmanWall(model: AntennaViewModel, activity: Activity, onExit: () 
                         Box(Modifier.offset { IntOffset(x, y) }.size(with(density) { w.toDp() }, with(density) { h.toDp() })
                             .testTag("batman-tile-$i").semantics {
                                 text = AnnotatedString(status)
-                                stateDescription = listOfNotNull(if (audible == i) "audible" else null, if (isEnlarged) "enlarged" else null).joinToString(" ")
+                                stateDescription = listOfNotNull(if (session.audible == i) "audible" else null, if (isEnlarged) "enlarged" else null).joinToString(" ")
                             }) {
                             AndroidView(
                                 factory = { context ->
@@ -224,7 +223,7 @@ internal fun BatmanWall(model: AntennaViewModel, activity: Activity, onExit: () 
                             )
                             Box(Modifier.fillMaxSize().pointerInput(session, i, enlarged) { detectTapGestures(
                                 onTap = {
-                                    audible = if (session.sound(i)) i else null
+                                    session.sound(i)
                                     namedTile = i
                                     nameNonce++
                                 },
@@ -235,7 +234,7 @@ internal fun BatmanWall(model: AntennaViewModel, activity: Activity, onExit: () 
                                     .background(Color.Black.copy(alpha = .7f)).padding(horizontal = 6.dp, vertical = 2.dp).testTag("batman-live-caption-$i"),
                                     color = Color.White, fontSize = if (isEnlarged) 20.sp else 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             }
-                            if (audible == i) Box(Modifier.fillMaxSize().border(2.dp, AntennaColors.teal))
+                            if (session.audible == i) Box(Modifier.fillMaxSize().border(2.dp, AntennaColors.teal))
                             if (status == "Loading") CircularProgressIndicator(Modifier.align(Alignment.Center).size(24.dp), color = AntennaColors.teal)
                             if (status == "Unavailable" || status == "Connecting") Text(status, Modifier.align(Alignment.Center), color = Color.White, fontSize = 12.sp)
                             if (namedTile == i && tileLabel.isNotEmpty()) {
