@@ -26,6 +26,10 @@ final class GuideGridView: NSView {
     private var idleWork: DispatchWorkItem?
     private var dragState: (fromID: String, startY: CGFloat, currentY: CGFloat, active: Bool)?
     private var keyboardRow: Int?
+    /// The list as last laid out, to keep the first visible row in place when rows vanish.
+    private var shownRows: [Channel] = []
+    private var shownOrder = 0
+    private var shownFavorites: [String] = []
 
     /// Start of the time axis: the current half hour.
     private(set) var axisStart = GuideGridView.halfHour(Date())
@@ -41,6 +45,7 @@ final class GuideGridView: NSView {
     init(guide: GuideModel) {
         self.guide = guide
         super.init(frame: .zero)
+        noteShownList()
         wantsLayer = true
         layerContentsRedrawPolicy = .onSetNeedsDisplay
         for s in [vScroller, hScroller] {
@@ -117,7 +122,28 @@ final class GuideGridView: NSView {
         clampOffset()
     }
 
+    private func noteShownList() {
+        shownRows = rows
+        shownOrder = guide.orderRevision
+        shownFavorites = app.favorites
+    }
+
+    /// A new order or a star moves rows on purpose; anything else must not move what is being read.
+    private func holdPosition() {
+        defer { noteShownList() }
+        guard offset.y > 0, guide.orderRevision == shownOrder, app.favorites == shownFavorites else { return }
+        let first = Int(offset.y / Self.rowHeight)
+        guard shownRows.indices.contains(first), !(rows.indices.contains(first) && rows[first].id == shownRows[first].id) else { return }
+        let places = Dictionary(rows.enumerated().map { ($0.element.id, $0.offset) }, uniquingKeysWith: { a, _ in a })
+        for old in first..<shownRows.count {
+            guard let new = places[shownRows[old].id] else { continue }
+            offset.y += CGFloat(new - old) * Self.rowHeight
+            return
+        }
+    }
+
     private func dataChanged() {
+        holdPosition()
         let hidden = guide.hiddenCount
         headerTitle = Self.headerTitle(shown: guide.filteredRows.count - hidden, hidden: hidden)
         if let sel = guide.selectedRowID, let i = rows.firstIndex(where: { $0.id == sel }) { keyboardRow = i } else { keyboardRow = nil }

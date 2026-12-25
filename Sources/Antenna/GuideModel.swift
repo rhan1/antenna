@@ -26,7 +26,7 @@ final class GuideModel: ObservableObject {
     @Published private(set) var snapshot: GuideSnapshot?
     /// Self-test only: setting it opens the country picker with this text typed.
     @Published var countryPickerTestQuery: String?
-    @Published var filter = DirectoryFilter() { didSet { if filter != oldValue { recompute() } } }
+    @Published var filter = DirectoryFilter() { didSet { if filter != oldValue { takeNewOrder(); recompute() } } }
     @Published private(set) var rows: [Channel] = []
     /// Selected row (channel id) and program in the grid; nil = nothing selected (header shows now playing).
     @Published var selectedRowID: String?
@@ -36,6 +36,11 @@ final class GuideModel: ObservableObject {
     @Published private(set) var revision = 0
 
     private var cancellables: Set<AnyCancellable> = []
+    /// What has been watched, as of the last opening or filter change: playing a channel must not move it under the pointer.
+    private var rankedWatched: [String: PopularityWatchRecord] = [:]
+    private var rankedAt = Date()
+    private(set) var orderRevision = 0
+    private var isClosed = false
     private var refreshTimer: Timer?
     private var programCache: [String: [GridProgram]] = [:]
     private var countryByCode: [String: CatalogCountry] = [:]
@@ -51,6 +56,7 @@ final class GuideModel: ObservableObject {
         self.guideStore = guideStore
         directory = directoryStore.loadCached()
         rebuildLookups()
+        takeNewOrder()
         recompute()
         app.$catalog.dropFirst().sink { [weak self] _ in
             DispatchQueue.main.async { self?.catalogChanged() }
@@ -59,9 +65,6 @@ final class GuideModel: ObservableObject {
             DispatchQueue.main.async { self?.recompute() }
         }.store(in: &cancellables)
         app.$availability.dropFirst().throttle(for: .milliseconds(500), scheduler: RunLoop.main, latest: true).sink { [weak self] _ in
-            DispatchQueue.main.async { self?.recompute(updateAvailability: false) }
-        }.store(in: &cancellables)
-        app.$popularityRevision.dropFirst().sink { [weak self] _ in
             DispatchQueue.main.async { self?.recompute(updateAvailability: false) }
         }.store(in: &cancellables)
         // Picture first: the large directory and guide downloads wait until the stream is playing (at most 8 s),
@@ -84,6 +87,30 @@ final class GuideModel: ObservableObject {
             .appendingPathComponent("Resources/guide-map.json")
         return FileManager.default.fileExists(atPath: repo.path) ? repo : nil
     }
+
+    // MARK: Order
+
+    private func takeNewOrder() {
+        rankedWatched = app.popularityHistory.snapshot()
+        rankedAt = Date()
+        orderRevision += 1
+    }
+
+    private var rankingContext: PopularityContext {
+        var context = app.popularityContext(includeUnavailable: false)
+        context.watched = rankedWatched
+        context.now = rankedAt
+        return context
+    }
+
+    func open() {
+        guard isClosed else { return }
+        isClosed = false
+        takeNewOrder()
+        recompute()
+    }
+
+    func close() { isClosed = true }
 
     // MARK: Loading
 
@@ -182,9 +209,9 @@ final class GuideModel: ObservableObject {
                 let detail = data.details[row.id]
                 extra[row.id] = [countryName(row.country ?? ""), detail?.network ?? "", detail?.city ?? ""] + (detail?.languages.map(\.name) ?? [])
             }
-            rows = PopularityRanking.rank(rows, query: filter.searchText, context: app.popularityContext(includeUnavailable: false), additionalSearchFields: extra)
+            rows = PopularityRanking.rank(rows, query: filter.searchText, context: rankingContext, additionalSearchFields: extra)
         } else {
-            rows = PopularityRanking.rank(rows, context: app.popularityContext(includeUnavailable: false))
+            rows = PopularityRanking.rank(rows, context: rankingContext)
         }
         if filter.minQualityLines != nil && app.availabilityStore.checksEnabled {
             var other = filter

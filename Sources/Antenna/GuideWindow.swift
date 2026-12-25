@@ -86,6 +86,7 @@ final class GuideWindowController: NSObject, NSWindowDelegate {
     var isOpen: Bool { window.isVisible }
 
     func show(activate: Bool) {
+        guide.open()
         if activate && !Offscreen.isOn { window.makeKeyAndOrderFront(nil) } else { window.orderFrontRegardless() }
         window.makeFirstResponder(grid)
     }
@@ -109,6 +110,7 @@ final class GuideWindowController: NSObject, NSWindowDelegate {
         suppressPopOut = true
         window.orderOut(nil)
         suppressPopOut = false
+        guide.close()
     }
 
     private var suppressPopOut = false
