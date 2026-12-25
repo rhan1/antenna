@@ -63,5 +63,8 @@ let package = Package(
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),
         .testTarget(name: "AntennaCoreTests", dependencies: ["AntennaCore"], path: "Tests/AntennaCoreTests"),
+        // Tests of the app's own objects; same settings as the app so it builds with and without libmpv.
+        .testTarget(name: "AntennaAppTests", dependencies: ["Antenna"] + appDependencies, path: "Tests/AntennaAppTests",
+                    swiftSettings: appSettings, linkerSettings: appLinkerSettings),
     ] + systemTargets
 )

@@ -83,7 +83,9 @@ final class PlayerController: ObservableObject {
     private var pendingReload: DispatchWorkItem?
     private var requestedChannel: Channel?
     private var sampledTime: Double = -1
-    private static func now() -> TimeInterval { ProcessInfo.processInfo.systemUptime }
+    /// Clock and delayed work (retries, reloads); a test replaces both to drive time by hand.
+    var uptime: () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
+    var runLater: (TimeInterval, DispatchWorkItem) -> Void = { DispatchQueue.main.asyncAfter(deadline: .now() + $0, execute: $1) }
     @Published private(set) var channel: Channel?
     /// Frames of the current item, pulled by VideoView.
     private(set) var videoOutput: AVPlayerItemVideoOutput?
@@ -131,14 +133,14 @@ final class PlayerController: ObservableObject {
     }
 
     func pathChanged(_ snapshot: NetworkPathSnapshot) {
-        perform(recovery.pathChanged(snapshot, at: Self.now()))
+        perform(recovery.pathChanged(snapshot, at: uptime()))
     }
 
     private func recoveryObserve() {
         let time = playbackClock
         let advancing = time != sampledTime && time >= 0
         sampledTime = time
-        let now = Self.now()
+        let now = uptime()
         perform(recovery.observe(phase: phase, advancing: advancing, at: now))
         let shows = recovery.showsButton(at: now)
         if shows != showsReloadButton { showsReloadButton = shows }
@@ -161,7 +163,7 @@ final class PlayerController: ObservableObject {
                 self.reload(manual: false)
             }
             pendingReload = work
-            DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+            runLater(delay, work)
         }
     }
 
@@ -245,7 +247,7 @@ final class PlayerController: ObservableObject {
                     detachItem()
                     let work = DispatchWorkItem { [weak self] in self?.load(streamIndex: index) }
                     pendingLoad = work
-                    DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+                    runLater(delay, work)
                 }
             case .armTimer(let seconds):
                 timer?.invalidate()
