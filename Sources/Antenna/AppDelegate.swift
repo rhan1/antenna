@@ -460,6 +460,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     @objc func reloadChannel(_ sender: Any?) {
         if model.casting.isActive { model.casting.reload() }
+        else if model.casting.stoppedOnTV { model.casting.playHere() }
         else { model.playerController.reload() }
     }
     @objc func actualSize(_ sender: Any?) { resizePlayer(to: FrameRules.defaultSize) }

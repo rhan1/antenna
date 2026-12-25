@@ -21,7 +21,8 @@ public final class CastClient {
     public var onVolume: ((CastVolume) -> Void)?
     /// A stream that was playing on the TV failed; the TV stays connected.
     public var onStreamFailed: ((String) -> Void)?
-    /// The connection broke and the running session could not be picked up again. Replaces `onError` in that case.
+    /// A session that ran on the TV is over: somebody ended it there, or the broken connection could not be
+    /// picked up again. Replaces `onError` in that case.
     public var onLostContact: ((String) -> Void)?
     /// Connected again, but the TV had given up on the stream meanwhile.
     public var onPictureLost: (() -> Void)?
@@ -633,7 +634,7 @@ public final class CastClient {
         session.pending = nil
         if publishStop { publish(.stopped) }
         if let failure, self.session == nil {
-            if session.rejoin == nil { onError?(failure.message) } else { onLostContact?(failure.message) }
+            if session.receiver == nil && session.rejoin == nil { onError?(failure.message) } else { onLostContact?(failure.message) }
         }
     }
 

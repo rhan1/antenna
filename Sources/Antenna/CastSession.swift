@@ -65,11 +65,7 @@ final class CastSession: ObservableObject {
             // can also emit stopped while a channel switch starts a replacement LOAD.
         }
         client.onBuffering = { [weak self] waits in self?.pictureWaits(waits) }
-        client.onError = { [weak self] reason in
-            guard let self else { return }
-            // A TV that waits for a channel closes its app after a while: no reason to start the Mac's sound.
-            if self.hasNoVersion { self.endedOnTV(reason) } else { self.failed(reason) }
-        }
+        client.onError = { [weak self] reason in self?.failed(reason) }
         client.onStreamFailed = { [weak self] reason in
             guard let self, self.state == "playing", let channel = self.model.current else { return }
             // One that played well gets all its versions again, like on the Mac.
@@ -92,7 +88,7 @@ final class CastSession: ObservableObject {
             if active {
                 if case .airPlay = self.destination { self.state = "playing"; return }
                 self.begin(.airPlay, name: name)
-            } else if case .airPlay = self.destination { self.failed("The AirPlay route ended") }
+            } else if case .airPlay = self.destination { self.endedOnTV("The AirPlay route ended") }
         }
         airPlayPlaying = airPlay.player.publisher(for: \.timeControlStatus).receive(on: DispatchQueue.main).sink { [weak self] _ in
             guard let self, case .airPlay = self.destination, self.sentURL != nil else { return }

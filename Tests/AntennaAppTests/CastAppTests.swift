@@ -467,4 +467,55 @@ final class CastAppTests: XCTestCase {
         XCTAssertTrue(model.casting.isActive)
         XCTAssertTrue(macIsQuiet(model))
     }
+
+    // cast-16
+    func testTVThatEndsTheCastLeavesTheMacQuiet() async throws {
+        let app = try sandbox.launchApp(channels: [testChannel("one", server.url("one")), testChannel("two", server.url("two"))], start: "one")
+        let model = app.model!
+        model.casting.cast(to: tv.device)
+        let first = await waitUntil(15) { model.casting.playsOnTV }
+        XCTAssertTrue(first, "\(model.casting.state) \(model.casting.errors)")
+        model.play(id: "two")
+        let second = await waitUntil(15) { tv.loads == ["one", "two"] && model.casting.playsOnTV }
+        XCTAssertTrue(second, "\(tv.loads) \(model.casting.state)")
+
+        tv.tell("home")
+        let ended = await waitUntil(5) { !model.casting.isActive }
+        XCTAssertTrue(ended)
+        XCTAssertTrue(macIsQuiet(model), "\(model.playerController.phase)")
+        XCTAssertEqual(model.casting.notice, "Stopped on the TV")
+        try await Task.sleep(nanoseconds: 4_500_000_000)
+        XCTAssertTrue(macIsQuiet(model), "\(model.playerController.phase)")
+        try checkCard(says: "Stopped on the TV Play Here", model)
+
+        // Cmd-R brings back the channel he saw on the TV, not the one the Mac played before the cast.
+        XCTAssertTrue(try pressCommand("r"))
+        XCTAssertEqual(model.playerController.channel?.id, "two")
+        XCTAssertNil(model.casting.notice)
+        let plays = await waitUntil(10) { model.playerController.phase == .playing(stream: 0) }
+        XCTAssertTrue(plays, "\(model.playerController.phase)")
+    }
+
+    // cast-16
+    func testStopOnTheMacStillGoesOnThere() async {
+        let model = sandbox.makeModel()
+        await cast(testChannel("one", server.url("one")), model: model)
+        model.casting.stop()
+        XCTAssertNil(model.casting.notice)
+        let plays = await waitUntil(10) { model.playerController.phase == .playing(stream: 0) }
+        XCTAssertTrue(plays, "\(model.playerController.phase)")
+    }
+
+    // cast-16
+    func testAirPlayTVThatEndsTheCastLeavesTheMacQuiet() async {
+        let model = sandbox.makeModel()
+        model.play(testChannel("air", server.url("air")))
+        model.casting.airPlay.onChange?(true, "AirPlay")
+        let sent = await waitUntil(10) { model.casting.state == "playing" }
+        XCTAssertTrue(sent, "\(model.casting.state) \(model.casting.errors)")
+        model.casting.airPlay.onChange?(false, "AirPlay disconnected")
+        XCTAssertFalse(model.casting.isActive)
+        XCTAssertTrue(macIsQuiet(model), "\(model.playerController.phase)")
+        XCTAssertEqual(model.casting.notice, "Stopped on the TV")
+    }
 }
