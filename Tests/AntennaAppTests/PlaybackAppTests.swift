@@ -181,4 +181,52 @@ final class PlaybackAppTests: XCTestCase {
         let recovered = await waitUntil { player.phase == .playing(stream: 0) }
         XCTAssertTrue(recovered, "phase \(player.phase), errors \(player.errors)")
     }
+
+    // playback-4
+    func testLinkThatStartsAndDiesMovesToNextLink() async {
+        let model = sandbox.makeModel()
+        let player = model.playerController
+        server.setShort("flaky", true)
+        model.play(testChannel("tv", server.url("flaky"), server.url("steady")))
+
+        let moved = await waitUntil(20) {
+            if player.phase == .playing(stream: 1) { return true }
+            if case .loading = player.phase, sandbox.clock.pending > 0 {
+                sandbox.clock.advance(by: PlaybackStateMachine.retryDelay)
+            }
+            return false
+        }
+        XCTAssertTrue(moved, "flaky link should step down to stream 1 (phase \(player.phase), flaky requests \(server.playlistRequests("flaky")), errors \(player.errors))")
+        XCTAssertGreaterThan(server.playlistRequests("steady"), 0)
+        XCTAssertEqual(player.errors.filter { $0.hasPrefix("stream 0") }.count, PlaybackStateMachine.maxRetries + 1)
+    }
+
+    func testHealthyPlaybackEarnsRetriesBack() async {
+        let model = sandbox.makeModel()
+        let player = model.playerController
+        server.setShort("steady", true)
+        model.play(testChannel("tv", server.url("steady"), server.url("backup")))
+
+        // Five failures separated by a minute of healthy play never exhaust retries or leave stream 0.
+        var recovered = 0
+        var earnedForPlay = false
+        let done = await waitUntil(25) {
+            if player.phase == .playing(stream: 0) {
+                if !earnedForPlay {
+                    earnedForPlay = true
+                    sandbox.clock.advance(by: PlaybackStateMachine.healthyPlayDuration + 1)
+                    recovered += 1
+                    if recovered == 5 { return true }
+                }
+            } else {
+                earnedForPlay = false
+                if case .loading = player.phase, sandbox.clock.pending > 0 {
+                    sandbox.clock.advance(by: PlaybackStateMachine.retryDelay)
+                }
+            }
+            return false
+        }
+        XCTAssertTrue(done, "phase \(player.phase), recovered \(recovered), errors \(player.errors)")
+        XCTAssertEqual(server.playlistRequests("backup"), 0, "healthy playback should stay on stream 0")
+    }
 }

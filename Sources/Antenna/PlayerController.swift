@@ -73,7 +73,16 @@ final class PlayerController: ObservableObject {
         return channel.streams[currentStreamIndex]
     }
     @Published private(set) var phase: PlaybackStateMachine.Phase = .idle {
-        didSet { if phase != oldValue { recoveryObserve() } }
+        didSet {
+            if phase != oldValue {
+                if case .playing = phase {
+                    if case .playing = oldValue {} else { playingSince = uptime() }
+                } else {
+                    playingSince = nil
+                }
+                recoveryObserve()
+            }
+        }
     }
     /// True while the feed is dead (stalled 3 s or more, unavailable, or an automatic reload failed): the one Reload overlay.
     @Published private(set) var showsReloadButton = false
@@ -83,6 +92,7 @@ final class PlayerController: ObservableObject {
     private var pendingReload: DispatchWorkItem?
     private var requestedChannel: Channel?
     private var sampledTime: Double = -1
+    private var playingSince: TimeInterval?
     /// Clock and delayed work (retries, reloads); a test replaces both to drive time by hand.
     var uptime: () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
     var runLater: (TimeInterval, DispatchWorkItem) -> Void = { DispatchQueue.main.asyncAfter(deadline: .now() + $0, execute: $1) }
@@ -133,7 +143,7 @@ final class PlayerController: ObservableObject {
     }
 
     func pathChanged(_ snapshot: NetworkPathSnapshot) {
-        perform(recovery.pathChanged(snapshot, at: uptime()))
+        perform(recovery.pathChanged(snapshot, at: uptime()), restartChannel: true)
     }
 
     private func recoveryObserve() {
@@ -141,8 +151,12 @@ final class PlayerController: ObservableObject {
         let advancing = time != sampledTime && time >= 0
         sampledTime = time
         let now = uptime()
-        perform(recovery.observe(phase: phase, advancing: advancing, at: now))
+        perform(recovery.observe(phase: phase, advancing: advancing, at: now), restartChannel: false)
         let shows = recovery.showsButton(at: now)
+        if case .playing = phase {
+            if shows { playingSince = nil }
+            else if advancing, playingSince == nil { playingSince = now }
+        }
         if shows != showsReloadButton { showsReloadButton = shows }
     }
 
@@ -154,17 +168,39 @@ final class PlayerController: ObservableObject {
         return t.isFinite ? t : -1
     }
 
-    private func perform(_ actions: [FeedRecoveryPolicy.Action]) {
+    private func perform(_ actions: [FeedRecoveryPolicy.Action], restartChannel: Bool) {
         for action in actions {
             guard case .reload(let delay) = action else { continue }
             pendingReload?.cancel()
             let work = DispatchWorkItem { [weak self] in
                 guard let self, self.requestedChannel != nil, self.recovery.isNetworkSatisfied else { return }
-                self.reload(manual: false)
+                if restartChannel {
+                    self.reload(manual: false)
+                } else {
+                    self.recoverFromStall()
+                }
             }
             pendingReload = work
             runLater(delay, work)
         }
+    }
+
+    private func recoverFromStall() {
+        switch phase {
+        case .playing, .stalled:
+            pendingReload = nil
+            recordHealthyPlayIfEarned()
+            recovery.automaticReloadRan()
+            apply(machine.handle(.failed("stream stalled")))
+            recoveryObserve()
+        default: break
+        }
+    }
+
+    private func recordHealthyPlayIfEarned() {
+        guard case .playing = phase, let since = playingSince,
+              uptime() - since >= PlaybackStateMachine.healthyPlayDuration else { return }
+        _ = machine.handle(.playedWell)
     }
 
     /// Reloads the current channel as a fresh start (same stream choice and region routing logic, same window).
@@ -271,6 +307,11 @@ final class PlayerController: ObservableObject {
     }
 
     private func send(_ event: PlaybackStateMachine.Event) {
+        switch event {
+        case .stallBegan, .failed, .timerFired:
+            recordHealthyPlayIfEarned()
+        default: break
+        }
         if case .timerFired = event, handleRegionFailure(status: nil, message: "Stream did not advance") { return }
         if case .unplayable = event, tryMPVFallback(.noDecodableVideo) { return }
         if recovery.isNetworkSatisfied, let stream = currentStream {
@@ -397,6 +438,7 @@ final class PlayerController: ObservableObject {
     }
 
     private func detachItem() {
+        playingSince = nil
         routeGeneration += 1
         routeTask?.cancel(); routeTask = nil
         connectingCountry = nil; routingInProgress = false

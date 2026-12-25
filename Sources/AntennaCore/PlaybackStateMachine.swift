@@ -18,6 +18,8 @@ public struct PlaybackStateMachine: Equatable, Sendable {
     public enum Event: Equatable, Sendable {
         case start(streamCount: Int)
         case didStartPlaying
+        /// Sustained healthy playback clears earlier retry counts for this stream.
+        case playedWell
         case stallBegan
         case stallEnded
         case timerFired
@@ -42,9 +44,12 @@ public struct PlaybackStateMachine: Equatable, Sendable {
     public static let stallTimeout: TimeInterval = 15
     public static let maxRetries = 3
     public static let retryDelay: TimeInterval = 1
+    /// Continuous healthy playback required before earlier failures on this stream are forgotten.
+    public static let healthyPlayDuration: TimeInterval = 60
 
     public private(set) var phase: Phase = .idle
     public private(set) var streamCount = 0
+    public private(set) var attempt = 0
     public private(set) var errors: [String] = []
 
     public init() {}
@@ -53,6 +58,7 @@ public struct PlaybackStateMachine: Equatable, Sendable {
         switch event {
         case .start(let count):
             streamCount = count
+            attempt = 0
             errors = []
             guard count > 0 else { phase = .unavailable; return [.cancelTimer, .stopPlayer, .showUnavailable] }
             phase = .loading(stream: 0, attempt: 0)
@@ -60,11 +66,19 @@ public struct PlaybackStateMachine: Equatable, Sendable {
 
         case .didStartPlaying:
             switch phase {
-            case .loading(let s, _), .stalled(let s), .playing(let s):
+            case .loading(let s, let a):
+                attempt = a
+                phase = .playing(stream: s)
+                return [.cancelTimer]
+            case .stalled(let s), .playing(let s):
                 phase = .playing(stream: s)
                 return [.cancelTimer]
             default: return []
             }
+
+        case .playedWell:
+            if case .playing = phase { attempt = 0 }
+            return []
 
         case .stallBegan:
             if case .playing(let s) = phase {
@@ -103,6 +117,7 @@ public struct PlaybackStateMachine: Equatable, Sendable {
             default: return []
             }
             errors.append("stream \(s): \(message)")
+            attempt = 0
             if s + 1 < streamCount {
                 phase = .loading(stream: s + 1, attempt: 0)
                 return [.cancelTimer, .load(index: s + 1, delay: 0), .armTimer(Self.startTimeout)]
@@ -114,22 +129,25 @@ public struct PlaybackStateMachine: Equatable, Sendable {
             return handle(.start(streamCount: streamCount))
 
         case .stop:
+            attempt = 0
             phase = .idle
             return [.cancelTimer, .stopPlayer]
         }
     }
 
     private mutating func advance() -> [Action] {
-        let (s, a): (Int, Int)
+        let s: Int
         switch phase {
-        case .loading(let stream, let attempt): (s, a) = (stream, attempt)
-        case .playing(let stream), .stalled(let stream): (s, a) = (stream, 0)
+        case .loading(let stream, let a): (s, attempt) = (stream, a)
+        case .playing(let stream), .stalled(let stream): s = stream
         default: return []
         }
-        if a < Self.maxRetries {
-            phase = .loading(stream: s, attempt: a + 1)
+        if attempt < Self.maxRetries {
+            attempt += 1
+            phase = .loading(stream: s, attempt: attempt)
             return [.cancelTimer, .load(index: s, delay: Self.retryDelay), .armTimer(Self.startTimeout + Self.retryDelay)]
         }
+        attempt = 0
         if s + 1 < streamCount {
             phase = .loading(stream: s + 1, attempt: 0)
             return [.cancelTimer, .load(index: s + 1, delay: 0), .armTimer(Self.startTimeout)]
