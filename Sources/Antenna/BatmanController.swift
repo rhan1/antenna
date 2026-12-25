@@ -5,9 +5,10 @@ import Combine
 
 @MainActor protocol BatmanTranscribing: AnyObject {
     var onText: ((String) -> Void)? { get set }
+    var onStopped: ((String?) -> Void)? { get set }
     var transcript: [String] { get }
     var diagnostics: [String: Any] { get }
-    func start(player: AVPlayer, item: AVPlayerItem, silenceOutput: Bool) async throws
+    func start(item: AVPlayerItem) async throws
     func stop()
 }
 
@@ -47,6 +48,7 @@ final class BatmanController: NSObject {
     private(set) var grid = BatmanLayout.grid(for: .zero)
     private(set) var audibleIndex: Int?
     private(set) var enlargedIndex: Int?
+    private(set) var volume: Float = 1
     private(set) var proof = BatmanProof()
     private var displayID: NSNumber?
     private var before: BatmanNormalPlayerState?
@@ -83,6 +85,7 @@ final class BatmanController: NSObject {
     private var normalPlaybackObserver: AnyCancellable?
     private var transcriber: BatmanTranscribing?
     private var transcriptionTask: Task<Void, Never>?
+    private var captionClearWork: DispatchWorkItem?
     private var transcriptionGeneration = 0
     private var transcriptionKey: ObjectIdentifier?
     private(set) var transcribingIndex: Int?
@@ -98,11 +101,15 @@ final class BatmanController: NSObject {
     var isNetworkAvailable: Bool { networkAvailable && !isSleeping }
     private var networkReloadWork: DispatchWorkItem?
     private var emptyTileRetryWork: DispatchWorkItem?
+    private var pendingClick: DispatchWorkItem?
     private var lastNetworkReloadAt: TimeInterval?
     static let emptyTileRetryDelay: TimeInterval = 5
     private var sleepObserver: NSObjectProtocol?
     private var wakeObserver: NSObjectProtocol?
     var makeTranscriber: (String) async -> BatmanTranscribing? = { _ in nil }
+    var makeRoutePool: (RegionProxyProvider, RegionRoutingSettings) -> RegionRoutePool = {
+        RegionRoutePool(provider: $0, settings: $1, country: CurrentCountryProvider())
+    }
     var uptime: () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
     var runLater: (TimeInterval, DispatchWorkItem) -> Void = { DispatchQueue.main.asyncAfter(deadline: .now() + $0, execute: $1) }
     var onChange: () -> Void = {}
@@ -142,8 +149,13 @@ final class BatmanController: NSObject {
             guard let pid = (note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.processIdentifier else { return }
             MainActor.assumeIsolated { self?.appActivated(pid) }
         }
+        volume = model.volume
         volumeObserver = model.$volume.dropFirst().sink { [weak self] _ in
-            DispatchQueue.main.async { self?.applyAudio() }
+            DispatchQueue.main.async {
+                guard let self else { return }
+                if !self.model.casting.isActive { self.volume = self.model.volume }
+                self.applyAudio()
+            }
         }
         let monitor = networkMonitor ?? (options.isSelfTest ? nil : SystemNetworkPathMonitor())
         self.networkMonitor = monitor
@@ -180,6 +192,7 @@ final class BatmanController: NSObject {
             return
         }
         guard isActive, !isSleeping, let previous, previous != snapshot else { return }
+        routePool?.networkChanged()
         scheduleNetworkRecovery(returnedFromOffline: !previous.satisfied)
     }
 
@@ -255,7 +268,7 @@ final class BatmanController: NSObject {
         }
         playableCache = [:]; slots = [:]; failedIDs = []; replacements = []; sessionOverrides = [:]
         if let provider = model.regionRouter.provider {
-            routePool = RegionRoutePool(provider: provider, settings: model.regionRouter.settings, country: CurrentCountryProvider())
+            routePool = makeRoutePool(provider, model.regionRouter.settings)
         }
         if options.isSelfTest && options.batmanCaptions { model.prefs.batmanCaptions = true }
         if !model.casting.isActive { model.playerController.stop() }
@@ -288,6 +301,8 @@ final class BatmanController: NSObject {
         wall.contentView = content
         root = content
         window = wall
+        model.isBatmanActive = true
+        volume = model.volume
         layoutGrid()
         if options.isSelfTest { wall.orderFrontRegardless(); wall.makeKey() }
         else if !Offscreen.isOn { wall.makeKeyAndOrderFront(nil); NSApp.activate() }
@@ -316,6 +331,7 @@ final class BatmanController: NSObject {
         resolutionTask?.cancel(); resolutionTask = nil
         emptyTileRetryWork?.cancel(); emptyTileRetryWork = nil
         networkReloadWork?.cancel(); networkReloadWork = nil
+        cancelPendingClick()
         replacementTasks.values.forEach { $0.cancel() }; replacementTasks = [:]
         governorTimer?.invalidate(); governorTimer = nil
         replacementSwitcher?.close(); replacementSwitcher = nil
@@ -327,6 +343,7 @@ final class BatmanController: NSObject {
         wall.close()
         wall.handleKey = nil
         window = nil; root = nil
+        model.isBatmanActive = false
         audibleIndex = nil; enlargedIndex = nil
         governor.exempt = nil
         // Whatever the player did before the wall; a channel chosen on the wall may already be starting.
@@ -378,10 +395,13 @@ final class BatmanController: NSObject {
             tile.isNetworkAvailable = { [weak self] in self?.isNetworkAvailable ?? true }
             tile.forcedHover = options.isSelfTest && options.batmanHover == index
             tile.onClick = { [weak self] index, count in
-                guard let self else { return }
-                // The first click of a double-click back already switched the sound: switch it back.
-                if count != 2 || self.enlargedIndex == index { self.toggleAudible(index) }
-                if count == 2 { self.toggleEnlarge(index) }
+                self?.handleTileClick(index, count: count)
+            }
+            tile.onMuteToggle = { [weak self] index in
+                self?.toggleAudible(index)
+            }
+            tile.onSecondClickDown = { [weak self] _ in
+                self?.cancelPendingClick()
             }
             tile.onStall = { [weak self] index in
                 guard let self else { return }
@@ -392,6 +412,10 @@ final class BatmanController: NSObject {
                 if let id = tile?.channel?.id { self?.lastPlayed[id] = stream }
                 self?.replacementPlaying(index)
             }
+            tile.onRecoverRoute = { [weak self] error in
+                self?.routePool?.recoverPlayback("tile-\(index)", after: error as NSError) ?? false
+            }
+            tile.onRouteFailed = { [weak self] in self?.routePool?.serverFailed("tile-\(index)") }
             tile.onReleaseRoute = { [weak self] in self?.routePool?.release("tile-\(index)") }
             tile.resolveURL = { [weak self] channel, stream, status in
                 guard let self, self.isActive else { return (stream.url, nil, "Route canceled") }
@@ -689,13 +713,43 @@ final class BatmanController: NSObject {
         for index in indices where tiles.indices.contains(index) { tiles[index].peakBitrate = cap(for: index) }
     }
 
+    private func cancelPendingClick() {
+        pendingClick?.cancel()
+        pendingClick = nil
+    }
+
+    private func handleTileClick(_ index: Int, count: Int) {
+        cancelPendingClick()
+        guard tiles.indices.contains(index) else { return }
+        if count == 2 {
+            toggleEnlarge(index)
+            return
+        }
+        if audibleIndex == index || enlargedIndex == index {
+            let session = sessionGeneration
+            let work = DispatchWorkItem { [weak self] in
+                MainActor.assumeIsolated {
+                    guard let self, self.isActive, self.sessionGeneration == session else { return }
+                    self.pendingClick = nil
+                    self.toggleAudible(index)
+                }
+            }
+            pendingClick = work
+            runLater(NSEvent.doubleClickInterval, work)
+        } else {
+            toggleAudible(index)
+        }
+    }
+
     func toggleAudible(_ index: Int) {
+        cancelPendingClick()
         guard tiles.indices.contains(index) else { return }
         governor.noteFocus(index, at: Date())
         setAudible(audibleIndex == index ? nil : index)
     }
 
     func focus(_ index: Int) {
+        cancelPendingClick()
         guard tiles.indices.contains(index) else { return }
         governor.noteFocus(index, at: Date())
         setAudible(index)
@@ -721,10 +775,11 @@ final class BatmanController: NSObject {
             // Forced-muted launches never open an output path; live captions read their own silent segment feed.
             tile.player.volume = 0
             tile.player.isMuted = true
-        } else { tile.player.volume = model.volume; tile.player.isMuted = false }
+        } else { tile.player.volume = volume; tile.player.isMuted = false }
     }
 
     func toggleEnlarge(_ index: Int) {
+        cancelPendingClick()
         guard tiles.indices.contains(index) else { return }
         if enlargedIndex == index { enlargedIndex = nil }
         else { focus(index); enlargedIndex = index }
@@ -738,7 +793,16 @@ final class BatmanController: NSObject {
         case 53:
             if let index = enlargedIndex { toggleEnlarge(index) } else { exit("Esc") }
         case 126, 125:
-            if audibleIndex != nil { model.nudgeVolume(event.keyCode == 126 ? 0.05 : -0.05, onTV: false); applyAudio() }
+            if audibleIndex != nil {
+                let delta: Float = event.keyCode == 126 ? 0.05 : -0.05
+                if model.casting.isActive {
+                    volume = min(1, max(0, (volume + delta) * 100).rounded() / 100)
+                } else {
+                    model.nudgeVolume(delta)
+                    volume = model.volume
+                }
+                applyAudio()
+            }
         default:
             guard event.charactersIgnoringModifiers?.lowercased() == "c" else { return false }
             toggleCaptions()
@@ -756,6 +820,8 @@ final class BatmanController: NSObject {
 
     /// Seconds an audible tile may take to show broadcast captions before live transcription takes over.
     static let broadcastCaptionGrace: TimeInterval = 8
+    /// Seconds before live caption text clears when nothing new arrives.
+    static let captionClearDelay: TimeInterval = 6
 
     /// Reads the channel directory once a tile outside the built-in list needs captions.
     private func loadLanguagesIfNeeded() {
@@ -817,11 +883,30 @@ final class BatmanController: NSObject {
             service.onText = { [weak self, weak tile] text in
                 guard let self, self.transcriptionGeneration == generation, self.model.prefs.batmanCaptions,
                       self.audibleIndex == index, let tile, tile.player.currentItem === item else { return }
+                self.captionClearWork?.cancel()
+                self.captionClearWork = nil
                 tile.showCaption(text)
+                if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    let work = DispatchWorkItem { [weak self, weak tile] in
+                        MainActor.assumeIsolated {
+                            guard let self, self.isActive, self.transcriptionGeneration == generation,
+                                  self.audibleIndex == index, let tile, tile.player.currentItem === item else { return }
+                            self.captionClearWork = nil
+                            tile.showCaption("")
+                        }
+                    }
+                    self.captionClearWork = work
+                    self.runLater(Self.captionClearDelay, work)
+                }
+            }
+            service.onStopped = { [weak self] reason in
+                guard let self, self.transcriptionGeneration == generation else { return }
+                if let reason { self.proof.recordError("transcription \(language): \(reason)") }
+                self.stopTranscription()
             }
             applyAudio()
             do {
-                try await service.start(player: tile.player, item: item, silenceOutput: outputMuted)
+                try await service.start(item: item)
                 if Task.isCancelled || transcriptionGeneration != generation { service.stop() }
             } catch {
                 guard transcriptionGeneration == generation else { return }
@@ -834,8 +919,10 @@ final class BatmanController: NSObject {
     private func stopTranscription() {
         transcriptionGeneration += 1
         transcriptionTask?.cancel(); transcriptionTask = nil
+        captionClearWork?.cancel(); captionClearWork = nil
         if let transcriber {
             transcriber.onText = nil
+            transcriber.onStopped = nil
             transcriber.stop()
             savedTranscript += transcriber.transcript
             savedDiagnostics = transcriber.diagnostics

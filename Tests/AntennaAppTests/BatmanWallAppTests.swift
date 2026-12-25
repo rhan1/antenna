@@ -3,6 +3,7 @@ import AntennaCore
 import AppKit
 import Network
 import XCTest
+import os
 @testable import Antenna
 
 /// Local HLS server on 127.0.0.1 with controllable per-stream stalls, HTTP errors, and full line cuts.
@@ -768,10 +769,13 @@ final class BatmanWallAppTests: XCTestCase {
 
     private final class CapturedTranscriber: BatmanTranscribing {
         var onText: ((String) -> Void)?
+        var onStopped: ((String?) -> Void)?
         var transcript: [String] = []
         var diagnostics: [String: Any] = [:]
-        func start(player: AVPlayer, item: AVPlayerItem, silenceOutput: Bool) async throws {}
-        func stop() {}
+        var startCount = 0
+        var stopCount = 0
+        func start(item: AVPlayerItem) async throws { startCount += 1 }
+        func stop() { stopCount += 1 }
     }
 
     private func directory(_ languages: [String: [String]]) -> DirectoryData {
@@ -839,18 +843,19 @@ final class BatmanWallAppTests: XCTestCase {
 
     func testLeavingALargeTileKeepsItsSound() async throws {
         Offscreen.size = CGSize(width: 600, height: 400)
-        let (_, ctrl, _) = makeController(channels: defaultCatalog())
+        let (_, ctrl, _) = makeController(channels: defaultCatalog(), useFakeClock: true)
         ctrl.enter()
         let ready = await waitUntil(15) { ctrl.tiles.count == 4 && ctrl.tiles.allSatisfy { $0.channel != nil } }
         XCTAssertTrue(ready)
         func doubleClick(_ index: Int) { ctrl.tiles[index].onClick?(index, 1); ctrl.tiles[index].onClick?(index, 2) }
+        func singleClick(_ index: Int) { ctrl.tiles[index].onClick?(index, 1); sandbox.clock.advance(by: NSEvent.doubleClickInterval + 0.05) }
         let escape = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
             windowNumber: 0, context: nil, characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53))
 
         doubleClick(1)
         XCTAssertEqual(ctrl.enlargedIndex, 1)
         XCTAssertEqual(ctrl.audibleIndex, 1)
-        ctrl.tiles[1].onClick?(1, 1)
+        singleClick(1)
         XCTAssertNil(ctrl.audibleIndex)
         XCTAssertEqual(ctrl.window?.handleKey?(escape), true)
         XCTAssertNil(ctrl.enlargedIndex)
@@ -862,7 +867,7 @@ final class BatmanWallAppTests: XCTestCase {
         XCTAssertNil(ctrl.enlargedIndex)
         XCTAssertEqual(ctrl.audibleIndex, 1)
         doubleClick(1)
-        ctrl.tiles[1].onClick?(1, 1)
+        singleClick(1)
         doubleClick(1)
         XCTAssertNil(ctrl.enlargedIndex)
         XCTAssertNil(ctrl.audibleIndex, "a double-click back turns the sound of a muted tile on")
@@ -926,5 +931,612 @@ final class BatmanWallAppTests: XCTestCase {
         XCTAssertTrue(ctrl.isActive)
         await switchTo(.current)
         XCTAssertEqual(window.level, raised, "back in Antenna the wall covers the screen again")
+    }
+
+    func testDoubleClickOnHeardTileKeepsSoundAndCaptionsRunning() async throws {
+        Offscreen.size = CGSize(width: 600, height: 400)
+        let (model, ctrl, _) = makeController(channels: defaultCatalog(), useFakeClock: true)
+        var transcribers: [CapturedTranscriber] = []
+        ctrl.makeTranscriber = { _ in
+            let t = CapturedTranscriber()
+            transcribers.append(t)
+            return t
+        }
+        model.prefs.batmanCaptions = true
+        ctrl.enter()
+        let ready = await waitUntil(15) {
+            ctrl.tiles.count == 4 && ctrl.tiles.allSatisfy { $0.isPlaying && $0.legibleResolved }
+        }
+        XCTAssertTrue(ready)
+
+        // Single-click a silent small tile: turns on sound right away.
+        ctrl.tiles[1].onClick?(1, 1)
+        XCTAssertEqual(ctrl.audibleIndex, 1)
+        let started = await waitUntil(5) { ctrl.transcribingIndex == 1 && transcribers.first?.startCount == 1 }
+        XCTAssertTrue(started)
+        let transcriber = try XCTUnwrap(transcribers.first)
+        transcriber.onText?("Live headline")
+        let step = min(0.1, NSEvent.doubleClickInterval / 2)
+        let pastDoubleClick = NSEvent.doubleClickInterval + 0.05
+
+        // Double-click to enlarge the heard tile: never mutes or stops live captions in between.
+        ctrl.tiles[1].onClick?(1, 1)
+        XCTAssertEqual(ctrl.audibleIndex, 1, "first click of a double-click muted the heard tile")
+        XCTAssertEqual(transcriber.stopCount, 0, "first click of a double-click stopped live captions")
+        sandbox.clock.advance(by: step)
+        ctrl.tiles[1].onClick?(1, 2)
+        XCTAssertEqual(ctrl.enlargedIndex, 1)
+        XCTAssertEqual(ctrl.audibleIndex, 1)
+        XCTAssertEqual(transcriber.stopCount, 0, "enlarging stopped live captions")
+        XCTAssertEqual(transcriber.startCount, 1, "enlarging restarted live captions")
+        XCTAssertEqual(transcribers.count, 1)
+        sandbox.clock.advance(by: pastDoubleClick)
+        XCTAssertEqual(ctrl.audibleIndex, 1, "cancelled first click muted the tile late")
+        XCTAssertEqual(transcriber.stopCount, 0)
+
+        // Double-click back from the enlarged heard tile: still never mutes or stops captions.
+        ctrl.tiles[1].onClick?(1, 1)
+        XCTAssertEqual(ctrl.audibleIndex, 1, "first click of double-click out muted the heard tile")
+        XCTAssertEqual(transcriber.stopCount, 0)
+        sandbox.clock.advance(by: step)
+        ctrl.tiles[1].onClick?(1, 2)
+        XCTAssertNil(ctrl.enlargedIndex)
+        XCTAssertEqual(ctrl.audibleIndex, 1)
+        XCTAssertEqual(transcriber.stopCount, 0)
+        XCTAssertEqual(transcriber.startCount, 1)
+        sandbox.clock.advance(by: pastDoubleClick)
+        XCTAssertEqual(ctrl.audibleIndex, 1)
+
+        // A real single-click on the heard tile mutes once the double-click window passes.
+        ctrl.tiles[1].onClick?(1, 1)
+        XCTAssertEqual(ctrl.audibleIndex, 1)
+        sandbox.clock.advance(by: pastDoubleClick)
+        XCTAssertNil(ctrl.audibleIndex)
+        XCTAssertEqual(transcriber.stopCount, 1)
+
+        // Double-click back from an enlarged muted tile never flashes sound on in between.
+        ctrl.toggleEnlarge(1)
+        ctrl.toggleAudible(1)
+        XCTAssertEqual(ctrl.enlargedIndex, 1)
+        XCTAssertNil(ctrl.audibleIndex)
+        ctrl.tiles[1].onClick?(1, 1)
+        XCTAssertNil(ctrl.audibleIndex, "first click of double-click out unmuted a muted tile")
+        sandbox.clock.advance(by: step)
+        ctrl.tiles[1].onClick?(1, 2)
+        XCTAssertNil(ctrl.enlargedIndex)
+        XCTAssertNil(ctrl.audibleIndex)
+        sandbox.clock.advance(by: pastDoubleClick)
+        XCTAssertNil(ctrl.audibleIndex)
+
+        // Real mouse events: holding the second press past the double-click window never fires the pending mute.
+        let tile = ctrl.tiles[1]
+        let window = try XCTUnwrap(ctrl.window)
+        let center = tile.convert(NSPoint(x: tile.bounds.midX, y: tile.bounds.midY), to: nil)
+        func mouse(_ type: NSEvent.EventType, clicks: Int) throws -> NSEvent {
+            try XCTUnwrap(NSEvent.mouseEvent(with: type, location: center, modifierFlags: [], timestamp: 0,
+                windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: clicks, pressure: 1))
+        }
+        ctrl.focus(1)
+        tile.mouseDown(with: try mouse(.leftMouseDown, clicks: 1))
+        tile.mouseUp(with: try mouse(.leftMouseUp, clicks: 1))
+        XCTAssertEqual(ctrl.audibleIndex, 1)
+        tile.mouseDown(with: try mouse(.leftMouseDown, clicks: 2))
+        sandbox.clock.advance(by: pastDoubleClick)
+        XCTAssertEqual(ctrl.audibleIndex, 1, "holding the second press must not mute the tile")
+        tile.mouseUp(with: try mouse(.leftMouseUp, clicks: 2))
+        XCTAssertEqual(ctrl.enlargedIndex, 1)
+        XCTAssertEqual(ctrl.audibleIndex, 1)
+    }
+
+    func testRoutedTileRecoversTransientPlaybackFailureThroughRoutePool() async throws {
+        struct StubProxyProvider: RegionProxyProvider {
+            let id = "stub"
+            let displayName = "Stub"
+            let failed: @Sendable () -> Void
+            func serverFailed(_ server: ProxyConfig, for countryCode: String) { failed() }
+            func supportedCountries() async throws -> [String] { ["US"] }
+            func proxy(for countryCode: String) async throws -> ProxyConfig? {
+                ProxyConfig(host: "127.0.0.1", port: 8080)
+            }
+        }
+        Offscreen.size = CGSize(width: 600, height: 400)
+        let channels = BatmanLineup.defaultEntries.map { entry in
+            Channel(id: entry.id, name: entry.id,
+                    country: entry.id == "CNNInternational.us@NorthAmerica" ? "US" : nil,
+                    streams: [StreamSource(url: server.url(entry.id))])
+        }
+        let (model, ctrl, _) = makeController(channels: channels)
+        let badServers = OSAllocatedUnfairLock(initialState: 0)
+        model.regionRouter.provider = StubProxyProvider(failed: { badServers.withLock { $0 += 1 } })
+        model.regionRouter.settings = RegionRoutingSettings(activeProviderID: "stub", defaultMode: .always)
+        var capturedPool: RegionRoutePool?
+        ctrl.makeRoutePool = { provider, settings in
+            let pool = RegionRoutePool(provider: provider, settings: settings,
+                country: CurrentCountryProvider(fetcher: { "VN" }),
+                makeRelay: { _, headers in try ProxyRelay(config: nil, headers: headers) })
+            capturedPool = pool
+            return pool
+        }
+        ctrl.enter()
+        let playing = await waitUntil(15) {
+            ctrl.tiles.count == 4 && ctrl.tiles[0].isPlaying && ctrl.tiles[0].routeCountry == "US"
+        }
+        XCTAssertTrue(playing, "routed tile did not start playing: country=\(ctrl.tiles.first?.routeCountry ?? "nil")")
+        let pool = try XCTUnwrap(capturedPool)
+        let itemBefore = try XCTUnwrap(ctrl.tiles[0].player.currentItem)
+        let portBefore = try XCTUnwrap((itemBefore.asset as? AVURLAsset)?.url.port)
+        XCTAssertEqual(pool.relayStats("tile-0")?.playbackRecoveries, 0)
+
+        let transient = NSError(domain: "CoreMediaErrorDomain", code: -12865)
+        NotificationCenter.default.post(
+            name: AVPlayerItem.failedToPlayToEndTimeNotification,
+            object: itemBefore,
+            userInfo: [AVPlayerItemFailedToPlayToEndTimeErrorKey: transient]
+        )
+        let recovered = await waitUntil(15) {
+            ctrl.tiles[0].player.currentItem !== itemBefore && ctrl.tiles[0].isPlaying
+        }
+        XCTAssertTrue(recovered, "routed tile did not resume playing after transient failure")
+        XCTAssertEqual(pool.relayStats("tile-0")?.playbackRecoveries, 1,
+                       "routed tile did not recover through RegionRoutePool.recoverPlayback")
+        let itemAfter = try XCTUnwrap(ctrl.tiles[0].player.currentItem)
+        XCTAssertEqual((itemAfter.asset as? AVURLAsset)?.url.port, portBefore,
+                       "routed recovery must keep the existing relay")
+        XCTAssertEqual(ctrl.tiles[0].routeCountry, "US")
+
+        XCTAssertEqual(badServers.withLock { $0 }, 0, "a repair in place keeps the server")
+        // A second transient failure exhausts the one-shot recovery budget and falls through to normal retry.
+        NotificationCenter.default.post(
+            name: AVPlayerItem.failedToPlayToEndTimeNotification,
+            object: itemAfter,
+            userInfo: [AVPlayerItemFailedToPlayToEndTimeErrorKey: transient]
+        )
+        let retried = await waitUntil(15) {
+            ctrl.tiles[0].player.currentItem !== itemAfter && ctrl.tiles[0].isPlaying
+        }
+        XCTAssertTrue(retried, "second transient failure did not fall through to normal retry")
+        let portAfterRetry = try XCTUnwrap((ctrl.tiles[0].player.currentItem?.asset as? AVURLAsset)?.url.port)
+        XCTAssertEqual(badServers.withLock { $0 }, 1, "the next try takes another server")
+        XCTAssertNotEqual(portAfterRetry, portBefore, "normal retry after budget exhaustion opens a fresh relay")
+    }
+
+    func testHLSAudioFeedRecoversFromFailedDownloadsAndSequenceJumpBack() async throws {
+        let audioServer = try await LoopbackAudioHLS.start()
+        defer { audioServer.stop() }
+        audioServer.setPlaylist(mediaSequence: 10, segments: [10, 11])
+
+        var virtualNow: TimeInterval = 1000
+        var sleepLog: [TimeInterval] = []
+        var bufferCount = 0
+        var segmentCount = 0
+        var errors: [String] = []
+        var stoppedReason: String??
+
+        let feed = HLSAudioFeed(url: audioServer.url, headers: [:], language: "en")
+        feed.now = { virtualNow }
+        feed.sleep = { delay in
+            try Task.checkCancellation()
+            sleepLog.append(delay)
+            virtualNow += delay
+            await Task.yield()
+        }
+        feed.onBuffer = { _ in bufferCount += 1 }
+        feed.onSegment = { _, _, _ in segmentCount += 1 }
+        feed.onError = { errors.append($0) }
+        feed.onStopped = { stoppedReason = .some($0) }
+
+        // Pause the loop on playlist requests once a phase finishes by switching playlist behavior per phase.
+        enum Phase { case initial, playlist503ThenAdvance, segment503ThenAdvance, jumpBack, permanentOutage }
+        final class ServerState: @unchecked Sendable {
+            let lock = NSLock()
+            var phase = Phase.initial
+            var failedPlaylistOnce = false
+            var failedSegment14Once = false
+        }
+        let state = ServerState()
+        var outageStartedAt: TimeInterval?
+        var stillRunningAt58 = false
+
+        audioServer.onPlaylist = {
+            state.lock.withLock {
+                switch state.phase {
+                case .initial:
+                    return (200, LoopbackAudioHLS.playlist(mediaSequence: 10, segments: [10, 11]))
+                case .playlist503ThenAdvance:
+                    if !state.failedPlaylistOnce {
+                        state.failedPlaylistOnce = true
+                        return (503, "")
+                    }
+                    return (200, LoopbackAudioHLS.playlist(mediaSequence: 11, segments: [11, 12, 13]))
+                case .segment503ThenAdvance:
+                    if !state.failedSegment14Once {
+                        return (200, LoopbackAudioHLS.playlist(mediaSequence: 13, segments: [13, 14]))
+                    }
+                    return (200, LoopbackAudioHLS.playlist(mediaSequence: 14, segments: [14, 15]))
+                case .jumpBack:
+                    return (200, LoopbackAudioHLS.playlist(mediaSequence: 0, segments: [0, 1]))
+                case .permanentOutage:
+                    return (503, "")
+                }
+            }
+        }
+        audioServer.onSegmentRequest = { seg in
+            state.lock.withLock {
+                if state.phase == .segment503ThenAdvance && seg == 14 && !state.failedSegment14Once {
+                    state.failedSegment14Once = true
+                    return 503
+                }
+                return 200
+            }
+        }
+
+        feed.start()
+        defer { feed.stop() }
+
+        // Phase 1: initial segments 10 and 11 decode cleanly.
+        let initialDone = await waitUntil(10) { segmentCount >= 2 }
+        XCTAssertTrue(initialDone, "initial segments did not decode: errors=\(errors)")
+        XCTAssertGreaterThan(bufferCount, 0)
+        XCTAssertEqual(audioServer.requestedSegments, [10, 11])
+
+        // Phase 2: playlist refresh fails with 503 -> wait 2 s, recover, and jump to newest piece (13, skipping 12).
+        state.lock.withLock { state.phase = .playlist503ThenAdvance }
+        let afterPlaylist503 = await waitUntil(10) { audioServer.requestedSegments.contains(13) && segmentCount >= 3 }
+        XCTAssertTrue(afterPlaylist503, "feed did not recover after failed playlist download: segs=\(audioServer.requestedSegments) errors=\(errors)")
+        XCTAssertFalse(audioServer.requestedSegments.contains(12), "after a failed download the feed must jump to the newest piece (13), not older 12")
+        XCTAssertTrue(sleepLog.contains(HLSAudioFeed.retryDelay))
+
+        // Phase 3: segment 14 fails with 503 -> wait 2 s, re-fetch playlist, and go on with newest piece (15).
+        let segmentsBeforePhase3 = segmentCount
+        state.lock.withLock { state.phase = .segment503ThenAdvance }
+        let afterSegment503 = await waitUntil(10) { audioServer.requestedSegments.contains(15) && segmentCount > segmentsBeforePhase3 }
+        XCTAssertTrue(afterSegment503, "feed did not recover after failed segment download: segs=\(audioServer.requestedSegments) errors=\(errors)")
+
+        // Phase 4: stream restarts its sequence numbers lower (0, 1) -> starts over instead of freezing forever.
+        let segmentsBeforeJump = segmentCount
+        state.lock.withLock { state.phase = .jumpBack }
+        let afterJumpBack = await waitUntil(10) {
+            segmentCount > segmentsBeforeJump && (audioServer.requestedSegments.contains(0) || audioServer.requestedSegments.contains(1))
+        }
+        XCTAssertTrue(afterJumpBack, "feed froze when media sequence jumped back: segs=\(audioServer.requestedSegments)")
+
+        // Phase 5: continuous download failures -> keeps retrying past 58 s, gives up at ~60 s.
+        outageStartedAt = virtualNow
+        feed.sleep = { delay in
+            try Task.checkCancellation()
+            sleepLog.append(delay)
+            if let start = outageStartedAt, virtualNow - start >= 58, stoppedReason == nil {
+                stillRunningAt58 = true
+            }
+            virtualNow += delay
+            await Task.yield()
+        }
+        state.lock.withLock { state.phase = .permanentOutage }
+        let gaveUp = await waitUntil(10) { stoppedReason != nil }
+        XCTAssertTrue(gaveUp, "feed never gave up after a minute of download failures")
+        XCTAssertTrue(stillRunningAt58, "feed gave up too early (before 58 s)")
+        XCTAssertGreaterThanOrEqual(virtualNow - (outageStartedAt ?? virtualNow), HLSAudioFeed.giveUpAfter)
+        if case .some(let reason) = stoppedReason {
+            XCTAssertNotNil(reason, "give-up stop must report the failure reason")
+        }
+    }
+
+    func testLiveCaptionsClearWhenStaleAndRecoverAfterTranscriberStops() async throws {
+        Offscreen.size = CGSize(width: 600, height: 400)
+        let (model, ctrl, _) = makeController(channels: defaultCatalog(), useFakeClock: true)
+        var transcribers: [CapturedTranscriber] = []
+        ctrl.makeTranscriber = { _ in
+            let t = CapturedTranscriber()
+            transcribers.append(t)
+            return t
+        }
+        model.prefs.batmanCaptions = true
+        ctrl.enter()
+        let ready = await waitUntil(15) {
+            ctrl.tiles.count == 4 && ctrl.tiles.allSatisfy { $0.isPlaying && $0.legibleResolved }
+        }
+        XCTAssertTrue(ready)
+
+        ctrl.focus(1)
+        let started = await waitUntil(5) { ctrl.transcribingIndex == 1 && transcribers.first?.startCount == 1 }
+        XCTAssertTrue(started)
+        let first = try XCTUnwrap(transcribers.first)
+        let tile = ctrl.tiles[1]
+
+        // Live captions clear after a few seconds with nothing new.
+        first.onText?("Breaking news")
+        XCTAssertEqual(tile.captionText, "Breaking news")
+        XCTAssertTrue(tile.captionVisible)
+        sandbox.clock.advance(by: BatmanController.captionClearDelay - 1)
+        XCTAssertEqual(tile.captionText, "Breaking news")
+        first.onText?("Updated headline")
+        sandbox.clock.advance(by: BatmanController.captionClearDelay - 1)
+        XCTAssertEqual(tile.captionText, "Updated headline")
+        sandbox.clock.advance(by: 1)
+        XCTAssertEqual(tile.captionText, "", "stale live caption text was not cleared")
+        XCTAssertFalse(tile.captionVisible)
+
+        // When the transcriber stops after giving up, frozen text and transcriptionKey are cleared so it can start again.
+        first.onText?("Before outage")
+        XCTAssertEqual(tile.captionText, "Before outage")
+        first.onStopped?("HTTP 503 fetching playlist")
+        XCTAssertEqual(tile.captionText, "", "stopping the transcriber left frozen caption text")
+        XCTAssertNil(ctrl.transcribingIndex, "stopping the transcriber left transcribingIndex set")
+
+        let item = try XCTUnwrap(tile.player.currentItem)
+        tile.onCaptionAvailabilityChanged?(1)
+        let restarted = await waitUntil(5) { transcribers.count == 2 && ctrl.transcribingIndex == 1 }
+        XCTAssertTrue(restarted, "transcriptionKey stayed stuck on the same item after stop")
+        XCTAssertTrue(tile.player.currentItem === item)
+    }
+
+    func testVolumeKeysOnWallDoNotChangeCastTV() async throws {
+        let script = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("scripts/dev/fake-cast-receiver.py")
+        let readyFile = sandbox.folder.appendingPathComponent("cast-ready.json")
+        let logFile = sandbox.folder.appendingPathComponent("cast-log.jsonl")
+        let receiver = Process()
+        receiver.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
+        receiver.arguments = [script.path, "--host", "127.0.0.1", "--port", "0",
+                              "--ready-file", readyFile.path, "--log", logFile.path]
+        receiver.standardOutput = FileHandle.nullDevice
+        receiver.standardError = FileHandle.nullDevice
+        try receiver.run()
+        defer {
+            if receiver.isRunning { receiver.terminate() }
+            receiver.waitUntilExit()
+        }
+
+        let readyAppeared = await waitUntil(10) {
+            (try? Data(contentsOf: readyFile)).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }?["port"] != nil
+        }
+        XCTAssertTrue(readyAppeared, "fake cast receiver did not start")
+        let readyJSON = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: readyFile)) as? [String: Any])
+        let portNum = try XCTUnwrap(readyJSON["port"] as? Int)
+        let port = try XCTUnwrap(NWEndpoint.Port(rawValue: UInt16(portNum)))
+
+        func setVolumePayloads() -> [[String: Any]] {
+            guard let text = try? String(contentsOf: logFile, encoding: .utf8) else { return [] }
+            return text.split(separator: "\n").compactMap { line -> [String: Any]? in
+                guard let obj = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any],
+                      obj["event"] as? String == "cast_message",
+                      obj["direction"] as? String == "in",
+                      let payload = obj["payload"] as? [String: Any],
+                      payload["type"] as? String == "SET_VOLUME" else { return nil }
+                return payload
+            }
+        }
+
+        Offscreen.size = CGSize(width: 600, height: 400)
+        let channels = defaultCatalog()
+        let (model, ctrl, _) = makeController(channels: channels)
+        model.volume = 0.8
+        model.play(channels[0])
+        let tv = CastDevice(id: "test-tv", name: "Antenna Test TV", model: "Antenna Fake Cast Receiver",
+                            endpoint: .hostPort(host: "127.0.0.1", port: port))
+        model.casting.cast(to: tv)
+        let casting = await waitUntil(15) {
+            model.casting.isActive && model.casting.state == "playing" && model.casting.tvVolume != nil
+        }
+        XCTAssertTrue(casting, "cast session did not reach playing: state=\(model.casting.state) errors=\(model.casting.errors)")
+        try await Task.sleep(nanoseconds: 200_000_000)
+        let beforeWall = setVolumePayloads().count
+
+        ctrl.enter()
+        let wallReady = await waitUntil(15) { ctrl.tiles.count == 4 && ctrl.tiles[0].channel != nil }
+        XCTAssertTrue(wallReady)
+        ctrl.focus(0)
+
+        let down = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+            windowNumber: 0, context: nil, characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: 125))
+        let up = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+            windowNumber: 0, context: nil, characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: 126))
+        XCTAssertEqual(ctrl.window?.handleKey?(down), true)
+        XCTAssertEqual(ctrl.window?.handleKey?(down), true)
+        XCTAssertEqual(ctrl.window?.handleKey?(up), true)
+        model.toggleMute()
+        try await Task.sleep(nanoseconds: 300_000_000)
+
+        let duringWall = setVolumePayloads()
+        XCTAssertEqual(duringWall.count, beforeWall,
+                       "volume changes while the Batman wall is open sent SET_VOLUME to the TV: \(duringWall.dropFirst(beforeWall))")
+        XCTAssertEqual(model.volume, 0.8, accuracy: 0.001, "wall volume keys changed the casting volume")
+        XCTAssertEqual(ctrl.volume, 0.75, accuracy: 0.001, "wall volume keys did not change the wall tile volume")
+
+        // After leaving the wall, normal player volume changes reach the TV again.
+        ctrl.exit("done testing cast-19")
+        model.nudgeVolume(-0.05)
+        let afterWallSent = await waitUntil(5) { setVolumePayloads().count > beforeWall }
+        XCTAssertTrue(afterWallSent, "volume change after leaving the wall did not reach the TV")
+        let lastVol = (setVolumePayloads().last?["volume"] as? [String: Any])?["level"] as? Double
+        XCTAssertEqual(lastVol ?? -1, 0.95, accuracy: 0.01, "from the TV's own level, 1.0")
+
+        model.casting.stop()
+        await model.casting.waitForStop()
+
+        // Without casting, wall volume keys still update model.volume.
+        ctrl.enter()
+        let wallAgain = await waitUntil(15) { ctrl.tiles.count == 4 && ctrl.tiles[0].channel != nil }
+        XCTAssertTrue(wallAgain)
+        ctrl.focus(0)
+        XCTAssertEqual(ctrl.window?.handleKey?(down), true)
+        XCTAssertEqual(model.volume, 0.75, accuracy: 0.001)
+        XCTAssertEqual(ctrl.volume, 0.75, accuracy: 0.001)
+    }
+}
+
+/// Local loopback HLS server serving real AAC-in-fMP4 audio segments for HLSAudioFeed tests.
+private final class LoopbackAudioHLS: @unchecked Sendable {
+    private let listener: NWListener
+    private let initSegment: Data
+    private let mediaSegment: Data
+    private let queue = DispatchQueue(label: "antenna.test-audio-hls")
+    private let lock = NSLock()
+    private var _requestedSegments: [Int] = []
+    private var _playlistBody: String = ""
+    var onPlaylist: (@Sendable () -> (Int, String))?
+    var onSegmentRequest: (@Sendable (Int) -> Int)?
+
+    var requestedSegments: [Int] { lock.withLock { _requestedSegments } }
+    var url: URL { URL(string: "http://127.0.0.1:\(listener.port!.rawValue)/audio.m3u8")! }
+
+    static func playlist(mediaSequence: Int, segments: [Int]) -> String {
+        var text = "#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-TARGETDURATION:2\n#EXT-X-MEDIA-SEQUENCE:\(mediaSequence)\n#EXT-X-MAP:URI=\"init.mp4\"\n"
+        for seg in segments { text += "#EXTINF:2.0,\nseg-\(seg).m4s\n" }
+        return text
+    }
+
+    func setPlaylist(mediaSequence: Int, segments: [Int]) {
+        lock.withLock { _playlistBody = Self.playlist(mediaSequence: mediaSequence, segments: segments) }
+    }
+
+    static func start() async throws -> LoopbackAudioHLS {
+        let (initData, segData) = try await TestAudioFMP4.segments()
+        let server = try LoopbackAudioHLS(initSegment: initData, mediaSegment: segData)
+        for _ in 0..<250 where (server.listener.port?.rawValue ?? 0) == 0 {
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+        guard (server.listener.port?.rawValue ?? 0) != 0 else { throw URLError(.cannotConnectToHost) }
+        return server
+    }
+
+    private init(initSegment: Data, mediaSegment: Data) throws {
+        self.initSegment = initSegment
+        self.mediaSegment = mediaSegment
+        let params = NWParameters.tcp
+        params.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
+        listener = try NWListener(using: params)
+        listener.newConnectionHandler = { [weak self] conn in
+            guard let self else { conn.cancel(); return }
+            conn.start(queue: self.queue)
+            self.receive(conn, Data())
+        }
+        listener.start(queue: queue)
+    }
+
+    func stop() { listener.cancel() }
+
+    private func receive(_ conn: NWConnection, _ buffer: Data) {
+        conn.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] data, _, done, error in
+            guard let self else { conn.cancel(); return }
+            let all = buffer + (data ?? Data())
+            if let end = all.range(of: Data("\r\n\r\n".utf8)) {
+                self.answer(conn, String(decoding: all[..<end.lowerBound], as: UTF8.self))
+            } else if done || error != nil { conn.cancel() } else { self.receive(conn, all) }
+        }
+    }
+
+    private func answer(_ conn: NWConnection, _ request: String) {
+        let path = request.components(separatedBy: "\r\n").first?
+            .split(separator: " ").dropFirst().first.map(String.init) ?? "/"
+        var code = 404
+        var body = Data()
+        var contentType = "application/octet-stream"
+        if path == "/audio.m3u8" {
+            contentType = "application/vnd.apple.mpegurl"
+            if let handler = onPlaylist {
+                let (c, text) = handler()
+                code = c
+                body = Data(text.utf8)
+            } else {
+                code = 200
+                body = Data(lock.withLock { _playlistBody }.utf8)
+            }
+        } else if path == "/init.mp4" {
+            code = 200
+            body = initSegment
+            contentType = "audio/mp4"
+        } else if path.hasPrefix("/seg-"), path.hasSuffix(".m4s"),
+                  let seg = Int(path.dropFirst(5).dropLast(4)) {
+            lock.withLock { _requestedSegments.append(seg) }
+            code = onSegmentRequest?(seg) ?? 200
+            if code == 200 {
+                body = mediaSegment
+                contentType = "audio/mp4"
+            }
+        }
+        let reason = code == 200 ? "OK" : "Error"
+        let head = "HTTP/1.1 \(code) \(reason)\r\nContent-Type: \(contentType)\r\nContent-Length: \(body.count)\r\nConnection: close\r\n\r\n"
+        conn.send(content: Data(head.utf8) + body, completion: .contentProcessed { _ in conn.cancel() })
+    }
+}
+
+private enum TestAudioFMP4 {
+    private static let made = Task { try await make() }
+    static func segments() async throws -> (Data, Data) { try await made.value }
+
+    private final class Collector: NSObject, AVAssetWriterDelegate, @unchecked Sendable {
+        let lock = NSLock()
+        var initial = Data()
+        var media = Data()
+        func assetWriter(_ writer: AVAssetWriter, didOutputSegmentData data: Data, segmentType: AVAssetSegmentType) {
+            lock.withLock {
+                if segmentType == .initialization { initial = data }
+                else if media.isEmpty { media = data }
+            }
+        }
+    }
+
+    private static func make() async throws -> (Data, Data) {
+        let sampleRate = 48_000.0
+        let writer = AVAssetWriter(contentType: .mpeg4Movie)
+        writer.outputFileTypeProfile = .mpeg4AppleHLS
+        writer.preferredOutputSegmentInterval = CMTime(value: 2, timescale: 1)
+        writer.initialSegmentStartTime = .zero
+        let collector = Collector()
+        writer.delegate = collector
+        let input = AVAssetWriterInput(mediaType: .audio, outputSettings: [
+            AVFormatIDKey: kAudioFormatMPEG4AAC,
+            AVSampleRateKey: sampleRate,
+            AVNumberOfChannelsKey: 1,
+            AVEncoderBitRateKey: 64_000,
+        ])
+        writer.add(input)
+        guard writer.startWriting() else { throw writer.error ?? URLError(.cannotCreateFile) }
+        writer.startSession(atSourceTime: .zero)
+
+        var asbd = AudioStreamBasicDescription(
+            mSampleRate: sampleRate, mFormatID: kAudioFormatLinearPCM,
+            mFormatFlags: kAudioFormatFlagIsFloat | kAudioFormatFlagIsPacked,
+            mBytesPerPacket: 4, mFramesPerPacket: 1, mBytesPerFrame: 4,
+            mChannelsPerFrame: 1, mBitsPerChannel: 32, mReserved: 0
+        )
+        var formatDesc: CMAudioFormatDescription?
+        CMAudioFormatDescriptionCreate(allocator: kCFAllocatorDefault, asbd: &asbd, layoutSize: 0,
+            layout: nil, magicCookieSize: 0, magicCookie: nil, extensions: nil, formatDescriptionOut: &formatDesc)
+        guard let desc = formatDesc else { throw URLError(.cannotCreateFile) }
+
+        let framesPerChunk = 1024
+        let byteCount = framesPerChunk * 4
+        for chunk in 0..<100 {
+            while !input.isReadyForMoreMediaData {
+                guard writer.status == .writing else { throw writer.error ?? URLError(.cannotCreateFile) }
+                try await Task.sleep(nanoseconds: 2_000_000)
+            }
+            var block: CMBlockBuffer?
+            CMBlockBufferCreateWithMemoryBlock(allocator: kCFAllocatorDefault, memoryBlock: nil,
+                blockLength: byteCount, blockAllocator: kCFAllocatorDefault, customBlockSource: nil,
+                offsetToData: 0, dataLength: byteCount, flags: 0, blockBufferOut: &block)
+            if let block { CMBlockBufferFillDataBytes(with: 0, blockBuffer: block, offsetIntoDestination: 0, dataLength: byteCount) }
+            var timing = CMSampleTimingInfo(
+                duration: CMTime(value: 1, timescale: CMTimeScale(sampleRate)),
+                presentationTimeStamp: CMTime(value: CMTimeValue(chunk * framesPerChunk), timescale: CMTimeScale(sampleRate)),
+                decodeTimeStamp: .invalid
+            )
+            var sampleSize = 4
+            var sample: CMSampleBuffer?
+            CMSampleBufferCreate(allocator: kCFAllocatorDefault, dataBuffer: block, dataReady: true,
+                makeDataReadyCallback: nil, refcon: nil, formatDescription: desc,
+                sampleCount: framesPerChunk, sampleTimingEntryCount: 1, sampleTimingArray: &timing,
+                sampleSizeEntryCount: 1, sampleSizeArray: &sampleSize, sampleBufferOut: &sample)
+            if let sample { input.append(sample) }
+        }
+        input.markAsFinished()
+        await writer.finishWriting()
+        guard writer.status == .completed else { throw writer.error ?? URLError(.cannotCreateFile) }
+        let (initial, media) = collector.lock.withLock { (collector.initial, collector.media) }
+        guard !initial.isEmpty, !media.isEmpty else { throw URLError(.cannotCreateFile) }
+        return (initial, media)
     }
 }

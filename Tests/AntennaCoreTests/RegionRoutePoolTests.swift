@@ -79,6 +79,32 @@ final class RegionRoutePoolTests: XCTestCase {
         XCTAssertFalse(pool.isRunning("a")); XCTAssertEqual(pool.runningKeys, [])
     }
 
+    /// playback-3, 14 and 18 on the wall.
+    func testWallTilesLookUpTheCountryOnlyForADetourAndLeaveABadServer() async {
+        final class Provider: RegionProxyProvider, @unchecked Sendable {
+            let id = "test", displayName = "Test"
+            let failed = RegionRoutingTests.Counter()
+            func supportedCountries() async throws -> [String] { ["US"] }
+            func proxy(for countryCode: String) async throws -> ProxyConfig? { ProxyConfig(host: "us.proxy.example.test", port: 89) }
+            func serverFailed(_ server: ProxyConfig, for countryCode: String) { failed.inc() }
+        }
+        let provider = Provider(), lookups = RegionRoutingTests.Counter()
+        let pool = RegionRoutePool(provider: provider, settings: RegionRoutingSettings(activeProviderID: "test", defaultMode: .whenBlocked),
+                                   country: CurrentCountryProvider(fetcher: { lookups.inc(); return "VN" }))
+        defer { pool.releaseAll() }
+        let here = await pool.playableURL(key: "a", for: stream, channel: us, streams: [StreamAvailability(status: .ok)])
+        XCTAssertEqual(here.route.route, .direct)
+        XCTAssertEqual(lookups.v, 0, "a tile that plays from here must not wait for the country")
+        let routed = await pool.playableURL(key: "b", for: stream, channel: us, streams: [StreamAvailability(status: .blocked)])
+        XCTAssertEqual(routed.route.route, .viaProxy("US"))
+        XCTAssertEqual(lookups.v, 1)
+        pool.serverFailed("b")
+        XCTAssertEqual(provider.failed.v, 1, "the provider must hear about a bad server")
+        pool.networkChanged()
+        _ = await pool.playableURL(key: "b", for: stream, channel: us, streams: [StreamAvailability(status: .blocked)])
+        XCTAssertEqual(lookups.v, 2, "another network may be in another country")
+    }
+
     private actor CountryGate {
         var started = false
         var startWaiter: CheckedContinuation<Void, Never>?

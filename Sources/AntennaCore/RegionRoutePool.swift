@@ -29,12 +29,14 @@ public final class RegionRoutePool: @unchecked Sendable {
             var entry = entries[key] ?? Entry(router: RegionRouter(provider: provider, country: country,
                 settings: settings, idleTimeout: idleTimeout, makeRelay: makeRelay))
             entry.task?.cancel()
-            // Coalesce the initial public-country lookup across simultaneously starting tiles.
-            if countryLookup == nil, let provider, channel.country.map({ provider.covers(normalizedCountryCode($0)) }) == true,
-               settings.mode(forChannel: channel.id) != .off {
-                countryLookup = Task { [country] in await country.current() }
-            }
-            let lookup = countryLookup, router = entry.router
+            // Coalesce the initial public-country lookup across simultaneously starting tiles; a tile that
+            // plays from here anyway neither starts it nor waits for it.
+            let detour = entry.router.canRoute(channel) && RegionRoutingPolicy.decide(RegionRoutingInput(
+                channelCountry: channel.country, streams: streams, currentCountry: nil,
+                mode: settings.mode(forChannel: channel.id), hasProvider: true,
+                directFailureStatus: directFailureStatus)).route != .direct
+            if detour, countryLookup == nil { countryLookup = Task { [country] in await country.current() } }
+            let lookup = detour ? countryLookup : nil, router = entry.router
             let task = Task {
                 _ = await lookup?.value
                 return await router.playableURL(for: stream, channel: channel, streams: streams,
@@ -67,6 +69,13 @@ public final class RegionRoutePool: @unchecked Sendable {
     public func relayStats(_ key: String) -> ProxyRelayStats? { lock.withLock { entries[key]?.router.relayStats } }
     public func recoverPlayback(_ key: String, after error: NSError) -> Bool {
         lock.withLock { entries[key]?.router.recoverPlayback(after: error) ?? false }
+    }
+    /// The tile's channel failed on its region server: every tile's next route tries the others first.
+    public func serverFailed(_ key: String) { lock.withLock { entries[key]?.router }?.serverFailed() }
+    /// Another network may be in another country.
+    public func networkChanged() {
+        country.forget()
+        lock.withLock { countryLookup = nil }
     }
     deinit { releaseAll(); countryLookup?.cancel() }
 }

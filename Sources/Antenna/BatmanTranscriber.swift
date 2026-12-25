@@ -7,6 +7,7 @@ final class BatmanTranscriber {
     private let language: String
     var httpHeaders: [String: String] = [:]
     var onText: ((String) -> Void)?
+    var onStopped: ((String?) -> Void)?
     private(set) var transcript: [String] = []
     private var feed: HLSAudioFeed?
     private var tasks: [Task<Void, Never>] = []
@@ -27,7 +28,7 @@ final class BatmanTranscriber {
         var errors = diagnostics["errors"] as? [String] ?? []; errors.append(message); diagnostics["errors"] = errors; diagnostics["lastError"] = message
         return NSError(domain: "BatmanTranscriber", code: 1, userInfo: [NSLocalizedDescriptionKey: message])
     }
-    func start(player: AVPlayer, item: AVPlayerItem, silenceOutput: Bool) async throws {
+    func start(item: AVPlayerItem) async throws {
         guard let url = (item.asset as? AVURLAsset)?.url else { throw failure("Player item has no AVURLAsset stream URL") }
         guard await Self.supports(language: language) else { throw failure("No on-device SpeechTranscriber for \(language)") }
         let locales = await SpeechTranscriber.installedLocales
@@ -45,7 +46,15 @@ final class BatmanTranscriber {
                 if result.isFinal && !text.isEmpty { self.transcript.append(text) }
                 let caption = (self.transcript.suffix(2).joined(separator: " ") + (result.isFinal ? "" : " " + text)).trimmingCharacters(in: .whitespacesAndNewlines)
                 self.onText?(String(caption.suffix(110)))
-            } } catch { _ = self?.failure("Speech recognition: \(error.localizedDescription)") }
+            } } catch {
+                guard let self, !Task.isCancelled else { return }
+                let message = "Speech recognition: \(error.localizedDescription)"
+                _ = self.failure(message)
+                let notify = self.onStopped
+                self.onStopped = nil
+                self.stop()
+                notify?(message)
+            }
         })
         let feed = HLSAudioFeed(url: url, headers: httpHeaders, language: language); self.feed = feed
         var converter: AVAudioConverter?; var sourceFormat: AVAudioFormat?
@@ -61,7 +70,19 @@ final class BatmanTranscriber {
         }
         feed.onSegment = { [weak self] container, codec, seconds in guard let self else { return }; self.diagnostics["feedSegments"] = (self.diagnostics["feedSegments"] as? Int ?? 0) + 1; self.diagnostics["feedSeconds"] = (self.diagnostics["feedSeconds"] as? Double ?? 0) + seconds; self.diagnostics["container"] = container; self.diagnostics["audioCodec"] = codec }
         feed.onError = { [weak self] message in _ = self?.failure(message) }
+        feed.onStopped = { [weak self] message in
+            guard let self else { return }
+            let notify = self.onStopped
+            self.onStopped = nil
+            self.stop()
+            notify?(message)
+        }
         feed.start()
     }
-    func stop() { feed?.stop(); feed = nil; continuation?.finish(); continuation = nil; tasks.forEach { $0.cancel() }; tasks.removeAll(); if let analyzer { Task { await analyzer.cancelAndFinishNow() } }; analyzer = nil }
+    func stop() {
+        feed?.onBuffer = nil; feed?.onSegment = nil; feed?.onError = nil; feed?.onStopped = nil
+        feed?.stop(); feed = nil; continuation?.finish(); continuation = nil
+        tasks.forEach { $0.cancel() }; tasks.removeAll()
+        if let analyzer { Task { await analyzer.cancelAndFinishNow() } }; analyzer = nil
+    }
 }

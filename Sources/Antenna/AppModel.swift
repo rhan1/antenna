@@ -66,6 +66,8 @@ final class AppModel: ObservableObject {
     private let persistAudio: Bool
     /// True during `--self-test`: nothing may touch the real preferences.
     var isSelfTest = false
+    /// True while Batman mode is open: volume and mute changes must not go to a casting TV.
+    var isBatmanActive = false
     private var cancellables: Set<AnyCancellable> = []
     private var scheduleTimer: Timer?
     private(set) var catalogTimer: Timer?
@@ -321,26 +323,28 @@ final class AppModel: ObservableObject {
 
     /// Muted, or turned all the way down; the TV's own state while a Chromecast plays.
     var isSilent: Bool {
-        if let tv = casting.tvVolume { return tv.muted || tv.level == 0 }
+        if !isBatmanActive, let tv = casting.tvVolume { return tv.muted || tv.level == 0 }
         return muted || volume == 0
     }
 
     func toggleMute() {
-        if casting.controlsTVVolume { casting.toggleMute(); return }
+        if keysGoToTV { casting.toggleMute(); return }
         guard volume == 0 else { muted.toggle(); return }
         volume = 1
         muted = false
     }
 
-    /// `onTV: false` is the Batman wall, whose sound comes from this Mac even during a cast.
-    func nudgeVolume(_ delta: Float, onTV: Bool = true) {
-        if onTV, casting.controlsTVVolume { casting.nudgeVolume(delta); return }
+    /// The wall's sound comes from this Mac, even during a cast.
+    private var keysGoToTV: Bool { casting.controlsTVVolume && !isBatmanActive }
+
+    func nudgeVolume(_ delta: Float) {
+        if keysGoToTV { casting.nudgeVolume(delta); return }
         volume = min(1, max(0, (volume + delta) * 100).rounded() / 100)
     }
 
     private func applyAudio() {
         playerController.setAudio(muted: casting.isActive || muted, volume: volume)
-        casting.setAudio(muted: muted, volume: volume)
+        if !isBatmanActive { casting.setAudio(muted: muted, volume: volume) }
     }
 
     private struct AvailabilityPriorityKey: Equatable {
