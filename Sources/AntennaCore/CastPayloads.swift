@@ -1,5 +1,11 @@
 import Foundation
 
+/// The TV's own volume, as the TV reports it.
+public struct CastVolume: Equatable, Sendable {
+    public var level: Double
+    public var muted: Bool
+}
+
 public struct CastMedia: Sendable {
     public let url: URL
     public let title: String
@@ -27,8 +33,8 @@ struct CastCommand: Encodable {
     var volume: Volume?
 
     struct Volume: Encodable {
-        let level: Double
-        let muted: Bool
+        var level: Double?
+        var muted: Bool?
     }
 
     struct Media: Encodable {
@@ -93,6 +99,12 @@ struct CastReceiverStatus: Decodable {
 
     struct Status: Decodable {
         let applications: [Application]?
+        let volume: Volume?
+    }
+
+    struct Volume: Decodable {
+        let level: Double?
+        let muted: Bool?
     }
 
     struct Application: Decodable {

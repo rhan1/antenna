@@ -11,6 +11,8 @@ final class CastSession: ObservableObject {
     @Published private(set) var state = "idle"
     @Published private(set) var notice: String?
     @Published private(set) var devices: [CastDevice] = []
+    /// The Chromecast's own volume, once the TV has reported it.
+    @Published private(set) var tvVolume: CastVolume?
     private(set) var loadedURLs: [String] = []
     private(set) var errors: [String] = []
     private unowned let model: AppModel
@@ -29,6 +31,7 @@ final class CastSession: ObservableObject {
     init(model: AppModel) {
         self.model = model
         discovery.onChange = { [weak self] devices in self?.devices = devices }
+        client.onVolume = { [weak self] volume in self?.tvVolume = volume }
         client.onLoaded = { [weak self] url in self?.loadedURLs.append(url.absoluteString) }
         client.onState = { [weak self] value in
             guard let self, !self.suppressCallbacks, case .chromecast = self.destination else { return }
@@ -111,7 +114,6 @@ final class CastSession: ObservableObject {
         state = "connecting"
         notice = nil
         model.playerController.suspendForCasting()
-        client.setVolume(level: Double(model.volume), muted: model.muted)
         if let channel = model.current { load(channel) }
     }
 
@@ -141,7 +143,6 @@ final class CastSession: ObservableObject {
                     // The sender reuses this receiver's live session, or reconnects if
                     // a canceled initial LOAD closed it before the channel switch.
                     try await self.client.cast(to: device, media: media)
-                    self.client.setVolume(level: Double(self.model.volume), muted: self.model.muted)
                 case .airPlay:
                     self.loadedURLs.append(result.url.absoluteString)
                     self.airPlay.setAudio(muted: self.model.muted, volume: self.model.volume)
@@ -158,11 +159,26 @@ final class CastSession: ObservableObject {
     }
 
     func setAudio(muted: Bool, volume: Float) {
-        guard let destination else { return }
-        switch destination {
-        case .chromecast: client.setVolume(level: Double(volume), muted: muted)
-        case .airPlay: airPlay.setAudio(muted: muted, volume: volume)
-        }
+        // A Chromecast has its own volume: see nudgeVolume and toggleMute.
+        if case .airPlay = destination { airPlay.setAudio(muted: muted, volume: volume) }
+    }
+
+    /// The volume and mute keys belong to the TV while a Chromecast plays; the Mac keeps its own for later.
+    var controlsTVVolume: Bool {
+        if case .chromecast = destination { return true }
+        return false
+    }
+
+    func nudgeVolume(_ delta: Float) {
+        guard let tvVolume else { return }
+        client.setVolume(level: ((tvVolume.level + Double(delta)) * 100).rounded() / 100)
+    }
+
+    func toggleMute() {
+        guard let tvVolume else { return }
+        // Unmuting a TV that is turned all the way down makes it audible, but never loud.
+        if tvVolume.level == 0 { client.setVolume(level: 0.05, muted: false) }
+        else { client.setVolume(muted: !tvVolume.muted) }
     }
 
     func stop(resume: Bool = true, preservingAirPlay: Bool = false) {
@@ -176,6 +192,7 @@ final class CastSession: ObservableObject {
         destination = nil
         model.regionRouter.endCasting()
         deviceName = nil
+        tvVolume = nil
         state = "idle"
         suppressCallbacks = false
         if wasActive, resume, let channel = model.current {

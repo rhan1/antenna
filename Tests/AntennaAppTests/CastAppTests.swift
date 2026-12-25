@@ -1,0 +1,119 @@
+import AntennaCore
+import Network
+import XCTest
+@testable import Antenna
+
+/// scripts/dev/fake-cast-receiver.py on 127.0.0.1, steered through its `--control` commands.
+@MainActor
+final class PretendTV {
+    private let process = Process()
+    private let commands = Pipe()
+    private let log: URL
+    let device: CastDevice
+
+    init(folder: URL) async throws {
+        let script = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().appendingPathComponent("scripts/dev/fake-cast-receiver.py")
+        log = folder.appendingPathComponent("tv.log")
+        let ready = folder.appendingPathComponent("tv.json")
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
+        process.arguments = [script.path, "--port", "0", "--log", log.path, "--ready-file", ready.path, "--control"]
+        process.standardInput = commands
+        try process.run()
+        let started = await waitUntil(20) { FileManager.default.fileExists(atPath: ready.path) }
+        guard started, let info = try JSONSerialization.jsonObject(with: Data(contentsOf: ready)) as? [String: Any],
+              let port = (info["port"] as? Int).flatMap({ NWEndpoint.Port(rawValue: UInt16($0)) }) else {
+            process.terminate()
+            throw URLError(.cannotConnectToHost)
+        }
+        device = CastDevice(id: "tv", name: "Antenna Test TV", model: "", endpoint: .hostPort(host: "127.0.0.1", port: port))
+    }
+
+    func tell(_ command: String) { commands.fileHandleForWriting.write(Data((command + "\n").utf8)) }
+    func stop() { process.terminate(); process.waitUntilExit() }
+
+    private var events: [[String: Any]] {
+        let text = (try? String(contentsOf: log, encoding: .utf8)) ?? ""
+        return text.split(separator: "\n").compactMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any] }
+    }
+    func count(_ event: String) -> Int { events.filter { $0["event"] as? String == event }.count }
+    /// Everything Antenna sent of one type, in order.
+    func received(_ type: String) -> [[String: Any]] {
+        events.filter { $0["direction"] as? String == "in" }.compactMap { $0["payload"] as? [String: Any] }
+            .filter { $0["type"] as? String == type }
+    }
+    /// The channel each LOAD asked for, by its name on `LoopbackHLS`.
+    var loads: [String] {
+        received("LOAD").compactMap { (($0["media"] as? [String: Any])?["contentId"] as? String).flatMap(URL.init(string:)) }
+            .map { $0.pathComponents.dropFirst().first ?? "" }
+    }
+}
+
+@MainActor
+final class CastAppTests: XCTestCase {
+    private var sandbox: AppSandbox!
+    private var server: LoopbackHLS!
+    private var tv: PretendTV!
+
+    override func setUp() async throws {
+        sandbox = try AppSandbox()
+        server = try await LoopbackHLS.start()
+        tv = try await PretendTV(folder: sandbox.folder)
+    }
+
+    override func tearDown() async throws {
+        sandbox?.close()
+        tv?.stop()
+        server?.stop()
+        (sandbox, server, tv) = (nil, nil, nil)
+    }
+
+    private func cast(_ channel: Channel, model: AppModel) async {
+        model.play(channel)
+        model.casting.cast(to: tv.device)
+        let playing = await waitUntil(15) { model.casting.state == "playing" }
+        XCTAssertTrue(playing, "state \(model.casting.state), errors \(model.casting.errors)")
+    }
+
+    /// The Mac makes no sound of its own: nothing loads and nothing plays.
+    private func macIsQuiet(_ model: AppModel) -> Bool {
+        model.playerController.phase == .idle && !model.playerController.hasActivePlayback
+    }
+
+    // cast-1
+    func testCastingLeavesTheTVsVolumeAlone() async {
+        let model = sandbox.makeModel()
+        tv.tell("volume 0.3")
+        await cast(testChannel("one", server.url("one")), model: model)
+        model.play(testChannel("two", server.url("two")))
+        let switched = await waitUntil(15) { tv.loads == ["one", "two"] && model.casting.state == "playing" }
+        XCTAssertTrue(switched, "\(tv.loads) \(model.casting.state)")
+        XCTAssertEqual(tv.received("SET_VOLUME").count, 0, "nobody pressed a volume key: \(tv.received("SET_VOLUME"))")
+    }
+
+    // cast-1
+    func testVolumeKeysStartFromTheTVsOwnLevel() async throws {
+        let model = sandbox.makeModel()
+        let (macVolume, macMuted) = (model.volume, model.muted)
+        await cast(testChannel("one", server.url("one")), model: model)
+        tv.tell("volume 0.3")
+        let heard = await waitUntil(5) { tv.count("control") == 1 }
+        XCTAssertTrue(heard)
+        try await Task.sleep(nanoseconds: 300_000_000)
+        let before = tv.received("SET_VOLUME").count
+
+        model.nudgeVolume(0.05)
+        model.nudgeVolume(0.05)
+        model.toggleMute()
+        let sent = await waitUntil(5) { tv.received("SET_VOLUME").count == before + 3 }
+        XCTAssertTrue(sent)
+        let volumes = tv.received("SET_VOLUME").dropFirst(before).compactMap { $0["volume"] as? [String: Any] }
+        XCTAssertEqual(volumes.first?["level"] as? Double ?? -1, 0.35, accuracy: 0.001)
+        XCTAssertEqual(volumes.dropFirst().first?["level"] as? Double ?? -1, 0.4, accuracy: 0.001)
+        XCTAssertNil(volumes.first?["muted"], "a louder TV is not a muted or unmuted TV")
+        XCTAssertEqual(volumes.last?["muted"] as? Bool, true)
+        XCTAssertTrue(model.isSilent, "the mute button shows the TV while casting")
+        XCTAssertEqual(model.volume, macVolume, "the Mac keeps its own volume for later")
+        XCTAssertEqual(model.muted, macMuted)
+    }
+}

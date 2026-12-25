@@ -69,7 +69,7 @@ USER_AGENT = "AntennaFakeCastReceiver/1.0"
 
 USAGE_TEXT = (
     "%(prog)s [--host IP] [--port PORT] [--log PATH] [--ready-file PATH]\n"
-    "       [--advertise] [--reject-load] [--end-after SECONDS]\n"
+    "       [--advertise] [--reject-load] [--end-after SECONDS] [--control]\n"
     'Fake Castv2 Default Media Receiver ("Antenna Test TV") for local HLS tests.'
 )
 
@@ -1111,6 +1111,43 @@ class CastReceiverServer:
         self._active_load_transport_id: Optional[str] = None
         self._end_timer: Optional[threading.Timer] = None
         self._connections: dict[int, CastConnection] = {}
+        self.refuse_connections = False
+
+    def control(self, line: str) -> None:
+        """One command of --control: what the owner of the TV or a bad network does."""
+        command, _, value = line.strip().partition(" ")
+        with self._state_lock:
+            conns = list(self._connections.values())
+        self.logger.log("control", command=command, value=value)
+        if command == "vanish":  # the connection breaks without a CLOSE; the picture plays on
+            for conn in conns:
+                conn.close()
+        elif command == "refuse":  # new connections are dropped at once
+            self.refuse_connections = value == "on"
+        elif command == "volume":  # the TV's own remote
+            with self._state_lock:
+                self._volume_level = float(value)
+            self._broadcast(conns, RECEIVER_PLATFORM_ID, NS_RECEIVER, self.receiver_status_payload(0))
+        elif command == "home":  # the TV's own remote leaves the app
+            with self._state_lock:
+                self._running_app = None
+                self._media_state = None
+            self._broadcast(conns, RECEIVER_PLATFORM_ID, NS_RECEIVER, self.receiver_status_payload(0))
+        elif command == "break-media":  # the running stream fails
+            with self._state_lock:
+                if self._running_app is None or self._media_state is None:
+                    return
+                transport_id = self._running_app.transport_id
+                self._media_state.player_state = "IDLE"
+                self._media_state.idle_reason = "ERROR"
+                payload = self._media_status_payload_locked(0)
+                self._media_state = None
+            self._broadcast(conns, transport_id, NS_MEDIA, payload)
+
+    @staticmethod
+    def _broadcast(conns: list[CastConnection], source_id: str, namespace: str, payload: dict[str, Any]) -> None:
+        for conn in conns:
+            conn.send_json(source_id=source_id, destination_id="*", namespace=namespace, payload=payload)
 
     def register_connection(self, conn: CastConnection) -> int:
         with self._state_lock:
@@ -2369,6 +2406,12 @@ def build_arg_parser() -> argparse.ArgumentParser:
         metavar="SECONDS",
         help="RED control: emit IDLE/FINISHED this many seconds after entering PLAYING.",
     )
+    parser.add_argument(
+        "--control",
+        action="store_true",
+        help="Read commands from stdin, one per line: vanish, refuse on|off, volume LEVEL, home, break-media. "
+        "The receiver stops when stdin closes.",
+    )
     return parser
 
 
@@ -2439,6 +2482,14 @@ def main(argv: Optional[list[str]] = None) -> int:
             stop_event=stop_event,
         )
 
+        if args.control:
+            def read_commands() -> None:
+                for line in sys.stdin:
+                    receiver_server.control(line)
+                stop_event.set()
+
+            threading.Thread(target=read_commands, daemon=True, name="control").start()
+
         if args.advertise:
             bonjour_proc = start_bonjour_advertisement(bound_port, logger)
 
@@ -2475,6 +2526,10 @@ def main(argv: Optional[list[str]] = None) -> int:
 
             def handle_accepted(client_sock: socket.socket, client_peer: Any) -> None:
                 tls_sock: Optional[ssl.SSLSocket] = None
+                if receiver_server is not None and receiver_server.refuse_connections:
+                    logger.log("connection_refused", peer=str(client_peer))
+                    client_sock.close()
+                    return
                 try:
                     client_sock.settimeout(5.0)
                     tls_sock = ssl_ctx.wrap_socket(client_sock, server_side=True)

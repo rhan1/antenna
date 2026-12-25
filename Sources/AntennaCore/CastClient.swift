@@ -7,6 +7,7 @@ public final class CastClient {
     public var onState: ((String) -> Void)?
     public var onError: ((String) -> Void)?
     public var onLoaded: ((URL) -> Void)?
+    public var onVolume: ((CastVolume) -> Void)?
 
     private enum State: String { case connecting, playing, stopped }
 
@@ -71,11 +72,17 @@ public final class CastClient {
         }
     }
 
+    /// The heartbeat's clock, which counts sleep; a test replaces it to let the Mac "sleep".
+    var now: () -> ContinuousClock.Instant = { ContinuousClock.now }
+    /// How long a TV that dropped out is tried again; time asleep does not count.
+    var reconnectWindow: Duration = .seconds(60)
     private static let commandTimeout: Duration = .seconds(25)
     private static let receiverID = CastCommand.receiverID
     private var session: Session?
     private var state: State = .stopped
-    private var desiredVolume: CastCommand.Volume?
+    private var volume: CastVolume?
+    /// While our own change is on its way, the TV still reports the level from before.
+    private var volumeRequestID: Int?
     private var pendingStops: [ObjectIdentifier: NWConnection] = [:]
 
     public init() {}
@@ -114,10 +121,17 @@ public final class CastClient {
         try await queue(media, on: session, start: false)
     }
 
-    public func setVolume(level: Double, muted: Bool) {
-        guard level.isFinite else { return }
-        desiredVolume = CastCommand.Volume(level: min(1, max(0, level)), muted: muted)
-        if let session, session.launchRequestID != nil { sendVolume(on: session) }
+    /// Only for a key the user pressed: a cast that starts or changes channel leaves the TV's volume alone.
+    public func setVolume(level: Double? = nil, muted: Bool? = nil) {
+        guard let session, session.launchRequestID != nil, var changed = volume else { return }
+        if let level { changed.level = min(1, max(0, level)) }
+        if let muted { changed.muted = muted }
+        let requestID = session.nextRequestID()
+        volumeRequestID = requestID
+        volume = changed
+        send(.init(type: "SET_VOLUME", requestId: requestID, volume: .init(level: level.map { _ in changed.level }, muted: muted)),
+             on: .receiver, to: Self.receiverID, using: session)
+        onVolume?(changed)
     }
 
     public func stop() {
@@ -210,7 +224,6 @@ public final class CastClient {
         session.launchRequestID = requestID
         send(.init(type: "LAUNCH", requestId: requestID, appId: CastCommand.defaultMediaReceiver),
              on: .receiver, to: Self.receiverID, using: session)
-        sendVolume(on: session)
     }
 
     private func connectionFailed(_ session: Session, _ error: NWError) {
@@ -219,13 +232,13 @@ public final class CastClient {
 
     private func startHeartbeat(_ session: Session) {
         let clock = session.clock
-        let start = clock.now
+        let start = now()
         session.heartbeatStart = start
         session.heartbeatTask = Task { [weak self, weak session] in
             while let deadline = session?.heartbeat.nextDeadline {
                 do { try await clock.sleep(until: start.advanced(by: deadline)) } catch { return }
                 guard let self, let session, self.session === session else { return }
-                switch session.heartbeat.poll(at: start.duration(to: clock.now)) {
+                switch session.heartbeat.poll(at: start.duration(to: self.now())) {
                 case .ping:
                     self.send(.init(type: "PING"), on: .heartbeat, to: Self.receiverID, using: session)
                 case .timedOut:
@@ -243,12 +256,6 @@ public final class CastClient {
         pending.requestID = requestID
         send(.load(pending.media, requestID: requestID, sessionID: receiver.sessionID),
              on: .media, to: receiver.transportID, using: session)
-    }
-
-    private func sendVolume(on session: Session) {
-        guard let desiredVolume else { return }
-        send(.init(type: "SET_VOLUME", requestId: session.nextRequestID(), volume: desiredVolume),
-             on: .receiver, to: Self.receiverID, using: session)
     }
 
     private func send(_ command: CastCommand, on namespace: CastNamespace, to destination: String, using session: Session) {
@@ -327,7 +334,7 @@ public final class CastClient {
             case "PING": send(.init(type: "PONG"), on: .heartbeat, to: message.sourceID, using: session)
             case "PONG":
                 if let start = session.heartbeatStart {
-                    session.heartbeat.recordPong(at: start.duration(to: session.clock.now))
+                    session.heartbeat.recordPong(at: start.duration(to: now()))
                 }
             default: break
             }
@@ -341,7 +348,22 @@ public final class CastClient {
         }
     }
 
+    private func volumeReported(_ reported: CastReceiverStatus.Volume?, by reply: CastReply) {
+        if let volumeRequestID {
+            guard reply.requestId == volumeRequestID else { return }
+            self.volumeRequestID = nil
+        }
+        guard let level = reported?.level ?? volume?.level else { return }
+        let value = CastVolume(level: level, muted: reported?.muted ?? volume?.muted ?? false)
+        guard value != volume else { return }
+        volume = value
+        onVolume?(value)
+    }
+
     private func handleReceiver(_ reply: CastReply, json: Data, decoder: JSONDecoder, on session: Session) throws {
+        let volumeReport = reply.type == "RECEIVER_STATUS"
+            ? try decoder.decode(CastReceiverStatus.self, from: json).status.volume : nil
+        volumeReported(volumeReport, by: reply)
         guard let launchID = session.launchRequestID,
               reply.isUnsolicited || (reply.requestId ?? 0) >= launchID else { return }
         switch reply.type {
@@ -452,6 +474,8 @@ public final class CastClient {
     private func end(_ session: Session, failure: Failure? = nil, stopReceiver: Bool = false, publishStop: Bool = true) {
         guard self.session === session else { return }
         self.session = nil
+        volume = nil
+        volumeRequestID = nil
         session.heartbeatTask?.cancel()
         session.connection.stateUpdateHandler = nil
         if stopReceiver, session.launchRequestID != nil {

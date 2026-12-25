@@ -315,16 +315,22 @@ final class AppModel: ObservableObject {
         if !playerController.hasActivePlayback { play(c) }
     }
 
-    /// Muted, or turned all the way down.
-    var isSilent: Bool { muted || volume == 0 }
+    /// Muted, or turned all the way down; the TV's own state while a Chromecast plays.
+    var isSilent: Bool {
+        if let tv = casting.tvVolume { return tv.muted || tv.level == 0 }
+        return muted || volume == 0
+    }
 
     func toggleMute() {
+        if casting.controlsTVVolume { casting.toggleMute(); return }
         guard volume == 0 else { muted.toggle(); return }
         volume = 1
         muted = false
     }
 
-    func nudgeVolume(_ delta: Float) {
+    /// `onTV: false` is the Batman wall, whose sound comes from this Mac even during a cast.
+    func nudgeVolume(_ delta: Float, onTV: Bool = true) {
+        if onTV, casting.controlsTVVolume { casting.nudgeVolume(delta); return }
         volume = min(1, max(0, (volume + delta) * 100).rounded() / 100)
     }
 
