@@ -35,6 +35,26 @@ import io.github.rhan1.antenna.routing.validate
 import kotlinx.coroutines.launch
 
 internal const val APPROVED_SETTINGS_LOGIN_TEXT = false
+internal const val APPROVED_CUSTOM_PROXY_TEXT = false
+internal val SUPPORTED_PROXY_SCHEMES: List<ProxyScheme> = ProxyScheme.entries
+
+internal fun customProxyHint(
+    schemes: List<ProxyScheme> = SUPPORTED_PROXY_SCHEMES,
+    approvedText: Boolean = APPROVED_CUSTOM_PROXY_TEXT,
+): String {
+    if (!approvedText) return "One HTTP or HTTPS proxy per country. SOCKS proxies are not supported."
+    val names = schemes.map { it.name }
+    val list = when (names.size) {
+        0 -> ""
+        1 -> names[0]
+        else -> names.dropLast(1).joinToString(", ") + " or " + names.last()
+    }
+    return if (ProxyScheme.SOCKS5 in schemes) {
+        "One $list proxy per country."
+    } else {
+        "One $list proxy per country. SOCKS proxies are not supported."
+    }
+}
 
 internal class RoutingSettingsController(private val router: AppStreamRouter) {
     private val initial = router.store.settings.value
@@ -197,7 +217,7 @@ internal fun Settings(spec: Spec, router: AppStreamRouter, onClose: () -> Unit) 
                         }
                     }
                     ProviderKind.CUSTOM -> {
-                        Text("One HTTP or HTTPS proxy per country. SOCKS proxies are not supported.", color = AntennaColors.secondaryLabel, fontSize = spec.t(13f))
+                        Text(customProxyHint(), color = AntennaColors.secondaryLabel, fontSize = spec.t(13f))
                         controller.customRows.forEachIndexed { index, row ->
                             key(index) {
                                 SettingsGroup(spec, "PROXY ${index + 1}") {
@@ -307,7 +327,7 @@ private fun ProxyRowEditor(spec: Spec, row: CustomProxyRow, onChange: (CustomPro
     InsetDivider()
     FormRow(spec, "Port") { SettingsField(spec, port, "Port") { port = it; onChange(row.copy(port = it.toIntOrNull() ?: 0)) } }
     InsetDivider()
-    FormRow(spec, "Scheme") { DropdownChoice(spec, ProxyScheme.entries.map { it to it.name }, row.scheme) { onChange(row.copy(scheme = it)) } }
+    FormRow(spec, "Scheme") { DropdownChoice(spec, SUPPORTED_PROXY_SCHEMES.map { it to it.name }, row.scheme) { onChange(row.copy(scheme = it)) } }
     InsetDivider()
     FormRow(spec, "Username (optional)") { SettingsField(spec, row.username.orEmpty(), "Username") { onChange(row.copy(username = it.ifEmpty { null })) } }
     InsetDivider()
