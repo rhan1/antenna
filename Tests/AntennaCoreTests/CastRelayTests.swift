@@ -38,10 +38,12 @@ import Testing
         private let lock = NSLock()
         private var clients: [NWConnection] = []
         private var requests: [String] = []
+        private var heads: [String] = []
         private var boundPort: UInt16 = 0
 
         var port: UInt16 { boundPort }
         var requestedPaths: [String] { lock.withLock { requests } }
+        var receivedHeads: [String] { lock.withLock { heads } }
 
         init(routes: [String: Response]) throws {
             self.routes = routes
@@ -101,7 +103,7 @@ import Testing
                 let method = parts.count >= 1 ? String(parts[0]).uppercased() : "GET"
                 let target = parts.count >= 2 ? String(parts[1]) : "/"
                 let path = target.split(separator: "?", maxSplits: 1).first.map(String.init) ?? target
-                self.lock.withLock { self.requests.append(path) }
+                self.lock.withLock { self.requests.append(path); self.heads.append(head) }
 
                 let payload: Data
                 if let route = self.routes[path] {
@@ -337,5 +339,42 @@ import Testing
         } catch {
             // Connection refused / network failure expected after listener closes.
         }
+    }
+
+    // cast-5
+    @Test func regionRouterCastViaMacRelaysWithoutProxyAndForwardsHeaders() async throws {
+        let fixture = try LoopbackHLSFixture(routes: makeDefaultRoutes())
+        defer { fixture.stop() }
+        let router = RegionRouter(provider: nil, lanIPv4: "127.0.0.1")
+        defer { router.stop() }
+        let session = makeBoundedSession()
+        defer { session.invalidateAndCancel() }
+
+        let stream = StreamSource(url: fixture.url(for: "/live/playlist.m3u8"),
+                                  userAgent: "MacRelayTest/1.0", referrer: "https://ref.example/")
+        let result = await router.castViaMac(for: stream)
+        #expect(result.route.failure == nil)
+        #expect(result.route.route == .direct)
+        #expect(result.url.host == "127.0.0.1")
+        #expect(result.url != stream.url)
+
+        var req = URLRequest(url: result.url)
+        req.timeoutInterval = 5
+        let (data, response) = try await session.data(for: req)
+        let http = try #require(response as? HTTPURLResponse)
+        #expect(http.statusCode == 200)
+        #expect(http.value(forHTTPHeaderField: "Access-Control-Allow-Origin") == "*")
+        #expect(String(decoding: data, as: UTF8.self).hasPrefix("#EXTM3U"))
+        let head = try #require(fixture.receivedHeads.first)
+        #expect(head.contains("User-Agent: MacRelayTest/1.0"))
+        #expect(head.contains("Referer: https://ref.example/"))
+
+        router.endCasting()
+        var closedReq = URLRequest(url: result.url)
+        closedReq.timeoutInterval = 3
+        do {
+            _ = try await session.data(for: closedReq)
+            Issue.record("Expected LAN relay to close after endCasting()")
+        } catch {}
     }
 }

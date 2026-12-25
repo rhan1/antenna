@@ -52,7 +52,7 @@ public final class CurrentCountryProvider: @unchecked Sendable {
 /// Ties policy + directory + relay: hands the player either the original URL or a relay URL through the right country's proxy.
 public final class RegionRouter: @unchecked Sendable {
     public var provider: RegionProxyProvider?
-    private let country: CurrentCountryProvider
+    var country: CurrentCountryProvider
     private let idleTimeout: TimeInterval
     private let lanIPv4: String?
     private let makeRelay: @Sendable (ProxyConfig?, [String: String]) throws -> ProxyRelay
@@ -182,6 +182,28 @@ public final class RegionRouter: @unchecked Sendable {
         }
     }
 
+    /// Relays a stream to a TV through this Mac's own connection (no region server), with the stream's own headers
+    /// and the Mac kept awake while casting.
+    public func castViaMac(for stream: StreamSource) async -> (url: URL, route: RouteDecision) {
+        func canceled() -> (url: URL, route: RouteDecision) {
+            (stream.url, RouteDecision(route: .direct, reason: "Route canceled",
+                failure: Task.isCancelled ? nil : "Route canceled"))
+        }
+        guard let generation = beginRoute(forCasting: true) else { return canceled() }
+        do {
+            let url = try relayURL(for: stream, config: nil, country: nil, forCasting: true, generation: generation)
+            return (url, RouteDecision(route: .direct, reason: "Relaying through this Mac"))
+        } catch {
+            if error as? RoutingError == .castRelayUnavailable {
+                guard isCurrentRoute(generation) else { return canceled() }
+            } else {
+                guard stopRelay(for: generation) else { return canceled() }
+            }
+            return (stream.url, RouteDecision(route: .direct, reason: "Relaying through this Mac",
+                failure: "Could not start the casting relay"))
+        }
+    }
+
     /// A command-driven VPN keeps the known country: there the app's own tunnel changes the network.
     public func networkChanged() {
         if provider is SystemVPNProvider { country.forgetFailure() } else { country.forget() }
@@ -224,13 +246,13 @@ public final class RegionRouter: @unchecked Sendable {
         lock.withLock { !Task.isCancelled && routeGeneration == generation }
     }
 
-    private func relayURL(for stream: StreamSource, config: ProxyConfig, country: String, forCasting: Bool, generation: UInt64) throws -> URL {
+    private func relayURL(for stream: StreamSource, config: ProxyConfig?, country: String?, forCasting: Bool, generation: UInt64) throws -> URL {
         try lock.withLock {
             guard !Task.isCancelled, routeGeneration == generation else { throw CancellationError() }
             let existing = relay
             let r = try existing ?? makeRelay(config, stream.httpHeaders)
             relay = r
-            server = (config, country)
+            server = config.flatMap { cfg in country.map { (cfg, $0) } }
             existing?.reconfigure(config: config, headers: stream.httpHeaders)
             defer { scheduleIdleStopLocked() }
             let url: URL

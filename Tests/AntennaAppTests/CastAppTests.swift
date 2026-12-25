@@ -1,6 +1,7 @@
 import AVFoundation
 import AVKit
-import AntennaCore
+@testable import AntennaCore
+import IOKit.pwr_mgt
 import Network
 import SwiftUI
 import Vision
@@ -181,7 +182,9 @@ final class CastAppTests: XCTestCase {
         model.play(testChannel("bad", server.url("bad1"), server.url("bad2")))
         let gaveUp = await waitUntil(15) { model.casting.state == "stopped" || !model.casting.isActive }
         XCTAssertTrue(gaveUp, model.casting.state)
-        XCTAssertEqual(tv.loads, ["good", "bad1", "bad2"], "the next version is tried")
+        XCTAssertEqual(Array(tv.loads.prefix(3)), ["good", "bad1", "bad2"], "the next version is tried")
+        XCTAssertEqual(tv.loads.count, 5, "both versions here, then through the Mac")
+        XCTAssertFalse(hasCastSleepAssertion(), "a failed channel must not keep the Mac awake")
         XCTAssertTrue(model.casting.isActive, "the TV stays connected")
         XCTAssertTrue(macIsQuiet(model), "\(model.playerController.phase)")
 
@@ -248,7 +251,7 @@ final class CastAppTests: XCTestCase {
         let playing = await waitUntil(20) { tv.count("load_succeeded") == 2 && model.casting.state == "playing" }
         XCTAssertTrue(playing, "\(tv.loads) \(model.casting.state) \(model.casting.errors)")
         XCTAssertEqual(Array(tv.loads.prefix(3)), ["good", "dead", "blocked"])
-        XCTAssertEqual(tv.loads.count, 5, "both versions here, then both through the server")
+        XCTAssertEqual(tv.loads.count, 7, "both versions here, then through the Mac, then through the region server")
         XCTAssertTrue(macIsQuiet(model))
     }
 
@@ -565,9 +568,9 @@ final class CastAppTests: XCTestCase {
         for name in ["dead", "blocked", "unchecked", "works"] { server.setRefuse(name) }
         model.play(channel)
         model.casting.cast(to: tv.device)
-        let tried = await waitUntil(15) { tv.loads.count == 4 }
+        let tried = await waitUntil(15) { tv.loads.count >= 4 }
         XCTAssertTrue(tried, "\(tv.loads) \(model.casting.errors)")
-        XCTAssertEqual(tv.loads, ["works", "unchecked", "blocked", "dead"])
+        XCTAssertEqual(Array(tv.loads.prefix(4)), ["works", "unchecked", "blocked", "dead"])
     }
 
     // cast-4
@@ -650,5 +653,188 @@ final class CastAppTests: XCTestCase {
         sandbox.clock.advance(by: 21)
         XCTAssertNil(model.casting.notice)
         XCTAssertTrue(model.casting.isActive)
+    }
+
+    private func hasCastSleepAssertion() -> Bool {
+        var ref: Unmanaged<CFDictionary>?
+        guard IOPMCopyAssertionsByProcess(&ref) == kIOReturnSuccess,
+              let all = ref?.takeRetainedValue() as? [NSNumber: [[String: Any]]],
+              let mine = all[NSNumber(value: getpid())] else { return false }
+        return mine.contains { ($0["AssertName"] as? String) == "Antenna routed casting" }
+    }
+
+    // cast-5
+    func testVPNOnTheMacRelaysThroughTheMacWithoutARegionServer() async {
+        final class CountingProvider: RegionProxyProvider, @unchecked Sendable {
+            let id = "test"; let displayName = "Test"
+            let config: ProxyConfig
+            private let lock = NSLock()
+            private var count = 0
+            var proxyRequests: Int { lock.withLock { count } }
+            init(config: ProxyConfig) { self.config = config }
+            func supportedCountries() async throws -> [String] { ["GB"] }
+            func proxy(for countryCode: String) async throws -> ProxyConfig? {
+                lock.withLock { count += 1 }
+                return config
+            }
+        }
+        let model = sandbox.makeModel()
+        // Channel opens from the Mac (on a whole-Mac VPN), refused directly on the TV's home line.
+        server.setRefuseTV("vpn")
+        var vpnChannel = testChannel("vpn", server.url("vpn"))
+        vpnChannel.country = "GB"
+        model.play(vpnChannel)
+        let watching = await waitUntil(10) { model.playerController.phase == .playing(stream: 0) }
+        XCTAssertTrue(watching, "\(model.playerController.phase)")
+
+        model.casting.cast(to: tv.device)
+        let playing = await waitUntil(15) { model.casting.playsOnTV }
+        XCTAssertTrue(playing, "\(tv.loads) \(model.casting.state) \(model.casting.errors)")
+        XCTAssertEqual(tv.loads.count, 2, "direct refused, then through the Mac")
+        XCTAssertEqual(tv.loads.first, "vpn")
+        XCTAssertTrue(hasCastSleepAssertion(), "the Mac must stay awake while relaying")
+
+        // Switching to a channel the TV opens directly releases the relay and sleep assertion.
+        model.play(testChannel("open", server.url("open")))
+        let direct = await waitUntil(15) { tv.loads.last == "open" && model.casting.playsOnTV }
+        XCTAssertTrue(direct, "\(tv.loads) \(model.casting.state) \(model.casting.errors)")
+        XCTAssertFalse(hasCastSleepAssertion(), "direct play does not keep the Mac awake")
+
+        // With a region provider configured and the Mac's VPN already in the channel's country,
+        // it still relays through the Mac without asking the region server.
+        let provider = CountingProvider(config: server.asProxy)
+        model.regionRouter.provider = provider
+        model.regionRouter.country = CurrentCountryProvider(fetcher: { "GB" })
+        model.regionRouter.settings = RegionRoutingSettings(activeProviderID: "test", defaultMode: .whenBlocked)
+        server.setRefuseTV("uk")
+        let uk = Channel(id: "uk", name: "Test uk", country: "GB",
+                         streams: [StreamSource(url: server.url("uk"), labels: ["Geo-blocked"])])
+        model.play(uk)
+        let ukPlaying = await waitUntil(15) { tv.count("load_succeeded") == 3 && model.casting.playsOnTV }
+        XCTAssertTrue(ukPlaying, "\(tv.loads) \(model.casting.state) \(model.casting.errors)")
+        XCTAssertEqual(provider.proxyRequests, 0, "no region server should be used")
+        XCTAssertTrue(hasCastSleepAssertion(), "the Mac must stay awake while relaying")
+
+        model.casting.stop()
+        XCTAssertFalse(hasCastSleepAssertion(), "stopping releases the sleep assertion")
+    }
+
+    // cast-6
+    func testChannelRequiringHeadersRelaysThroughTheMac() async {
+        let model = sandbox.makeModel()
+        let ua = "CustomTV/1.0"
+        let ref = "https://site.example/"
+        server.setRequiredHeaders("hdr", ["User-Agent": ua, "Referer": ref])
+        let channel = Channel(id: "hdr", name: "Test hdr",
+                              streams: [StreamSource(url: server.url("hdr"), userAgent: ua, referrer: ref)])
+        model.play(channel)
+        let watching = await waitUntil(10) { model.playerController.phase == .playing(stream: 0) }
+        XCTAssertTrue(watching, "\(model.playerController.phase)")
+
+        model.casting.cast(to: tv.device)
+        let playing = await waitUntil(15) { model.casting.playsOnTV }
+        XCTAssertTrue(playing, "\(tv.loads) \(model.casting.state) \(model.casting.errors)")
+        XCTAssertEqual(tv.loads.count, 2, "direct lacks headers, Mac relay adds them")
+        XCTAssertEqual(tv.loads.first, "hdr")
+        XCTAssertTrue(hasCastSleepAssertion())
+        model.casting.stop()
+        XCTAssertFalse(hasCastSleepAssertion())
+    }
+
+    // cast-6: Press TV shape (720p with Referer + plain second stream)
+    func testChannelWithPlainSecondVersionPlaysDirectlyBeforeUsingMacRelay() async {
+        let model = sandbox.makeModel()
+        let ref = "https://odysee.example/"
+        server.setRequiredHeaders("press-ref", ["Referer": ref])
+        let channel = Channel(id: "press", name: "Test press", streams: [
+            StreamSource(url: server.url("press-ref"), referrer: ref, quality: "720p"),
+            StreamSource(url: server.url("press-open")),
+        ])
+        model.play(channel)
+        model.casting.cast(to: tv.device)
+        let direct = await waitUntil(15) { model.casting.playsOnTV }
+        XCTAssertTrue(direct, "\(tv.loads) \(model.casting.state) \(model.casting.errors)")
+        XCTAssertEqual(tv.loads, ["press-ref", "press-open"])
+        XCTAssertFalse(hasCastSleepAssertion(), "the plain version plays directly without relaying")
+
+        // When the plain version is also refused, the Referer version plays through the Mac relay.
+        server.setRefuse("press-open")
+        model.casting.reload()
+        let relayed = await waitUntil(15) { tv.count("load_succeeded") == 2 && model.casting.playsOnTV }
+        XCTAssertTrue(relayed, "\(tv.loads) \(model.casting.state) \(model.casting.errors)")
+        XCTAssertTrue(hasCastSleepAssertion())
+        model.casting.stop()
+        XCTAssertFalse(hasCastSleepAssertion())
+    }
+
+    // cast-6: AirPlay sends Referer and falls back to the Mac relay when the TV fails direct playback.
+    func testAirPlaySendsRefererAndFallsBackToMacRelay() async throws {
+        let model = sandbox.makeModel()
+        let ref = "https://odysee.example/"
+        let ua = "CustomAirPlay/1.0"
+        server.setRequiredHeaders("air-ref", ["Referer": ref, "User-Agent": ua])
+        let stream = StreamSource(url: server.url("air-ref"), userAgent: ua, referrer: ref)
+        let channel = Channel(id: "air-ref", name: "Test air-ref", streams: [stream])
+
+        // 1. Direct prepare (picker preroll) sends Referer as well as User-Agent.
+        let airPlay = model.casting.airPlay
+        airPlay.prepare(stream: stream, title: channel.name)
+        airPlay.player.currentItem?.add(AVPlayerItemVideoOutput(pixelBufferAttributes: nil))
+        airPlay.player.play()
+        let prerolled = await waitUntil(10) { airPlay.player.timeControlStatus == .playing }
+        XCTAssertTrue(prerolled, "AirPlay preroll failed: \(airPlay.player.currentItem?.error?.localizedDescription ?? "none")")
+        airPlay.stop()
+
+        // 2. Active AirPlay route: when the TV fails the direct URL, it falls back to the Mac relay with headers.
+        model.play(channel)
+        airPlay.onChange?(true, "AirPlay")
+        let firstSent = await waitUntil(10) { model.casting.loadedURLs.count == 1 && airPlay.player.currentItem != nil }
+        XCTAssertTrue(firstSent, "\(model.casting.loadedURLs) \(model.casting.errors)")
+        let failedItem = try XCTUnwrap(airPlay.player.currentItem)
+        NotificationCenter.default.post(name: AVPlayerItem.failedToPlayToEndTimeNotification, object: failedItem,
+            userInfo: [AVPlayerItemFailedToPlayToEndTimeErrorKey: NSError(domain: NSURLErrorDomain, code: NSURLErrorNoPermissionsToReadFile)])
+
+        let fellBack = await waitUntil(10) { model.casting.loadedURLs.count == 2 && model.casting.isActive }
+        XCTAssertTrue(fellBack, "active=\(model.casting.isActive), urls=\(model.casting.loadedURLs), errors=\(model.casting.errors)")
+        let relayURL = try XCTUnwrap(model.casting.loadedURLs.last.flatMap(URL.init(string:)))
+        XCTAssertNotEqual(relayURL, stream.url)
+        XCTAssertTrue(hasCastSleepAssertion())
+        let session = URLSession(configuration: .ephemeral)
+        defer { session.invalidateAndCancel() }
+        let (_, response) = try await session.data(from: relayURL)
+        XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
+        model.casting.stop()
+        XCTAssertFalse(hasCastSleepAssertion())
+    }
+
+    // cast-7
+    func testChannelWithoutCORSRelaysThroughTheMac() async {
+        let model = sandbox.makeModel()
+        tv.tell("cors on")
+        let armed = await waitUntil(5) { tv.count("control") == 1 }
+        XCTAssertTrue(armed)
+
+        // Missing Access-Control-Allow-Origin fails direct and plays through the Mac relay.
+        model.play(testChannel("no-cors", server.url("no-cors")))
+        model.casting.cast(to: tv.device)
+        let playedNoCORS = await waitUntil(15) { model.casting.playsOnTV }
+        XCTAssertTrue(playedNoCORS, "\(tv.loads) \(model.casting.state) \(model.casting.errors)")
+        XCTAssertEqual(tv.loads.count, 2)
+        XCTAssertEqual(tv.loads.first, "no-cors")
+        XCTAssertTrue(hasCastSleepAssertion())
+
+        // Mismatching Access-Control-Allow-Origin fails direct and plays through the Mac relay.
+        server.setCORS("wrong-cors", "http://pluto.tv")
+        model.play(testChannel("wrong-cors", server.url("wrong-cors")))
+        let playedWrongCORS = await waitUntil(15) { tv.count("load_succeeded") == 2 && model.casting.playsOnTV }
+        XCTAssertTrue(playedWrongCORS, "\(tv.loads) \(model.casting.state) \(model.casting.errors)")
+        XCTAssertTrue(hasCastSleepAssertion())
+
+        // Open CORS plays directly without keeping the Mac awake.
+        server.setCORS("open-cors", "*")
+        model.play(testChannel("open-cors", server.url("open-cors")))
+        let playedOpen = await waitUntil(15) { tv.loads.last == "open-cors" && model.casting.playsOnTV }
+        XCTAssertTrue(playedOpen, "\(tv.loads) \(model.casting.state) \(model.casting.errors)")
+        XCTAssertFalse(hasCastSleepAssertion())
     }
 }

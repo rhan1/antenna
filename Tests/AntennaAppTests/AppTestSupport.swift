@@ -178,6 +178,9 @@ final class LoopbackHLS: @unchecked Sendable {
     private var hung: Set<String> = []
     private var truncated: [String: @Sendable () -> Bool] = [:]
     private var refused: [String: Bool] = [:]
+    private var refusedTV: Set<String> = []
+    private var requiredHeaders: [String: [String: String]] = [:]
+    private var cors: [String: String] = [:]
     private var replaced: [String: Data] = [:]
     private var heldConnections: [NWConnection] = []
 
@@ -216,6 +219,12 @@ final class LoopbackHLS: @unchecked Sendable {
     var asProxy: ProxyConfig { ProxyConfig(host: "127.0.0.1", port: Int(listener.port!.rawValue)) }
     /// Answer "403 Forbidden" for `name`; with `exceptViaProxy` only to requests that do not come through `asProxy`.
     func setRefuse(_ name: String, exceptViaProxy: Bool = false) { lock.withLock { refused[name] = exceptViaProxy } }
+    /// Answer "403 Forbidden" to direct fetches from the pretend TV (which sends Origin), allowing fetches from the Mac.
+    func setRefuseTV(_ name: String) { _ = lock.withLock { refusedTV.insert(name) } }
+    /// Answer "403 Forbidden" unless every header in `headers` matches the request.
+    func setRequiredHeaders(_ name: String, _ headers: [String: String]) { lock.withLock { requiredHeaders[name] = headers } }
+    /// Send `Access-Control-Allow-Origin` for `name`.
+    func setCORS(_ name: String, _ origin: String) { lock.withLock { cors[name] = origin } }
     /// Serve `name` as a master playlist that offers the videos of `variants`, in this order.
     func setVariants(_ name: String, _ variants: [String]) {
         let lines = variants.map { "#EXT-X-STREAM-INF:BANDWIDTH=900000,RESOLUTION=320x180\n/\($0)/index.m3u8\n" }
@@ -321,7 +330,17 @@ final class LoopbackHLS: @unchecked Sendable {
                 }
             }
         }
+        var requestHeaders: [String: String] = [:]
+        for line in lines.dropFirst() {
+            if let colon = line.firstIndex(of: ":") {
+                requestHeaders[line[..<colon].lowercased()] = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
+            }
+        }
+        if let origin = lock.withLock({ cors[stream] }) { extra += "Access-Control-Allow-Origin: \(origin)\r\n" }
         if let exceptViaProxy = lock.withLock({ refused[stream] }), !(exceptViaProxy && viaProxy) { (status, body, extra) = ("403 Forbidden", Data(), "") }
+        if requestHeaders["origin"] != nil, lock.withLock({ refusedTV.contains(stream) }) { (status, body, extra) = ("403 Forbidden", Data(), "") }
+        if let needed = lock.withLock({ requiredHeaders[stream] }),
+           needed.contains(where: { requestHeaders[$0.key.lowercased()] != $0.value }) { (status, body, extra) = ("403 Forbidden", Data(), "") }
         let type = name.hasSuffix(".m3u8") ? "application/vnd.apple.mpegurl" : "video/mp4"
         let head = "HTTP/1.1 \(status)\r\nContent-Type: \(type)\r\nContent-Length: \(body.count)\r\nAccept-Ranges: bytes\r\n\(extra)Connection: close\r\n\r\n"
         if let cut = lock.withLock({ truncated[stream] }), cut() { body = body.prefix(body.count / 2) }

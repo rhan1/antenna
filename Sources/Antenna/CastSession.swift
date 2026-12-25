@@ -30,10 +30,12 @@ final class CastSession: ObservableObject {
     private var noticeTask: Task<Void, Never>?
     private var started: AnyCancellable?
     private var generation = 0
-    /// What is left to try for the current channel: every version from here, then every one through the region server.
-    private var versions: [(stream: StreamSource, viaRegion: Bool)] = []
+    private enum RouteStep { case direct, viaMac, viaRegion }
+    /// What is left to try for the current channel: direct, then through this Mac, then through the region server.
+    private var versions: [(stream: StreamSource, step: RouteStep)] = []
     private var triedHere = Set<URL>()
-    private var triedViaRegion = Set<URL>()
+    private var triedViaMac = Set<StreamSource>()
+    private var triedViaRegion = Set<StreamSource>()
     /// What the TV was last asked to play for the current channel.
     private var sentURL: URL?
     private var airPlayPlaying: AnyCancellable?
@@ -100,6 +102,17 @@ final class CastSession: ObservableObject {
         }
         airPlay.runLater = { [weak self] delay, work in self?.model.playerController.runLater(delay, work) }
         airPlay.onError = { [weak self] reason in self?.failed(reason) }
+        airPlay.onStreamFailed = { [weak self] reason in
+            guard let self, case .airPlay = self.destination, let channel = self.model.current else { return false }
+            if let since = self.playedSince,
+               self.model.playerController.uptime() - since >= PlaybackStateMachine.healthyPlayDuration {
+                self.load(channel)
+                return true
+            }
+            guard !self.versions.isEmpty || self.playedOnTV else { return false }
+            self.loadNextVersion(of: channel, after: reason)
+            return true
+        }
         airPlay.onNoRoute = { [weak self] in self?.report("No TVs found") }
     }
 
@@ -196,9 +209,13 @@ final class CastSession: ObservableObject {
         let player = model.playerController
         let alreadyRouted = player.channel?.id == channel.id && player.route == "proxy"
         let streams = castableVersions(of: channel)
-        versions = streams.map { ($0, alreadyRouted) }
-        if !alreadyRouted, model.regionRouter.canRoute(channel) { versions += streams.map { ($0, true) } }
-        triedHere.removeAll(); triedViaRegion.removeAll()
+        if alreadyRouted {
+            versions = streams.map { ($0, .viaRegion) }
+        } else {
+            versions = streams.map { ($0, .direct) } + streams.map { ($0, .viaMac) }
+            if model.regionRouter.canRoute(channel) { versions += streams.map { ($0, .viaRegion) } }
+        }
+        triedHere.removeAll(); triedViaMac.removeAll(); triedViaRegion.removeAll()
         loadNextVersion(of: channel, after: nil)
     }
 
@@ -211,6 +228,7 @@ final class CastSession: ObservableObject {
         state = "connecting"
         playsOnTV = false
         sentURL = nil
+        playedSince = nil
         hasNoVersion = false
         stopWatchingPicture()
         loadTask = Task { [weak self] in
@@ -219,8 +237,10 @@ final class CastSession: ObservableObject {
                 let version = self.versions.removeFirst()
                 do {
                     guard try await self.send(version, of: channel, to: destination, generation: expected) else { continue }
-                    self.playedOnTV = true
-                    self.playedSince = self.model.playerController.uptime()
+                    if case .chromecast = destination {
+                        self.playedOnTV = true
+                        self.playedSince = self.model.playerController.uptime()
+                    }
                     return
                 } catch is CancellationError { return }
                 catch {
@@ -235,18 +255,33 @@ final class CastSession: ObservableObject {
     }
 
     /// False when this way to the stream was tried before.
-    private func send(_ version: (stream: StreamSource, viaRegion: Bool), of channel: Channel,
+    private func send(_ version: (stream: StreamSource, step: RouteStep), of channel: Channel,
                       to destination: Destination, generation expected: Int) async throws -> Bool {
         let stream = version.stream
-        if version.viaRegion, triedViaRegion.contains(stream.url) { return false }
-        let result = await model.regionRouter.playableURL(for: stream, channel: channel,
-            streams: model.streamAvailability(channel, stream: stream),
-            directFailureStatus: version.viaRegion ? 403 : nil, forCasting: true)
+        let result: (url: URL, route: RouteDecision)
+        switch version.step {
+        case .direct:
+            result = await model.regionRouter.playableURL(for: stream, channel: channel,
+                streams: model.streamAvailability(channel, stream: stream), forCasting: true)
+        case .viaMac:
+            guard triedHere.contains(stream.url), !triedViaMac.contains(stream) else { return false }
+            result = await model.regionRouter.castViaMac(for: stream)
+        case .viaRegion:
+            if triedViaRegion.contains(stream) { return false }
+            result = await model.regionRouter.playableURL(for: stream, channel: channel,
+                streams: model.streamAvailability(channel, stream: stream),
+                directFailureStatus: 403, forCasting: true)
+        }
         try Task.checkCancellation()
         guard generation == expected else { throw CancellationError() }
+        switch version.step {
+        case .viaMac:
+            triedViaMac.insert(stream)
+        case .direct, .viaRegion:
+            if result.route.route != .direct { triedViaRegion.insert(stream) }
+        }
         if let failure = result.route.failure { throw CastStreamFailure(failure) }
-        if result.route.route != .direct { triedViaRegion.insert(stream.url) }
-        else if !triedHere.insert(stream.url).inserted { return false }
+        if version.step != .viaMac, result.route.route == .direct, !triedHere.insert(stream.url).inserted { return false }
         let media = CastMedia(url: result.url, title: channel.name, imageURL: channel.logoURL)
         sentURL = result.url
         switch destination {
@@ -290,6 +325,8 @@ final class CastSession: ObservableObject {
     }
 
     private func startedOnTV() {
+        playedOnTV = true
+        if playedSince == nil { playedSince = model.playerController.uptime() }
         guard !playsOnTV else { return }
         playsOnTV = true
         if let channel = model.current { model.noteWatched(channel.id) }
@@ -301,6 +338,9 @@ final class CastSession: ObservableObject {
             // The channel he was just watching on the Mac: it goes on there.
             failed(reason ?? text, notice: reason == nil ? text : nil)
             return
+        }
+        if !triedHere.isEmpty || !triedViaMac.isEmpty || !triedViaRegion.isEmpty {
+            model.regionRouter.endCasting()
         }
         errors.append(reason ?? text)
         state = "stopped"
@@ -346,6 +386,7 @@ final class CastSession: ObservableObject {
         versions = []
         playsOnTV = false
         sentURL = nil
+        playedSince = nil
         hasNoVersion = false
         playedOnTV = false
         stopWatchingPicture()
