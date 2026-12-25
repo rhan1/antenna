@@ -104,9 +104,5 @@ final class GuideClickAppTests: XCTestCase {
         XCTAssertLessThanOrEqual(cast.image?.size.width ?? 0, 1, "the system button still draws its own icon")
         let edge = content.convert(NSPoint(x: cast.bounds.maxX - 3, y: cast.bounds.midY), from: cast)
         XCTAssertIdentical(content.hitTest(content.superview?.convert(edge, from: content) ?? edge), cast, "the box does not take the click")
-        if let out = ProcessInfo.processInfo.environment["PROBE_PNG"], let rep = content.bitmapImageRepForCachingDisplay(in: content.bounds) {
-            content.cacheDisplay(in: content.bounds, to: rep)
-            try rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: out))
-        }
     }
 }
