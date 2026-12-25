@@ -220,6 +220,8 @@ final class LoopbackHLS: @unchecked Sendable {
         }
         return URL(string: "http://localhost:\(listener.port!.rawValue)/\(name)/index.m3u8")!
     }
+    /// The whole video as one plain file, which only the second player opens.
+    func fileURL(_ name: String) -> URL { URL(string: "http://localhost:\(listener.port!.rawValue)/\(name)/whole.mp4")! }
     /// Give the video of `name` a codec no player knows.
     func setUndecodable(_ name: String) {
         var initial = files["init.mp4"]!
@@ -338,6 +340,7 @@ private enum TestVideo {
             files["s\(index).m4s"] = data
             playlist += "#EXTINF:\(segment).0,\ns\(index).m4s\n"
         }
+        files["whole.mp4"] = segments.reduce(initial, +)
         files["index.m3u8"] = Data((playlist + "#EXT-X-ENDLIST\n").utf8)
         let shortPlaylist = "#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-TARGETDURATION:\(segment)\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXT-X-MAP:URI=\"init.mp4\"\n#EXTINF:\(segment).0,\ns0.m4s\n#EXT-X-ENDLIST\n"
         files["short.m3u8"] = Data(shortPlaylist.utf8)

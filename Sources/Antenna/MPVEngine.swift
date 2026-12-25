@@ -354,8 +354,9 @@ private final class MPVEngineCore: @unchecked Sendable {
             let selected4KPlaylist = source.qualityLines >= 2160 && url != source.url && MPVEnginePolicy.isHLS(url)
             try Self.check(mpv_set_property_string(handle, "options/demuxer-lavf-format",
                                                    selected4KPlaylist ? "hls" : ""), "set demuxer format")
+            // 5000000 is the library default; mpv refuses 0 here, and with it the whole stream.
             try Self.check(mpv_set_property_string(handle, "options/demuxer-lavf-probesize",
-                                                   selected4KPlaylist ? "131072" : "0"), "set demuxer probe size")
+                                                   selected4KPlaylist ? "131072" : "5000000"), "set demuxer probe size")
             try Self.check(mpv_set_property_string(handle, "options/demuxer-lavf-probe-info",
                                                    selected4KPlaylist ? "no" : "auto"), "set demuxer probe mode")
             try command(["loadfile", url.absoluteString, "replace"])

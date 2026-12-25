@@ -3,7 +3,7 @@ import AppKit
 import XCTest
 @testable import Antenna
 
-private final class AppAvailabilityClock: @unchecked Sendable {
+final class AppAvailabilityClock: @unchecked Sendable {
     private let lock = NSLock()
     private var value = Date(timeIntervalSince1970: 1_800_000_000)
     func now() -> Date { lock.lock(); defer { lock.unlock() }; return value }

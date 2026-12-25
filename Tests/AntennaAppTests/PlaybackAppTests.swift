@@ -238,14 +238,19 @@ final class PlaybackAppTests: XCTestCase {
         let blocked = StreamSource(url: server.url("blocked"), labels: ["Geo-blocked"])
         let working = StreamSource(url: server.url("working"))
         let channel = Channel(id: "bbc.eu@SD", name: "BBC News Europe", country: "GB", streams: [dead, blocked, working])
-        let model = sandbox.makeModel(channels: [channel])
+        let clock = AppAvailabilityClock()
+        let model = sandbox.makeModel(channels: [channel], availabilityStore: AvailabilityStore(cacheDirectory: sandbox.folder, isSelfTest: true, now: { clock.now() }))
         let player = model.playerController
 
         let deadEntry = AvailabilityStream(source: dead)
         let blockedEntry = AvailabilityStream(source: blocked, isGeoBlocked: true)
         let workingEntry = AvailabilityStream(source: working)
-        await model.availabilityStore.recordPlayback(deadEntry, succeeded: false, httpStatus: 404)
-        await model.availabilityStore.recordPlayback(blockedEntry, succeeded: false, httpStatus: 403)
+        // A mark needs a second failure 30 seconds later.
+        for _ in 0..<2 {
+            await model.availabilityStore.recordPlayback(deadEntry, succeeded: false, httpStatus: 404)
+            await model.availabilityStore.recordPlayback(blockedEntry, succeeded: false, httpStatus: 403)
+            clock.advance(30)
+        }
         await model.availabilityStore.recordPlayback(workingEntry, succeeded: true)
         let synced = await waitUntil(5) {
             model.availability.records[deadEntry.id]?.status == .offline &&
@@ -279,7 +284,8 @@ final class PlaybackAppTests: XCTestCase {
         let blocked = StreamSource(url: server.url("bbc-blocked"), labels: ["Geo-blocked"])
         let direct = StreamSource(url: server.url("bbc-direct"))
         let channel = Channel(id: "bbc.eu@SD", name: "BBC News Europe", country: "GB", streams: [blocked, direct])
-        let model = sandbox.makeModel(channels: [channel])
+        let clock = AppAvailabilityClock()
+        let model = sandbox.makeModel(channels: [channel], availabilityStore: AvailabilityStore(cacheDirectory: sandbox.folder, isSelfTest: true, now: { clock.now() }))
         let provider = CountingProvider()
         model.regionRouter.provider = provider
         model.regionRouter.settings = RegionRoutingSettings(activeProviderID: provider.id, defaultMode: .whenBlocked)
@@ -287,7 +293,10 @@ final class PlaybackAppTests: XCTestCase {
 
         let blockedEntry = AvailabilityStream(source: blocked, isGeoBlocked: true)
         let directEntry = AvailabilityStream(source: direct)
-        await model.availabilityStore.recordPlayback(blockedEntry, succeeded: false, httpStatus: 403)
+        for _ in 0..<2 {
+            await model.availabilityStore.recordPlayback(blockedEntry, succeeded: false, httpStatus: 403)
+            clock.advance(30)
+        }
         await model.availabilityStore.recordPlayback(directEntry, succeeded: true)
         let synced = await waitUntil(5) {
             model.availability.records[blockedEntry.id]?.status == .blocked &&
@@ -541,5 +550,14 @@ final class PlaybackAppTests: XCTestCase {
         let opened = await waitUntil(10) { engines.contains("mpv") }
         XCTAssertTrue(opened, "engines \(engines), errors \(player.errors)")
         watch.cancel()
+    }
+
+    func testAPlainFilePlaysInMPV() async throws {
+        try XCTSkipUnless(MPVEngine.isAvailable, "this build has no second player")
+        let player = sandbox.makeModel().playerController
+        player.play(testChannel("file", server.fileURL("file")))
+        let playing = await waitUntil(10) { player.phase == .playing(stream: 0) }
+        XCTAssertTrue(playing, "phase \(player.phase), errors \(player.errors)")
+        XCTAssertEqual(player.engineName, "mpv")
     }
 }
