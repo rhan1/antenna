@@ -12,6 +12,8 @@ final class CastAirPlayController: NSObject, @preconcurrency AVRoutePickerViewDe
     var onChange: ((Bool, String) -> Void)?
     /// Terminal playback failures end the session and use this callback.
     var onError: ((String) -> Void)?
+    /// The picker was closed and no TV connected in time.
+    var onNoRoute: (() -> Void)?
     var onAvailabilityChange: ((Bool) -> Void)?
     var available: Bool { detector.isRouteDetectionEnabled && detector.multipleRoutesDetected }
 
@@ -24,8 +26,10 @@ final class CastAirPlayController: NSObject, @preconcurrency AVRoutePickerViewDe
     private var itemNotifications: [NSObjectProtocol] = []
     private var routeObserver: NSKeyValueObservation?
     private var routeID: UUID?
-    private var pendingRoute: Task<Void, Never>?
-    private var pickerPopover: NSPopover?
+    private var pendingRoute: DispatchWorkItem?
+    var pickerPopover: NSPopover?
+    /// Delayed work; a test replaces it to drive time by hand.
+    var runLater: (TimeInterval, DispatchWorkItem) -> Void = { DispatchQueue.main.asyncAfter(deadline: .now() + $0, execute: $1) }
     private var audioMuted = true
     private var audioVolume: Float = 1
 
@@ -206,13 +210,14 @@ final class CastAirPlayController: NSObject, @preconcurrency AVRoutePickerViewDe
             return
         }
         // AVKit reports both selection and cancellation as dismissal. Allow a
-        // selected route to connect, then drop unconfirmed playback silently.
-        pendingRoute = Task { [weak self] in
-            do { try await Task.sleep(for: .seconds(PlaybackStateMachine.startTimeout)) }
-            catch { return }
+        // selected route to connect, then drop unconfirmed playback and say so.
+        let work = DispatchWorkItem { [weak self] in
             guard let self, self.state == .prepared else { return }
             self.stop()
+            self.onNoRoute?()
         }
+        pendingRoute = work
+        runLater(PlaybackStateMachine.startTimeout, work)
     }
 
     func setAudio(muted: Bool, volume: Float) {

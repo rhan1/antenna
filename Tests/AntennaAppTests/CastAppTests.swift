@@ -1,4 +1,5 @@
 import AVFoundation
+import AVKit
 import AntennaCore
 import Network
 import SwiftUI
@@ -581,5 +582,73 @@ final class CastAppTests: XCTestCase {
         let playing = await waitUntil(15) { model.casting.playsOnTV }
         XCTAssertTrue(playing, "\(model.casting.state) \(model.casting.errors)")
         XCTAssertEqual(tv.loads, ["here"])
+    }
+
+    // cast-15
+    func testAirPlaySaysWhenTheChannelHasNoVersionForATV() async throws {
+        let model = sandbox.makeModel()
+        model.play(testChannel("dash", URL(string: "http://127.0.0.1:1/live/stream.mpd")!))
+        model.isSelfTest = false // self-tests never open the AirPlay picker; this channel does not get that far
+        model.casting.chooseAirPlay(relativeTo: NSView())
+        model.isSelfTest = true
+        XCTAssertEqual(model.casting.notice, "This channel has no version a TV can play")
+        try checkCard(says: "This channel has no version a TV can play", model)
+        XCTAssertFalse(macIsQuiet(model), "the channel goes on here")
+        let gone = await waitUntil(8) { model.casting.notice == nil }
+        XCTAssertTrue(gone)
+    }
+
+    // cast-15
+    func testAirPlayMessageKeepsPlayHereAfterACastEndedAtTheTV() async throws {
+        let model = sandbox.makeModel()
+        await cast(testChannel("one", server.url("one")), model: model)
+        tv.tell("home")
+        let ended = await waitUntil(10) { model.casting.stoppedOnTV }
+        XCTAssertTrue(ended)
+        try pickAirPlayTV(model)
+        sandbox.clock.advance(by: 21)
+        XCTAssertEqual(model.casting.notice, "No TVs found")
+        XCTAssertTrue(macIsQuiet(model), "\(model.playerController.phase)")
+        let back = await waitUntil(8) { model.casting.notice == "Stopped on the TV" }
+        XCTAssertTrue(back, "\(model.casting.notice ?? "no card")")
+        XCTAssertTrue(model.casting.stoppedOnTV)
+    }
+
+    /// The picker opened and closed again, and no TV has answered yet. Its popover is never shown.
+    private func pickAirPlayTV(_ model: AppModel) throws {
+        let airPlay = model.casting.airPlay
+        airPlay.prepare(url: server.url("air"), title: "Test air")
+        let picker = AVRoutePickerView()
+        let popover = NSPopover()
+        popover.contentViewController = NSViewController()
+        popover.contentViewController?.view = picker
+        airPlay.pickerPopover = popover
+        airPlay.routePickerViewWillBeginPresentingRoutes(picker)
+        airPlay.popoverDidClose(Notification(name: NSPopover.didCloseNotification, object: popover))
+    }
+
+    // cast-15
+    func testAirPlayTVThatDoesNotConnectIsReported() async throws {
+        let model = sandbox.makeModel()
+        model.play(testChannel("one", server.url("one")))
+        let watching = await waitUntil(10) { model.playerController.phase == .playing(stream: 0) }
+        XCTAssertTrue(watching, "\(model.playerController.phase)")
+        try pickAirPlayTV(model)
+        sandbox.clock.advance(by: 19)
+        XCTAssertNil(model.casting.notice, "the TV still has time")
+        sandbox.clock.advance(by: 2)
+        XCTAssertEqual(model.casting.notice, "No TVs found")
+        try checkCard(says: "No TVs found", model)
+        XCTAssertNil(model.casting.airPlay.player.currentItem)
+        XCTAssertEqual(model.playerController.phase, .playing(stream: 0), "the channel goes on here")
+
+        // Another TV chosen in time: nothing is reported afterwards.
+        try pickAirPlayTV(model)
+        model.casting.cast(to: tv.device)
+        let playing = await waitUntil(15) { model.casting.state == "playing" }
+        XCTAssertTrue(playing, "\(model.casting.state) \(model.casting.errors)")
+        sandbox.clock.advance(by: 21)
+        XCTAssertNil(model.casting.notice)
+        XCTAssertTrue(model.casting.isActive)
     }
 }

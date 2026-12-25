@@ -39,6 +39,8 @@ final class CastSession: ObservableObject {
     private var airPlayPlaying: AnyCancellable?
     private var playedSince: TimeInterval?
     private var playedOnTV = false
+    private static let noVersionText = "This channel has no version a TV can play"
+    private static let stoppedText = "Stopped on the TV"
     private static let hangLimit: TimeInterval = 20
     /// Runs while the TV shows its loading circle.
     private var hangReload: DispatchWorkItem?
@@ -96,7 +98,9 @@ final class CastSession: ObservableObject {
             self.pictureWaits(status == .waitingToPlayAtSpecifiedRate)
             if status == .playing { self.startedOnTV() }
         }
+        airPlay.runLater = { [weak self] delay, work in self?.model.playerController.runLater(delay, work) }
         airPlay.onError = { [weak self] reason in self?.failed(reason) }
+        airPlay.onNoRoute = { [weak self] in self?.report("No TVs found") }
     }
 
     func discover() {
@@ -128,8 +132,12 @@ final class CastSession: ObservableObject {
     }
 
     func chooseAirPlay(relativeTo view: NSView) {
-        guard !model.isSelfTest, let channel = model.current,
-              let stream = castableVersions(of: channel).first else { return }
+        guard !model.isSelfTest, let channel = model.current else { return }
+        guard let stream = castableVersions(of: channel).first else {
+            // While a TV is connected its card says this already.
+            if !isActive { report(Self.noVersionText) }
+            return
+        }
         if isActive { stop(resume: true) }
         else { airPlay.stop() }
         generation += 1
@@ -288,7 +296,7 @@ final class CastSession: ObservableObject {
     }
 
     private func ranOutOfVersions(_ reason: String?) {
-        let text = "This channel has no version a TV can play"
+        let text = Self.noVersionText
         guard playedOnTV else {
             // The channel he was just watching on the Mac: it goes on there.
             failed(reason ?? text, notice: reason == nil ? text : nil)
@@ -364,7 +372,7 @@ final class CastSession: ObservableObject {
         stop(resume: false)
         model.playerController.setAudio(muted: model.muted, volume: model.volume)
         noticeTask?.cancel()
-        notice = "Stopped on the TV"
+        notice = Self.stoppedText
         stoppedOnTV = true
     }
 
@@ -381,12 +389,22 @@ final class CastSession: ObservableObject {
         guard !suppressCallbacks else { return }
         errors.append(reason)
         stop(resume: true)
-        notice = text ?? "Casting stopped: \(reason)"
+        showBriefly(text ?? "Casting stopped: \(reason)")
+    }
+
+    /// No cast has begun, so nothing on the Mac changes.
+    private func report(_ text: String) {
+        errors.append(text)
+        showBriefly(text)
+    }
+
+    private func showBriefly(_ text: String) {
+        notice = text
         noticeTask?.cancel()
         noticeTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(4))
-            guard !Task.isCancelled else { return }
-            self?.notice = nil
+            guard !Task.isCancelled, let self else { return }
+            self.notice = self.stoppedOnTV ? Self.stoppedText : nil
         }
     }
 }
