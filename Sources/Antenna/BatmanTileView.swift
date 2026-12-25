@@ -228,7 +228,7 @@ final class BatmanTileView: NSView, AVPlayerItemLegibleOutputPushDelegate {
         return self
     }
 
-    func load(_ channel: Channel, language: String, flag: String, captions: Bool) {
+    func load(_ channel: Channel, language: String, flag: String, captions: Bool, preferred: StreamSource? = nil) {
         stop()
         stopped = false
         video.player = player
@@ -241,6 +241,9 @@ final class BatmanTileView: NSView, AVPlayerItemLegibleOutputPushDelegate {
         playbackErrors = []
         hoverLabel.stringValue = [flag, channel.name].filter { !$0.isEmpty }.joined(separator: " ")
         streams = MPVEnginePolicy.streams(for: channel, mpvAvailable: false)
+        if let preferred, let i = streams.firstIndex(of: preferred), i > 0 {
+            streams.insert(streams.remove(at: i), at: 0)
+        }
         streamIndex = 0
         streamRetried = false
         channelRetried = false

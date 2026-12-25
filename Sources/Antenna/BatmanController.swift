@@ -55,7 +55,7 @@ final class BatmanController: NSObject {
     private var governor = BandwidthGovernor(tileCount: 0)
     private var governorTimer: Timer?
     private enum LiveStatus: Sendable, Equatable { case ok, blocked(Int), dead }
-    private var playableCache: [String: LiveStatus] = [:]
+    private var playableCache: [String: (status: LiveStatus, stream: StreamSource)] = [:]
     private var routePool: RegionRoutePool?
     private var slots: [Int: BatmanSlot] = [:]
     private var failedIDs = Set<String>()
@@ -434,18 +434,17 @@ final class BatmanController: NSObject {
             guard !Task.isCancelled, isActive, generation == resolutionGeneration else { return }
             let ids = Set(BatmanLineup.defaultEntries.map(\.id))
             if isNetworkAvailable {
-                var probes: [(String, StreamSource)] = []
+                var probes: [Channel] = []
                 for id in ids.sorted() where playableCache[id] == nil {
-                    if let channel = model.channel(id: id),
-                       let stream = MPVEnginePolicy.streams(for: channel, mpvAvailable: false).first { probes.append((id, stream)) }
+                    if let channel = model.channel(id: id) { probes.append(channel) }
                 }
                 let session = liveSession
-                await withTaskGroup(of: (String, LiveStatus?).self) { group in
+                await withTaskGroup(of: (String, (LiveStatus, StreamSource)?).self) { group in
                     var next = 0
                     func enqueue() {
-                        let (id, stream) = probes[next]
+                        let channel = probes[next]
                         next += 1
-                        group.addTask { (id, await Self.checkLive(stream, session: session)) }
+                        group.addTask { (channel.id, await Self.checkLive(channel, session: session)) }
                     }
                     for _ in 0..<min(12, probes.count) { enqueue() }
                     while let (id, playable) = await group.next() {
@@ -480,7 +479,8 @@ final class BatmanController: NSObject {
                 let tile = tiles[slot.index]
                 if tile.channel?.id != channel.id || tile.language != slot.language {
                     let flag = model.catalog.countries.first { $0.code == channel.country }?.flag ?? ""
-                    tile.load(channel, language: slot.language, flag: flag, captions: model.prefs.batmanCaptions)
+                    tile.load(channel, language: slot.language, flag: flag, captions: model.prefs.batmanCaptions,
+                              preferred: playableCache[channel.id]?.stream)
                     tile.peakBitrate = governor.cap(for: slot.index)
                 }
             }
@@ -500,6 +500,22 @@ final class BatmanController: NSObject {
             applyAudio()
             updateTranscription()
         }
+    }
+
+    nonisolated private static func checkLive(_ channel: Channel, session: URLSession) async -> (LiveStatus, StreamSource)? {
+        var blocked: (LiveStatus, StreamSource)?
+        var dead: (LiveStatus, StreamSource)?
+        var unanswered = false
+        for stream in MPVEnginePolicy.streams(for: channel, mpvAvailable: false) {
+            guard !Task.isCancelled else { return nil }
+            guard let status = await checkLive(stream, session: session) else { unanswered = true; continue }
+            switch status {
+            case .ok: return (status, stream)
+            case .blocked: if blocked == nil { blocked = (status, stream) }
+            case .dead: dead = (status, stream)
+            }
+        }
+        return blocked ?? (unanswered ? nil : dead)
     }
 
     nonisolated private static func checkLive(_ stream: StreamSource, session: URLSession) async -> LiveStatus? {
@@ -528,7 +544,7 @@ final class BatmanController: NSObject {
     }
 
     private func isPlayable(_ channel: Channel) -> Bool {
-        guard let status = playableCache[channel.id] else { return false }
+        guard let status = playableCache[channel.id]?.status else { return false }
         if status == .ok { return true }
         if case .blocked = status { return canRoute(channel) }
         return availabilityBlocked(channel) && canRoute(channel)
@@ -537,14 +553,14 @@ final class BatmanController: NSObject {
     private func resolveURL(index: Int, channel: Channel, stream: StreamSource,
                             directFailureStatus: Int?) async -> (url: URL, country: String?, failure: String?) {
         var blocked = directFailureStatus
-        if case .blocked(let code) = playableCache[channel.id] { blocked = code }
+        if case .blocked(let code) = playableCache[channel.id]?.status { blocked = code }
         // A successful live probe wins over stale availability labels, as in RegionRoutingPolicy.
-        let availabilityNeedsRoute = playableCache[channel.id] != .ok && availabilityBlocked(channel)
+        let availabilityNeedsRoute = playableCache[channel.id]?.status != .ok && availabilityBlocked(channel)
         let needsRoute = blocked != nil || availabilityNeedsRoute
             || model.regionRouter.settings.mode(forChannel: channel.id) == .always
         guard needsRoute else { return (stream.url, nil, nil) }
         guard let routePool else {
-            return (stream.url, nil, playableCache[channel.id] == .ok ? nil : "Not available in your region")
+            return (stream.url, nil, playableCache[channel.id]?.status == .ok ? nil : "Not available in your region")
         }
         let result = await routePool.playableURL(key: "tile-\(index)", for: stream, channel: channel,
             streams: model.streamAvailability(channel, stream: stream),
@@ -585,10 +601,9 @@ final class BatmanController: NSObject {
                       resolutionGeneration == resolution, tiles.indices.contains(index), tiles[index].channel?.id == old.id else { return }
                 guard !failedIDs.contains(entry.id),
                       !tiles.contains(where: { $0.index != index && BatmanLineup.sameChannel($0.channel?.id ?? "", entry.id) }),
-                      let channel = model.channel(id: entry.id),
-                      let stream = MPVEnginePolicy.streams(for: channel, mpvAvailable: false).first else { continue }
-                if playableCache[entry.id] == .dead { continue }
-                let live = await Self.checkLive(stream, session: liveSession)
+                      let channel = model.channel(id: entry.id) else { continue }
+                if playableCache[entry.id]?.status == .dead { continue }
+                let live = await Self.checkLive(channel, session: liveSession)
                 // Another slot, a manual lineup change, or a network drop may have happened while probing.
                 guard !Task.isCancelled, isActive, isNetworkAvailable, sessionGeneration == generation,
                       resolutionGeneration == resolution, tiles.indices.contains(index), tiles[index].channel?.id == old.id else { return }
@@ -603,7 +618,8 @@ final class BatmanController: NSObject {
                 replacements.append(Replacement(index: index, from: old.id, to: channel.id, failedAt: failedAt))
                 BatmanProof.event("tile \(index) replaced \(old.id) -> \(channel.id) (\(entry.region))")
                 let flag = model.catalog.countries.first { $0.code == channel.country }?.flag ?? ""
-                tiles[index].load(channel, language: entry.language, flag: flag, captions: model.prefs.batmanCaptions)
+                tiles[index].load(channel, language: entry.language, flag: flag, captions: model.prefs.batmanCaptions,
+                                  preferred: live.1)
                 tiles[index].peakBitrate = governor.cap(for: index)
                 applyAudio(); updateTranscription()
                 return

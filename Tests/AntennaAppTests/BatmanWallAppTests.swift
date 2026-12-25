@@ -268,6 +268,40 @@ final class BatmanWallAppTests: XCTestCase {
                        "failed listing France24.fr@English must not return on a later resolve pass")
     }
 
+    func testOpeningAndReplacementUseFirstWorkingAddress() async throws {
+        let hls = try await ControllableHLS.start(copying: server)
+        ctrlServer = hls
+        Offscreen.size = CGSize(width: 600, height: 400)
+        hls.setHTTPError("bad", code: 503)
+        hls.setHTTPError("blocked", code: 403)
+        let channels = defaultCatalog { id in
+            switch id {
+            case "ImagenTV.mx@SD": return [hls.url("bad"), hls.url("blocked"), hls.url("good"), hls.url("unused")]
+            case "SkyNews.ie@SD": return [hls.url("primary"), hls.url("backup")]
+            default: return [hls.url(id)]
+            }
+        }
+        let (_, ctrl, _) = makeController(channels: channels)
+        ctrl.enter()
+        let ready = await waitUntil(10) { ctrl.tiles.count == 4 && ctrl.tiles.allSatisfy { $0.channel != nil } }
+        XCTAssertTrue(ready)
+        XCTAssertEqual(ctrl.tiles[1].channel?.id, "ImagenTV.mx@SD")
+        XCTAssertGreaterThan(hls.playlistRequests("good"), 0)
+        XCTAssertEqual(hls.playlistRequests("unused"), 0)
+        XCTAssertEqual(hls.playlistRequests("backup"), 0)
+        hls.setHTTPError("primary", code: 404)
+        ctrl.tiles[3].onExhausted?(3)
+        let changed = await waitUntil(10) { ctrl.tiles[3].channel?.id != "BBCNews.uk@NorthAmerica" }
+        XCTAssertTrue(changed)
+        XCTAssertEqual(ctrl.tiles[3].channel?.id, "SkyNews.ie@SD")
+        let playing = await waitUntil(10) { [1, 3].allSatisfy { ctrl.tiles[$0].player.timeControlStatus == .playing } }
+        XCTAssertTrue(playing)
+        XCTAssertGreaterThan(hls.playlistRequests("backup"), 0)
+        XCTAssertEqual(hls.playlistRequests("bad"), 1)
+        XCTAssertEqual(hls.playlistRequests("blocked"), 1)
+        XCTAssertEqual(hls.playlistRequests("primary"), 2)
+    }
+
     func testStallRetriesSameChannelAndTriesOtherAddressesBeforeReplacing() async throws {
         let hls = try await ControllableHLS.start(copying: server)
         ctrlServer = hls
