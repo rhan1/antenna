@@ -664,4 +664,47 @@ final class BatmanWallAppTests: XCTestCase {
         ctrl.exit()
         server.setHang("news", false)
     }
+
+    private func launchWithWall(_ channels: [Channel], pins: [String] = []) throws -> (AppDelegate, AppModel, BatmanController) {
+        Offscreen.size = CGSize(width: 600, height: 400)
+        let app = try sandbox.launchApp(channels: channels, start: "start", pins: pins)
+        app.toggleBatmanMode(nil)
+        let wall = try XCTUnwrap(app.batmanController)
+        controller = wall
+        XCTAssertTrue(wall.isActive)
+        return (app, try XCTUnwrap(app.model), wall)
+    }
+
+    func testGuideAndSettingsLeaveTheWallFirst() async throws {
+        let (app, model, wall) = try launchWithWall([testChannel("start", server.url("start"))])
+        defer { NSApp.windows.filter { $0.title == "Settings" }.forEach { $0.orderOut(nil) }; app.popOutPlayer() }
+
+        for key in ["g", "l", "f"] {
+            if !wall.isActive { app.toggleBatmanMode(nil) }
+            XCTAssertTrue(wall.isActive)
+            XCTAssertNotEqual(app.guideController?.isOpen, true)
+            XCTAssertTrue(try pressCommand(key))
+            XCTAssertFalse(wall.isActive, "Cmd-\(key.uppercased()) opens the guide behind the wall")
+            XCTAssertEqual(app.guideController?.isOpen, true)
+            XCTAssertNotNil(app.guideController?.dockedView)
+            XCTAssertTrue(model.playerController.hasActivePlayback)
+        }
+
+        // The guide shortcut inside the wall's channel search.
+        app.toggleBatmanMode(nil)
+        XCTAssertTrue(wall.isActive)
+        XCTAssertTrue(try pressCommand("k"))
+        let panel = try XCTUnwrap(app.quickSwitchController?.panelWindow)
+        XCTAssertTrue(panel.isVisible)
+        panel.sendEvent(try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0,
+            windowNumber: panel.windowNumber, context: nil, characters: "g", charactersIgnoringModifiers: "g", isARepeat: false, keyCode: 5)))
+        XCTAssertFalse(wall.isActive)
+        XCTAssertEqual(app.guideController?.isOpen, true)
+
+        app.toggleBatmanMode(nil)
+        XCTAssertTrue(wall.isActive)
+        XCTAssertTrue(try pressCommand(","))
+        XCTAssertFalse(wall.isActive, "Settings open behind the wall")
+        XCTAssertTrue(NSApp.windows.contains { $0.title == "Settings" && $0.isVisible })
+    }
 }

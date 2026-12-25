@@ -281,6 +281,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     /// Moves the live picture from the floating window into the guide (same player, same video output) and hides the floating window.
     @objc func openGuide(_ sender: Any?) {
+        batmanController?.exit("guide")
         let g = ensureGuide()
         Task { await model.availabilityStore.setGuideOpen(true) }
         if g.isOpen, g.dockedView != nil { g.show(activate: !options.isSelfTest); return }
@@ -385,7 +386,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     @objc func toggleMuteItem(_ sender: Any?) { model.toggleMute() }
-    @objc func showSettings(_ sender: Any?) { regionSettings?.show() }
+    @objc func showSettings(_ sender: Any?) {
+        batmanController?.exit("settings")
+        regionSettings?.show()
+    }
 
     @objc func togglePlayerFullScreen(_ sender: Any?) {
         if guideController?.isOpen == true { popOutPlayer() }
