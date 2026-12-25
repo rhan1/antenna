@@ -12,7 +12,7 @@ import io.github.rhan1.antenna.core.NetworkPathSnapshot
 interface NetworkMonitor {
     fun start(onChange: (NetworkPathSnapshot) -> Unit)
     fun stop()
-    /** The app's one answer to "is there a network"; without one, no failure counts against a channel. */
+    /** The app's one answer to "is the internet there"; without it, no failure counts against a channel. */
     fun isOnline(): Boolean = true
 }
 
@@ -22,7 +22,10 @@ class SystemNetworkMonitor(context: Context) : NetworkMonitor {
     private var callback: ConnectivityManager.NetworkCallback? = null
     private var generation = 0
 
-    override fun isOnline(): Boolean = hasInternet(connectivity.activeNetwork?.let(connectivity::getNetworkCapabilities))
+    /** Android has reached the internet over this network; a hotel login page or a dead router does not count. */
+    override fun isOnline(): Boolean = connectivity.activeNetwork?.let(connectivity::getNetworkCapabilities).let {
+        hasInternet(it) && it?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
+    }
     private fun hasInternet(capabilities: NetworkCapabilities?) = capabilities?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
 
     override fun start(onChange: (NetworkPathSnapshot) -> Unit) {

@@ -26,7 +26,7 @@ import kotlinx.coroutines.launch
 /** Owns one app session, including the channel that Player.stop deliberately clears. */
 class AntennaViewModel @JvmOverloads constructor(application: Application, private val networkMonitor: NetworkMonitor = SystemNetworkMonitor(application),
     private val parts: PlayerParts = PlayerParts(), makeRouter: (RoutingSettingsStore) -> AppStreamRouter = { AppStreamRouter(application, it) }) : AndroidViewModel(application) {
-    val repository = AntennaRepository(application)
+    val repository = AntennaRepository(application, networkMonitor::isOnline)
     val prefs = repository.prefs
     val routingSettings = RoutingSettingsStore(application)
     val router = makeRouter(routingSettings)
