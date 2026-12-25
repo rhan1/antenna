@@ -61,7 +61,7 @@ cat > "$app/Contents/Info.plist" <<PLIST
     <string>_airplay._tcp</string>
   </array>
   <key>NSAppTransportSecurity</key><dict>
-    <key>NSAllowsLocalNetworking</key><true/>
+    <key>NSAllowsArbitraryLoads</key><true/>
   </dict>
   <key>NSPrincipalClass</key><string>NSApplication</string>
   <key>NSHumanReadableCopyright</key><string>Antenna</string>
