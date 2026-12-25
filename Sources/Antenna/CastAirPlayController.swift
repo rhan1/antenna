@@ -16,12 +16,7 @@ final class CastAirPlayController: NSObject, @preconcurrency AVRoutePickerViewDe
     var onStreamFailed: ((String) -> Bool)?
     /// The picker was closed and no TV connected in time.
     var onNoRoute: (() -> Void)?
-    var onAvailabilityChange: ((Bool) -> Void)?
-    var available: Bool { detector.isRouteDetectionEnabled && detector.multipleRoutesDetected }
 
-    private let detector = AVRouteDetector()
-    private var reportedAvailability = false
-    private var discoveryObserver: NSObjectProtocol?
     private var state: CastAirPlayState = .idle
     private var playerObserver: NSKeyValueObservation?
     private var itemObserver: NSKeyValueObservation?
@@ -57,42 +52,9 @@ final class CastAirPlayController: NSObject, @preconcurrency AVRoutePickerViewDe
 
     deinit {
         pendingRoute?.cancel()
-        if let discoveryObserver { NotificationCenter.default.removeObserver(discoveryObserver) }
-        detector.isRouteDetectionEnabled = false
         for token in itemNotifications { NotificationCenter.default.removeObserver(token) }
         Self.silence(player)
         player.allowsExternalPlayback = false
-    }
-
-    /// Enable discovery when the Cast menu opens. Availability is advisory while discovery warms up.
-    func startDiscovery() {
-        guard discoveryObserver == nil else { return }
-        discoveryObserver = NotificationCenter.default.addObserver(
-            forName: .AVRouteDetectorMultipleRoutesDetectedDidChange, object: detector, queue: nil
-        ) { [weak self] _ in
-            DispatchQueue.main.async { [weak self] in self?.publishAvailability() }
-        }
-        detector.isRouteDetectionEnabled = true
-        publishAvailability()
-    }
-
-    /// Disable detection when the menu closes. AVPlayer continues to observe an active route.
-    func stopDiscovery() {
-        if let discoveryObserver { NotificationCenter.default.removeObserver(discoveryObserver) }
-        discoveryObserver = nil
-        detector.isRouteDetectionEnabled = false
-        publishAvailability()
-    }
-
-    private func publishAvailability() {
-        let detected = available
-        guard detected != reportedAvailability else { return }
-        reportedAvailability = detected
-        onAvailabilityChange?(detected)
-    }
-
-    func prepare(url: URL, title: String) {
-        prepare(asset: AVURLAsset(url: url), title: title)
     }
 
     /// Pass the selected stream and optionally the receiver-reachable relay URL supplied by the cast session.

@@ -13,7 +13,8 @@ final class CastMenuController: NSObject, NSMenuDelegate {
     init(session: CastSession, anchor: NSView? = nil) {
         self.session = session; self.anchor = anchor
         super.init()
-        updates = session.$devices.dropFirst().sink { [weak self] _ in
+        updates = session.$devices.dropFirst().map { _ in () }
+            .merge(with: session.$tvSearch.dropFirst().map { _ in () }).sink { [weak self] _ in
             DispatchQueue.main.async {
                 guard let self, let menu = self.activeMenu else { return }
                 self.rebuild(menu)
@@ -45,7 +46,7 @@ final class CastMenuController: NSObject, NSMenuDelegate {
         menu.addItem(airPlay)
         menu.addItem(.separator())
         heading("Chromecast")
-        if session.devices.isEmpty { heading("Searching for TVs…") }
+        if session.devices.isEmpty { heading(session.tvSearch.rawValue) }
         for device in session.devices {
             let item = NSMenuItem(title: device.name, action: #selector(selectCast(_:)), keyEquivalent: "")
             item.target = self

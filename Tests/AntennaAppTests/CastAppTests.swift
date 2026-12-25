@@ -620,7 +620,7 @@ final class CastAppTests: XCTestCase {
     /// The picker opened and closed again, and no TV has answered yet. Its popover is never shown.
     private func pickAirPlayTV(_ model: AppModel) throws {
         let airPlay = model.casting.airPlay
-        airPlay.prepare(url: server.url("air"), title: "Test air")
+        airPlay.prepare(stream: StreamSource(url: server.url("air")), title: "Test air")
         let picker = AVRoutePickerView()
         let popover = NSPopover()
         popover.contentViewController = NSViewController()
@@ -653,6 +653,72 @@ final class CastAppTests: XCTestCase {
         sandbox.clock.advance(by: 21)
         XCTAssertNil(model.casting.notice)
         XCTAssertTrue(model.casting.isActive)
+    }
+
+    /// What the Cast menu lists right now.
+    private func menuTitles(_ model: AppModel) -> [String] {
+        CastMenuController(session: model.casting).menu().items.map(\.title)
+    }
+
+    /// Starts the real search, for a kind of service no TV offers.
+    private func searchingModel() -> AppModel {
+        let model = sandbox.makeModel()
+        model.casting.discovery.serviceType = "_antennatest._tcp"
+        model.casting.discover()
+        return model
+    }
+
+    // cast-11
+    func testSearchForTVsEndsWithNoTVsFound() {
+        let model = searchingModel()
+        sandbox.clock.advance(by: 9)
+        XCTAssertTrue(menuTitles(model).contains("Searching for TVs…"), "\(menuTitles(model))")
+        sandbox.clock.advance(by: 2)
+        XCTAssertTrue(menuTitles(model).contains("No TVs found"), "\(menuTitles(model))")
+    }
+
+    // cast-11: -65570 is how macOS refuses the local network.
+    func testBlockedSearchSaysSoAndSearchesAgainWhenTheMenuOpens() throws {
+        let model = searchingModel()
+        let first = try XCTUnwrap(model.casting.discovery.browser)
+        model.casting.discovery.handle(.ready)
+        model.casting.discovery.handle(.waiting(.dns(-65570)))
+        XCTAssertTrue(menuTitles(model).contains("Allow Local Network in System Settings"), "\(menuTitles(model))")
+        sandbox.clock.advance(by: 11)
+        XCTAssertTrue(menuTitles(model).contains("Allow Local Network in System Settings"), "\(menuTitles(model))")
+
+        let controller = CastMenuController(session: model.casting)
+        let menu = controller.menu()
+        controller.menuNeedsUpdate(menu)
+        XCTAssertFalse(model.casting.discovery.browser === first, "no new search")
+        XCTAssertTrue(menu.items.map(\.title).contains("Searching for TVs…"), "\(menu.items.map(\.title))")
+    }
+
+    // cast-11
+    func testFailedSearchStartsAgainWhenTheMenuOpens() {
+        let model = searchingModel()
+        model.casting.discovery.handle(.failed(.dns(-65537)))
+        XCTAssertNil(model.casting.discovery.browser)
+        XCTAssertTrue(menuTitles(model).contains("No TVs found"), "\(menuTitles(model))")
+        let controller = CastMenuController(session: model.casting)
+        controller.menuNeedsUpdate(controller.menu())
+        XCTAssertNotNil(model.casting.discovery.browser, "the search does not start again")
+        XCTAssertTrue(menuTitles(model).contains("Searching for TVs…"), "\(menuTitles(model))")
+    }
+
+    // cast-21: route detection costs much power, and the system's AirPlay picker searches by itself.
+    func testSearchForTVsLeavesAirPlayRouteDetectionOff() {
+        let model = sandbox.makeModel()
+        model.casting.discovery.serviceType = "_antennatest._tcp"
+        model.isSelfTest = false // the app as he runs it
+        model.casting.discover()
+        model.isSelfTest = true
+        let detectors = Mirror(reflecting: model.casting.airPlay).children.compactMap { $0.value as? AVRouteDetector }
+        XCTAssertFalse(detectors.contains { $0.isRouteDetectionEnabled }, "AirPlay is searched for all the time")
+        XCTAssertNotNil(model.casting.discovery.browser, "the Chromecast search stays")
+        XCTAssertTrue(menuTitles(model).contains("AirPlay…"))
+        model.casting.airPlay.stop()
+        model.casting.shutdown()
     }
 
     private func hasCastSleepAssertion() -> Bool {
