@@ -12,6 +12,8 @@ final class PlayerWindow: NSWindow {
 
     static let cornerRadius: CGFloat = 10
     var isPlayerFullScreen = false
+    /// Minimizing moves a picture into the Dock, so tests replace it.
+    lazy var miniaturizeWindow: (Any?) -> Void = { [unowned self] in miniaturize($0) }
 
     init(frame: NSRect) {
         super.init(contentRect: frame, styleMask: [.borderless, .resizable, .miniaturizable], backing: .buffered, defer: false)
@@ -30,6 +32,13 @@ final class PlayerWindow: NSWindow {
 
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { true }
+
+    // AppKit's own Close and Minimize press the title bar buttons, which a borderless window does not have.
+    override func performClose(_ sender: Any?) { close() }
+    override func performMiniaturize(_ sender: Any?) { miniaturizeWindow(sender) }
+    override func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        item.action == #selector(performClose(_:)) || item.action == #selector(performMiniaturize(_:)) || super.validateMenuItem(item)
+    }
 }
 
 // MARK: - Coordinate helpers

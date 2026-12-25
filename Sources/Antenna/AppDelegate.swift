@@ -1,6 +1,7 @@
 import AVFoundation
 import AntennaCore
 import AppKit
+import Combine
 import CoreGraphics
 import SwiftUI
 
@@ -16,6 +17,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private(set) var model: AppModel!
     private var playerWindow: PlayerWindow?
     private var rootView: PlayerRootView?
+    private var channelStarts: AnyCancellable?
     private(set) var fullScreenController: FullScreenController?
     var fullScreenProof: FullScreenProof?
     private var fullScreenMenuItem: NSMenuItem?
@@ -221,6 +223,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 self?.fullScreenMenuItem?.title = active ? "Exit Full Screen" : "Enter Full Screen"
             }
             fullScreenController = fullScreen
+            // A channel started while the player is closed brings the window back: no sound without a picture.
+            channelStarts = model.$current.dropFirst().sink { [weak self] _ in
+                DispatchQueue.main.async { self?.showPlayerForStartedChannel() }
+            }
             if let p = options.pointer { root.simulatedPointer = p }
         }
         guard let w = playerWindow else { return }
@@ -231,6 +237,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             w.orderFrontRegardless()
         }
         w.makeFirstResponder(rootView)
+    }
+
+    private func showPlayerForStartedChannel() {
+        guard let w = playerWindow, !w.isVisible, guideController?.isOpen != true, batmanController?.isActive != true,
+              model.playerController.hasActivePlayback || model.casting.isActive else { return }
+        if w.isMiniaturized { w.deminiaturize(nil) }
+        showPlayerWindow(activate: false)
     }
 
     func windowWillClose(_ notification: Notification) {
