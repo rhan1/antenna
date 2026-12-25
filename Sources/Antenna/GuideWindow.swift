@@ -238,16 +238,11 @@ struct GuideHeaderView: View {
     var popOut: () -> Void
     var toggleBatman: () -> Void = {}
 
-    private var selectedChannel: Channel? {
-        guard let id = guide.selectedRowID else { return nil }
-        return guide.rows.first { $0.id == id } ?? app.channel(id: id)
-    }
-
     var body: some View {
         GeometryReader { geo in
             let upNextWidth = min(250, max(170, geo.size.width * 0.34))
             HStack(alignment: .top, spacing: 20) {
-                if let sel = selectedChannel {
+                if let sel = guide.detailsChannel {
                     detailsPane(sel)
                 } else {
                     nowPlayingPane

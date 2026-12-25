@@ -81,6 +81,9 @@ final class GuideModel: ObservableObject {
         app.$availability.dropFirst().sink { [weak self] _ in
             DispatchQueue.main.async { self?.availabilityChanged() }
         }.store(in: &cancellables)
+        app.$current.map { $0?.id }.removeDuplicates().sink { [weak self] id in
+            self?.releaseRow(playing: id)
+        }.store(in: &cancellables)
         // Picture first: the large directory and guide downloads wait until the stream is playing (at most 8 s),
         // and the directory is fetched once, after the full catalog is in.
         GuideModel.whenPlaying(app.playerController, maxWait: 8) { [weak self] in
@@ -166,6 +169,11 @@ final class GuideModel: ObservableObject {
 
     private func deselectMissingRow() {
         if let sel = selectedRowID, !rows.contains(where: { $0.id == sel }) { selectedRowID = nil; selectedProgram = nil }
+    }
+
+    /// The clicked row is let go of when another channel starts playing.
+    private func releaseRow(playing id: String?) {
+        if let id, let sel = selectedRowID, sel != id { selectedRowID = nil; selectedProgram = nil }
     }
 
     // MARK: Loading
@@ -367,6 +375,12 @@ final class GuideModel: ObservableObject {
         if let cat = c.categories.first { parts.append(categoryName(cat)) }
         if let q = qualityText(c) { parts.append(q) }
         return parts.joined(separator: " · ")
+    }
+
+    /// The channel whose fact sheet the header shows; nil = the now-playing text.
+    var detailsChannel: Channel? {
+        guard let id = selectedRowID, selectedProgram != nil || id != app.current?.id else { return nil }
+        return rows.first { $0.id == id } ?? app.channel(id: id)
     }
 
     /// Facts line in the header: flag, country, category, languages, quality. Missing fields are omitted.
