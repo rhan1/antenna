@@ -109,12 +109,12 @@ final class AppModel: ObservableObject {
                 try? self.popularityHistory.noteWatched(id)
                 self.popularityRevision += 1
             }
-            let succeededDirect = succeeded && !routed
-            guard succeededDirect || self.isNetworkOnline else { return }
+            // Play through the region server says nothing about the link from here.
+            guard !routed, succeeded || self.isNetworkOnline else { return }
             let detail = self.availabilityDetails?.details[self.current?.id ?? ""]
             let request = AvailabilityStream.streams(for: self.current ?? Channel(id: "", name: "", streams: []), details: detail)
                 .first { $0.source.url == stream.url } ?? AvailabilityStream(source: stream)
-            Task { await availabilityStore.recordPlayback(request, succeeded: succeededDirect, httpStatus: routed ? 403 : httpStatus) }
+            Task { await availabilityStore.recordPlayback(request, succeeded: succeeded, httpStatus: httpStatus) }
         }
         if !availabilityStore.isSelfTest {
             startNetworkMonitor(SystemNetworkPathMonitor())

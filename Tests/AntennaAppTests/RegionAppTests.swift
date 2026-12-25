@@ -234,4 +234,89 @@ final class RegionAppTests: XCTestCase {
         await waitForPlay(player, route: "command")
         XCTAssertEqual(connects.lookups, 1, "a retry must not switch the VPN again")
     }
+
+    // MARK: playback-10
+
+    func testHiccupOfALabeledChannelThatWorksHereStaysDirect() async throws {
+        let clock = AppAvailabilityClock()
+        let store = AvailabilityStore(cacheDirectory: sandbox.folder, isSelfTest: true, now: { clock.now() })
+        let model = makeModel(Country("US"), availabilityStore: store)
+        let player = model.playerController
+        let channel = british("bbc", labels: ["Geo-blocked"])
+        let link = AvailabilityStream(source: channel.streams[0], isGeoBlocked: true)
+        await store.recordPlayback(link, succeeded: true)
+        let known = await waitUntil(5) { model.availability.records[link.id]?.status == .ok }
+        XCTAssertTrue(known)
+        model.play(channel)
+        await waitForPlay(player, route: "direct")
+        try await breakOff(player)
+        XCTAssertEqual(player.phase, .loading(stream: 0, attempt: 1), "route \(player.route), reason \(player.unavailableReason ?? "none")")
+        await waitForPlay(player, route: "direct")
+        XCTAssertNil(player.unavailableReason)
+        XCTAssertFalse(router.relayIsRunning)
+    }
+
+    func testLabeledChannelThatShowedAPictureKeepsItsRetries() async throws {
+        let player = makeModel(Country("US")).playerController
+        router.provider = nil
+        player.routingAvailability = { _, _ in [StreamAvailability(status: .unknown, labels: ["Geo-blocked"])] }
+        player.play(british("bbc", labels: ["Geo-blocked"]))
+        await waitForPlay(player, route: "direct")
+        player.recordDecodedFrame()
+        // The retry has shown no picture yet; the link has.
+        for attempt in 1...2 {
+            try await breakOff(player)
+            XCTAssertEqual(player.phase, .loading(stream: 0, attempt: attempt), "reason \(player.unavailableReason ?? "none")")
+            await waitForPlay(player, route: "direct")
+        }
+    }
+
+    func testOldRefusalInTheLogIsNotTheReasonForALaterTimeout() async throws {
+        let player = makeModel(Country("US")).playerController
+        server.setVariants("bbc", ["refused", "good"])
+        server.setRefuse("refused")
+        player.play(british("bbc"))
+        await waitForPlay(player, route: "direct")
+        let logged = player.player.currentItem?.errorLog()?.events.map(\.errorStatusCode) ?? []
+        XCTAssertFalse(logged.isEmpty, "the refused rendition must be in the log")
+        try await breakOff(player)
+        XCTAssertEqual(player.phase, .loading(stream: 0, attempt: 1), "route \(player.route), log \(logged)")
+        await waitForPlay(player, route: "direct")
+    }
+
+    func testRealRefusalOfAWorkingChannelStillSwitches() async {
+        let player = makeModel(Country("US")).playerController
+        player.routingAvailability = { _, _ in [StreamAvailability(status: .ok, labels: ["Geo-blocked"])] }
+        server.setRefuse("bbc", exceptViaProxy: true)
+        player.play(british("bbc", labels: ["Geo-blocked"]))
+        await waitForPlay(player, route: "proxy")
+    }
+
+    func testOnlyAnAnswerFromTheServerIsSavedAsBlocked() async throws {
+        let clock = AppAvailabilityClock()
+        let store = AvailabilityStore(cacheDirectory: sandbox.folder, isSelfTest: true, now: { clock.now() })
+        let model = makeModel(Country("US"), mode: .always, availabilityStore: store)
+        let player = model.playerController
+        // Played through the region server, which says nothing about here.
+        let routed = british("bbc")
+        for _ in 0..<2 {
+            model.play(routed)
+            await waitForPlay(player, route: "proxy")
+            player.recordDecodedFrame()
+            try await Task.sleep(nanoseconds: 100_000_000)
+            clock.advance(30)
+        }
+        // Never answered, only labeled.
+        router.provider = nil
+        let silent = british("silent", labels: ["Geo-blocked"], deadURL)
+        for _ in 0..<2 {
+            model.play(silent)
+            await waitForEnd(player)
+            try await Task.sleep(nanoseconds: 100_000_000)
+            clock.advance(30)
+        }
+        let snapshot = await store.snapshot()
+        XCTAssertEqual(snapshot.status(for: routed), .unknown, "played through the region server")
+        XCTAssertEqual(snapshot.status(for: silent), .unknown, "a dead line is no answer")
+    }
 }
