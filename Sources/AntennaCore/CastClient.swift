@@ -2,12 +2,21 @@ import Foundation
 import Network
 import Security
 
+/// The TV cannot play this stream. The connection to the TV stays open for the next one.
+public struct CastStreamFailure: LocalizedError, Sendable {
+    let message: String
+    public var errorDescription: String? { message }
+    public init(_ message: String) { self.message = message }
+}
+
 @MainActor
 public final class CastClient {
     public var onState: ((String) -> Void)?
     public var onError: ((String) -> Void)?
     public var onLoaded: ((URL) -> Void)?
     public var onVolume: ((CastVolume) -> Void)?
+    /// A stream that was playing on the TV failed; the TV stays connected.
+    public var onStreamFailed: ((String) -> Void)?
     /// The connection broke and the running session could not be picked up again. Replaces `onError` in that case.
     public var onLostContact: ((String) -> Void)?
     /// Connected again, but the TV had given up on the stream meanwhile.
@@ -123,6 +132,7 @@ public final class CastClient {
     }
 
     /// Connects and returns once the TV accepts the media in a playing or buffering state.
+    /// Throws `CastStreamFailure` when the TV refuses the media and stays connected.
     public func cast(to device: CastDevice, media: CastMedia) async throws {
         try Task.checkCancellation()
         try Self.validate(media)
@@ -202,7 +212,7 @@ public final class CastClient {
         } onCancel: { [weak self] in
             Task { @MainActor in
                 guard let self, let session = self.session, let pending = session.pending, pending.token == token else { return }
-                if session.activeMediaSessionID == nil && session.rejoin == nil {
+                if session.receiver == nil && session.rejoin == nil {
                     self.end(session, stopReceiver: true)
                 } else {
                     // A LOAD already sent to the TV may still play. Keep tracking it until the next command.
@@ -219,9 +229,11 @@ public final class CastClient {
             do { try await Task.sleep(for: Self.commandTimeout) } catch { return }
             // A reconnect has its own limit and starts this one again.
             guard let self, let session = self.session, session.pending?.token == token, session.rejoin == nil else { return }
-            let reason = session.receiver == nil
-                ? "The TV did not start the Cast receiver" : "The TV did not start the Cast stream"
-            self.end(session, failure: Failure(reason), stopReceiver: true)
+            if session.receiver == nil {
+                self.end(session, failure: Failure("The TV did not start the Cast receiver"), stopReceiver: true)
+            } else {
+                self.streamFailed(session, "The TV did not start the Cast stream")
+            }
         }
     }
 
@@ -497,29 +509,35 @@ public final class CastClient {
                 if let requestID = session.rejoinRequestID, reply.requestId == requestID {
                     session.rejoinRequestID = nil
                     let item = items.first { $0.mediaSessionId == mediaSessionID }
-                    if items.isEmpty || item?.playerState == "IDLE" && ["ERROR", "FINISHED"].contains(item?.idleReason) {
+                    if items.isEmpty || item?.playerState == "IDLE" && Self.isStreamFault(item?.idleReason) {
                         session.activeMediaSessionID = nil
                         onPictureLost?()
                         return
                     }
                 }
                 if let item = items.first(where: { $0.mediaSessionId == mediaSessionID }) {
-                    if item.playerState == "IDLE" {
+                    if item.playerState == "IDLE", Self.isStreamFault(item.idleReason) {
+                        streamFailed(session, Self.idleFailure(item.idleReason).message)
+                    } else if item.playerState == "IDLE" {
                         end(session, failure: Self.idleFailure(item.idleReason), stopReceiver: true)
                     }
                 } else if items.isEmpty {
                     end(session, failure: Failure("The TV stopped Cast playback"), stopReceiver: true)
                 }
             }
-        case "LOAD_FAILED", "LOAD_CANCELLED", "INVALID_REQUEST":
+        case "LOAD_FAILED", "INVALID_REQUEST":
+            if let requestID = session.pending?.requestID, requestID == reply.requestId {
+                streamFailed(session, "The TV rejected the Cast stream")
+            }
+        case "LOAD_CANCELLED":
             if let requestID = session.pending?.requestID, requestID == reply.requestId {
                 end(session, failure: Failure("The TV rejected the Cast stream"), stopReceiver: true)
             }
         case "STOP", "MEDIA_ERROR":
             let mediaSessionID = session.pending?.mediaSessionID ?? session.activeMediaSessionID
             if reply.mediaSessionId == nil || reply.mediaSessionId == mediaSessionID {
-                let message = reply.type == "STOP" ? "The TV stopped Cast playback" : "The TV could not play the Cast stream"
-                end(session, failure: Failure(message), stopReceiver: reply.type == "MEDIA_ERROR")
+                if reply.type == "STOP" { end(session, failure: Failure("The TV stopped Cast playback")) }
+                else { streamFailed(session, "The TV could not play the Cast stream") }
             }
         default: break
         }
@@ -550,9 +568,21 @@ public final class CastClient {
             // Some receivers (AirScreen on Android) report IDLE with no idleReason right after LOAD,
             // before BUFFERING. Only an IDLE with a reason ends a pending LOAD; the command timeout covers the rest.
             guard item.idleReason != nil else { return }
-            end(session, failure: Self.idleFailure(item.idleReason), stopReceiver: true)
+            if Self.isStreamFault(item.idleReason) { streamFailed(session, Self.idleFailure(item.idleReason).message) }
+            else { end(session, failure: Self.idleFailure(item.idleReason), stopReceiver: true) }
         default: break
         }
+    }
+
+    /// The stream itself gave up; any other reason means somebody at the TV ended it.
+    private static func isStreamFault(_ idleReason: String?) -> Bool { idleReason == "ERROR" || idleReason == "FINISHED" }
+
+    private func streamFailed(_ session: Session, _ message: String) {
+        let wasPlaying = session.pending == nil && session.activeMediaSessionID != nil
+        session.activeMediaSessionID = nil
+        session.pending?.resolve(.failure(CastStreamFailure(message)))
+        session.pending = nil
+        if wasPlaying { onStreamFailed?(message) }
     }
 
     private static func idleFailure(_ reason: String?) -> Failure {

@@ -168,4 +168,94 @@ final class CastAppTests: XCTestCase {
         XCTAssertTrue(again, "\(tv.loads) \(model.casting.state) \(model.casting.errors)")
         XCTAssertTrue(macIsQuiet(model))
     }
+
+    // cast-3
+    func testBadChannelKeepsTheTVConnected() async {
+        let model = sandbox.makeModel()
+        await cast(testChannel("good", server.url("good")), model: model)
+        for name in ["bad1", "bad2"] { server.setRefuse(name) }
+        model.play(testChannel("bad", server.url("bad1"), server.url("bad2")))
+        let gaveUp = await waitUntil(15) { model.casting.state == "stopped" || !model.casting.isActive }
+        XCTAssertTrue(gaveUp, model.casting.state)
+        XCTAssertEqual(tv.loads, ["good", "bad1", "bad2"], "the next version is tried")
+        XCTAssertTrue(model.casting.isActive, "the TV stays connected")
+        XCTAssertTrue(macIsQuiet(model), "\(model.playerController.phase)")
+
+        // A channel without any version a TV can play is no reason to leave either.
+        model.play(testChannel("dash", URL(string: "http://127.0.0.1:1/live/stream.mpd")!))
+        let none = await waitUntil(5) { model.casting.state == "stopped" || !model.casting.isActive }
+        XCTAssertTrue(none, model.casting.state)
+        XCTAssertTrue(model.casting.isActive)
+        XCTAssertTrue(model.casting.hasNoVersion)
+
+        model.play(testChannel("next", server.url("next")))
+        let playing = await waitUntil(15) { tv.loads.last == "next" && model.casting.state == "playing" }
+        XCTAssertTrue(playing, "\(tv.loads) \(model.casting.state) \(model.casting.errors)")
+        XCTAssertFalse(model.casting.hasNoVersion)
+        XCTAssertEqual(tv.count("client_connected"), 1)
+        XCTAssertEqual(tv.received("LAUNCH").count, 1)
+    }
+
+    // cast-3
+    func testWaitingTVThatClosesItsAppLeavesTheMacQuiet() async {
+        let model = sandbox.makeModel()
+        await cast(testChannel("good", server.url("good")), model: model)
+        server.setRefuse("bad")
+        model.play(testChannel("bad", server.url("bad")))
+        let waiting = await waitUntil(10) { model.casting.hasNoVersion }
+        XCTAssertTrue(waiting, model.casting.state)
+        tv.tell("home")
+        let ended = await waitUntil(10) { !model.casting.isActive }
+        XCTAssertTrue(ended)
+        XCTAssertEqual(model.casting.notice, "Stopped on the TV")
+        XCTAssertTrue(macIsQuiet(model), "\(model.playerController.phase)")
+    }
+
+    // cast-3
+    func testChannelThatFailsOnTheTVMovesToItsNextVersion() async {
+        let model = sandbox.makeModel()
+        await cast(testChannel("tv", server.url("first"), server.url("second")), model: model)
+        XCTAssertEqual(tv.loads, ["first"])
+        tv.tell("break-media")
+        let moved = await waitUntil(15) { tv.loads == ["first", "second"] && model.casting.state == "playing" }
+        XCTAssertTrue(moved, "\(tv.loads) \(model.casting.state) \(model.casting.errors)")
+        XCTAssertTrue(macIsQuiet(model))
+        XCTAssertEqual(tv.count("client_connected"), 1)
+    }
+
+    // cast-3
+    func testBlockedChannelGoesToTheTVThroughTheRegionServer() async throws {
+        struct Provider: RegionProxyProvider {
+            let id = "test"; let displayName = "Test"
+            let config: ProxyConfig
+            func supportedCountries() async throws -> [String] { ["GB"] }
+            func proxy(for countryCode: String) async throws -> ProxyConfig? { config }
+        }
+        let model = sandbox.makeModel()
+        await cast(testChannel("good", server.url("good")), model: model)
+        model.regionRouter.provider = Provider(config: server.asProxy)
+        model.regionRouter.settings = RegionRoutingSettings(activeProviderID: "test", defaultMode: .whenBlocked)
+        // Neither version opens from here; one of them opens from the channel's country.
+        server.setRefuse("dead")
+        server.setRefuse("blocked", exceptViaProxy: true)
+        var channel = testChannel("uk", server.url("dead"), server.url("blocked"))
+        channel.country = "GB"
+        model.play(channel)
+        let playing = await waitUntil(20) { tv.count("load_succeeded") == 2 && model.casting.state == "playing" }
+        XCTAssertTrue(playing, "\(tv.loads) \(model.casting.state) \(model.casting.errors)")
+        XCTAssertEqual(Array(tv.loads.prefix(3)), ["good", "dead", "blocked"])
+        XCTAssertEqual(tv.loads.count, 5, "both versions here, then both through the server")
+        XCTAssertTrue(macIsQuiet(model))
+    }
+
+    // cast-3: the channel he was just watching on the Mac goes on there when the TV cannot play it.
+    func testFirstChannelTheTVCannotPlayGoesOnOnTheMac() async {
+        let model = sandbox.makeModel()
+        model.play(testChannel("one", URL(string: "http://127.0.0.1:1/live/stream.mpd")!))
+        model.casting.cast(to: tv.device)
+        let ended = await waitUntil(5) { !model.casting.isActive }
+        XCTAssertTrue(ended)
+        XCTAssertEqual(model.casting.notice, "This channel has no version a TV can play")
+        XCTAssertFalse(macIsQuiet(model))
+    }
 }

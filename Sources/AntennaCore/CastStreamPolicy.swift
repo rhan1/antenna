@@ -16,17 +16,14 @@ public enum CastStreamPolicy {
     /// Returns the highest-quality AV-compatible HLS stream provided by `channel`,
     /// preserving the original `StreamSource` and breaking ties stably by input order.
     public static func preferred(for channel: Channel) -> StreamSource? {
-        var best: StreamSource?
-        for stream in channel.streams where isCompatible(stream) {
-            guard let current = best else {
-                best = stream
-                continue
-            }
-            if stream.qualityLines > current.qualityLines {
-                best = stream
-            }
-        }
-        return best
+        ordered(for: channel).first
+    }
+
+    /// Every stream a TV can play, best first.
+    public static func ordered(for channel: Channel) -> [StreamSource] {
+        channel.streams.filter(isCompatible).enumerated()
+            .sorted { ($1.element.qualityLines, $0.offset) < ($0.element.qualityLines, $1.offset) }
+            .map(\.element)
     }
 
     private static func isCompatible(_ stream: StreamSource) -> Bool {

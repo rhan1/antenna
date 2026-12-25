@@ -12,6 +12,8 @@ final class CastSession: ObservableObject {
     @Published private(set) var notice: String?
     /// The cast ended without the Mac being asked: it stays quiet until the user wants the channel here.
     @Published private(set) var stoppedOnTV = false
+    /// The TV is connected and waits for another channel: nothing of the chosen one plays there.
+    @Published private(set) var hasNoVersion = false
     @Published private(set) var devices: [CastDevice] = []
     /// The Chromecast's own volume, once the TV has reported it.
     @Published private(set) var tvVolume: CastVolume?
@@ -26,6 +28,12 @@ final class CastSession: ObservableObject {
     private var noticeTask: Task<Void, Never>?
     private var started: AnyCancellable?
     private var generation = 0
+    /// What is left to try for the current channel: every version from here, then every one through the region server.
+    private var versions: [(stream: StreamSource, viaRegion: Bool)] = []
+    private var triedHere = Set<URL>()
+    private var triedViaRegion = Set<URL>()
+    private var playedSince: TimeInterval?
+    private var playedOnTV = false
     private var suppressCallbacks = false
     private var browsing = false
     var isActive: Bool { destination != nil }
@@ -42,7 +50,18 @@ final class CastSession: ObservableObject {
             // Unexpected termination supplies onError synchronously. A canceled LOAD
             // can also emit stopped while a channel switch starts a replacement LOAD.
         }
-        client.onError = { [weak self] reason in self?.failed(reason) }
+        client.onError = { [weak self] reason in
+            guard let self else { return }
+            // A TV that waits for a channel closes its app after a while: no reason to start the Mac's sound.
+            if self.hasNoVersion { self.endedOnTV(reason) } else { self.failed(reason) }
+        }
+        client.onStreamFailed = { [weak self] reason in
+            guard let self, self.state == "playing", let channel = self.model.current else { return }
+            // One that played well gets all its versions again, like on the Mac.
+            if let since = self.playedSince,
+               self.model.playerController.uptime() - since >= PlaybackStateMachine.healthyPlayDuration { self.load(channel) }
+            else { self.loadNextVersion(of: channel, after: reason) }
+        }
         client.onLostContact = { [weak self] reason in self?.endedOnTV(reason) }
         client.onPictureLost = { [weak self] in
             guard let self, self.state == "playing", let channel = self.model.current else { return }
@@ -131,44 +150,83 @@ final class CastSession: ObservableObject {
     }
 
     func load(_ channel: Channel) {
+        let player = model.playerController
+        let alreadyRouted = player.channel?.id == channel.id && player.route == "proxy"
+        let streams = CastStreamPolicy.ordered(for: channel)
+        versions = streams.map { ($0, alreadyRouted) }
+        if !alreadyRouted, model.regionRouter.canRoute(channel) { versions += streams.map { ($0, true) } }
+        triedHere.removeAll(); triedViaRegion.removeAll()
+        loadNextVersion(of: channel, after: nil)
+    }
+
+    /// Tries the versions that are left, one after the other, on the TV that is connected.
+    private func loadNextVersion(of channel: Channel, after reason: String?) {
         guard let destination else { return }
         generation += 1
         let expected = generation
         loadTask?.cancel()
         state = "connecting"
+        hasNoVersion = false
         loadTask = Task { [weak self] in
-            guard let self else { return }
-            do {
-                guard let stream = Self.compatibleStream(for: channel) else {
-                    throw CastSessionError.noCompatibleStream
+            var lastReason = reason
+            while let self, !self.versions.isEmpty {
+                let version = self.versions.removeFirst()
+                do {
+                    guard try await self.send(version, of: channel, to: destination, generation: expected) else { continue }
+                    self.playedOnTV = true
+                    self.playedSince = self.model.playerController.uptime()
+                    return
+                } catch is CancellationError { return }
+                catch {
+                    guard !Task.isCancelled, self.generation == expected else { return }
+                    guard error is CastStreamFailure else { self.failed(error.localizedDescription); return }
+                    lastReason = error.localizedDescription
                 }
-                let player = self.model.playerController
-                let alreadyRouted = player.channel?.id == channel.id && player.route == "proxy"
-                let result = await self.model.regionRouter.playableURL(for: stream, channel: channel,
-                    streams: self.model.streamAvailability(channel, stream: stream),
-                    directFailureStatus: alreadyRouted ? 403 : nil, forCasting: true)
-                try Task.checkCancellation()
-                guard self.generation == expected else { return }
-                if let failure = result.route.failure { throw CastSessionError.route(failure) }
-                let media = CastMedia(url: result.url, title: channel.name, imageURL: channel.logoURL)
-                switch destination {
-                case .chromecast(let device):
-                    // The sender reuses this receiver's live session, or reconnects if
-                    // a canceled initial LOAD closed it before the channel switch.
-                    try await self.client.cast(to: device, media: media)
-                case .airPlay:
-                    self.loadedURLs.append(result.url.absoluteString)
-                    self.airPlay.setAudio(muted: self.model.muted, volume: self.model.volume)
-                    self.airPlay.prepare(stream: stream, title: channel.name,
-                        resolvedURL: result.url == stream.url ? nil : result.url)
-                    self.state = "playing"
-                }
-            } catch is CancellationError { }
-            catch {
-                guard self.generation == expected else { return }
-                self.failed(error.localizedDescription)
             }
+            guard let self, !Task.isCancelled, self.generation == expected else { return }
+            self.ranOutOfVersions(lastReason)
         }
+    }
+
+    /// False when this way to the stream was tried before.
+    private func send(_ version: (stream: StreamSource, viaRegion: Bool), of channel: Channel,
+                      to destination: Destination, generation expected: Int) async throws -> Bool {
+        let stream = version.stream
+        if version.viaRegion, triedViaRegion.contains(stream.url) { return false }
+        let result = await model.regionRouter.playableURL(for: stream, channel: channel,
+            streams: model.streamAvailability(channel, stream: stream),
+            directFailureStatus: version.viaRegion ? 403 : nil, forCasting: true)
+        try Task.checkCancellation()
+        guard generation == expected else { throw CancellationError() }
+        if let failure = result.route.failure { throw CastStreamFailure(failure) }
+        if result.route.route != .direct { triedViaRegion.insert(stream.url) }
+        else if !triedHere.insert(stream.url).inserted { return false }
+        let media = CastMedia(url: result.url, title: channel.name, imageURL: channel.logoURL)
+        switch destination {
+        case .chromecast(let device):
+            // The sender reuses this receiver's live session, or reconnects if
+            // a canceled initial LOAD closed it before the channel switch.
+            try await client.cast(to: device, media: media)
+        case .airPlay:
+            loadedURLs.append(result.url.absoluteString)
+            airPlay.setAudio(muted: model.muted, volume: model.volume)
+            airPlay.prepare(stream: stream, title: channel.name,
+                resolvedURL: result.url == stream.url ? nil : result.url)
+            state = "playing"
+        }
+        return true
+    }
+
+    private func ranOutOfVersions(_ reason: String?) {
+        let text = "This channel has no version a TV can play"
+        guard playedOnTV else {
+            // The channel he was just watching on the Mac: it goes on there.
+            failed(reason ?? text, notice: reason == nil ? text : nil)
+            return
+        }
+        errors.append(reason ?? text)
+        state = "stopped"
+        hasNoVersion = true
     }
 
     func setAudio(muted: Bool, volume: Float) {
@@ -207,6 +265,9 @@ final class CastSession: ObservableObject {
         model.regionRouter.endCasting()
         deviceName = nil
         tvVolume = nil
+        versions = []
+        hasNoVersion = false
+        playedOnTV = false
         state = "idle"
         suppressCallbacks = false
         if wasActive, resume { playHere() }
@@ -243,11 +304,11 @@ final class CastSession: ObservableObject {
 
     func waitForStop() async { await client.waitForStop() }
 
-    private func failed(_ reason: String) {
+    private func failed(_ reason: String, notice text: String? = nil) {
         guard !suppressCallbacks else { return }
         errors.append(reason)
         stop(resume: true)
-        notice = "Casting stopped: \(reason)"
+        notice = text ?? "Casting stopped: \(reason)"
         noticeTask?.cancel()
         noticeTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(4))
@@ -257,12 +318,3 @@ final class CastSession: ObservableObject {
     }
 }
 
-private enum CastSessionError: LocalizedError {
-    case noCompatibleStream, route(String)
-    var errorDescription: String? {
-        switch self {
-        case .noCompatibleStream: return "This channel has no TV-compatible HLS stream"
-        case .route(let reason): return reason
-        }
-    }
-}

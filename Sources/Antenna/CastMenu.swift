@@ -122,7 +122,9 @@ struct CastStatusView: View {
     }
     var body: some View {
         VStack(spacing: 8) {
-            if let name = session.deviceName {
+            if session.hasNoVersion {
+                caption("This channel has no version a TV can play")
+            } else if let name = session.deviceName {
                 caption("Playing on \(name)").lineLimit(1)
                 Button("Stop") { session.stop() }.controlSize(.small)
             } else if let notice = session.notice {
