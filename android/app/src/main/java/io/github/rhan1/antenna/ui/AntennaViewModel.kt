@@ -117,7 +117,7 @@ class AntennaViewModel @JvmOverloads constructor(application: Application, priva
         sampledPosition = null
         mutableShowReload.value = false
         mutableShowLoading.value = false
-        if (started && !released && !wallOpen) player.play(channel)
+        if (started && !released && !wallOpen) player.reload(channel)
     }
 
     fun configureLaunch(muted: Boolean, channelId: String?) {

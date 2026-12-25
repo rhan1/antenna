@@ -21,7 +21,11 @@ public struct RouteDecision: Equatable, Sendable {
     public var route: Route
     public var reason: String
     public var failure: String?
-    public init(route: Route, reason: String, failure: String? = nil) { self.route = route; self.reason = reason; self.failure = failure }
+    /// The failure may be over in a moment, so trying again makes sense.
+    public var failureMayPass: Bool
+    public init(route: Route, reason: String, failure: String? = nil, failureMayPass: Bool = false) {
+        self.route = route; self.reason = reason; self.failure = failure; self.failureMayPass = failureMayPass
+    }
 }
 
 public struct RegionRoutingInput: Sendable {
@@ -44,6 +48,9 @@ public struct RegionRoutingInput: Sendable {
 }
 
 public enum RegionRoutingPolicy {
+    /// Answers with which a server refuses this country.
+    public static let refusals: Set<Int> = [401, 403, 451]
+
     public static func countryName(_ code: String) -> String {
         Locale(identifier: "en_US").localizedString(forRegionCode: normalizedCountryCode(code)) ?? code.uppercased()
     }
@@ -60,7 +67,7 @@ public enum RegionRoutingPolicy {
                         : RouteDecision(route: .viaProxy(target), reason: "\(why); playing via \(countryName(target))")
         }
         if i.mode == .always { return via("Routing always on") }
-        if let s = i.directFailureStatus, [401, 403, 451].contains(s) { return via("Blocked here (HTTP \(s))") }
+        if let s = i.directFailureStatus, refusals.contains(s) { return via("Blocked here (HTTP \(s))") }
         // A stream that checked OK from here wins over stale labels.
         if i.streams.contains(where: { $0.status == .ok }) { return direct("Plays from here") }
         if i.streams.contains(where: { $0.status == .blocked }) { return via("Blocked here") }

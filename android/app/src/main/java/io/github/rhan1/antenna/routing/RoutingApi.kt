@@ -35,10 +35,10 @@ data class RouteDecision(val route: Route, val reason: String)
 interface StreamRouter {
     /** Port of the Mac RegionRoutingPolicy.decide (mode/provider come from the router's own settings). */
     fun decide(channel: Channel, availability: List<StreamAvailability>, directFailureStatus: Int?): RouteDecision
-    /** A proxy exiting in [countryCode] (normalized ISO), or null when the provider has none. May do network I/O. */
+    /** A proxy exiting in [countryCode] (normalized ISO), or null when the provider has none. May do network I/O; an IOException is worth another try. */
     suspend fun proxyFor(countryCode: String): ProxyConfig?
     /** An OkHttpClient that sends ONLY this client's traffic through [proxy] (stream-only routing). */
     fun httpClientFor(proxy: ProxyConfig): OkHttpClient
-    /** Call when a routed stream failed so the next proxyFor picks another server. */
+    /** Call when a routed stream failed or was reloaded so the next proxyFor picks another server. */
     fun invalidate(countryCode: String) {}
 }

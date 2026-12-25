@@ -27,9 +27,16 @@ final class AppModel: ObservableObject {
     func routingDidChange() { let value = availability; availability = value }
     func setRoutingOverride(_ mode: RoutingMode?, channelID: String) {
         if let onRoutingOverride { onRoutingOverride(channelID, mode); return }
-        regionRouter.settings.channelOverrides[channelID] = mode
+        var settings = regionRouter.settings
+        settings.channelOverrides[channelID] = mode
+        applyChannelOverrides(settings)
+    }
+    /// Starts the current channel again only when its own setting changed.
+    func applyChannelOverrides(_ settings: RegionRoutingSettings) {
+        let old = regionRouter.settings
+        regionRouter.settings = settings
         routingDidChange()
-        if current?.id == channelID, let current { play(current, reload: true) }
+        if let current, settings.mode(forChannel: current.id) != old.mode(forChannel: current.id) { play(current, reload: true) }
     }
 
     var availabilityCheckStartedAt: Date?
@@ -111,12 +118,12 @@ final class AppModel: ObservableObject {
                 try? self.popularityHistory.noteWatched(id)
                 self.popularityRevision += 1
             }
-            let succeededDirect = succeeded && !routed
-            guard succeededDirect || self.isNetworkOnline else { return }
+            // Play through the region server says nothing about the link from here.
+            guard !routed, succeeded || self.isNetworkOnline else { return }
             let detail = self.availabilityDetails?.details[self.current?.id ?? ""]
             let request = AvailabilityStream.streams(for: self.current ?? Channel(id: "", name: "", streams: []), details: detail)
                 .first { $0.source.url == stream.url } ?? AvailabilityStream(source: stream)
-            Task { await availabilityStore.recordPlayback(request, succeeded: succeededDirect, httpStatus: routed ? 403 : httpStatus) }
+            Task { await availabilityStore.recordPlayback(request, succeeded: succeeded, httpStatus: httpStatus) }
         }
         if !availabilityStore.isSelfTest {
             startNetworkMonitor(SystemNetworkPathMonitor())

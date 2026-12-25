@@ -27,6 +27,8 @@ public struct ProxyRelayStats: Sendable, Equatable {
     public var bytesRelayed = 0
     public var playbackRecoveries = 0
     public var authenticationFailed = false
+    /// The latest answer of a stream server on the current route.
+    public var lastStatus: Int?
     public var upstreamHosts: [String] = []
     public var errors: [String] = []
 }
@@ -115,14 +117,17 @@ public final class ProxyRelay: @unchecked Sendable {
         lock.lock()
         let old = _session
         _session = fresh; _config = config; _headers = headers; recoveryUsed = false
-        _stats.authenticationFailed = false
+        _stats.authenticationFailed = false; _stats.lastStatus = nil
         lock.unlock()
         old.finishTasksAndInvalidate()
     }
 
+    /// Good play earns the one repair back.
+    func playedWell() { lock.withLock { recoveryUsed = false } }
+
     /// Replaces stale upstream connections once per configured route after a transient player failure.
     /// The player must then replace its failed item with the same local URL and resume playback.
-    /// Calling this again before the next explicit route configuration never starts a retry loop.
+    /// Calling this again before the next explicit route configuration or good play never starts a retry loop.
     @discardableResult
     public func recoverPlayback(after error: NSError) -> Bool {
         guard Self.isRecoverablePlaybackError(error) else { return false }
@@ -293,6 +298,7 @@ public final class ProxyRelay: @unchecked Sendable {
         _stats.requests += 1
         if let h = host, hostSet.insert(h).inserted { _stats.upstreamHosts.append(h) }
     }
+    func record(status: Int) { lock.withLock { _stats.lastStatus = status } }
     func record(bytes: Int) { lock.lock(); _stats.bytesRelayed += bytes; lock.unlock() }
     static let debug = ProcessInfo.processInfo.environment["RELAY_DEBUG"] != nil
     func log(_ s: String) { if Self.debug { FileHandle.standardError.write(Data((s + "\n").utf8)) } }
@@ -532,6 +538,7 @@ final class RelayExchange: NSObject, URLSessionDataDelegate, @unchecked Sendable
                     completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
         guard let http = response as? HTTPURLResponse else { completionHandler(.cancel); return }
         if http.statusCode == 407 { relay.recordAuthenticationFailure() }
+        relay.record(status: http.statusCode)
         self.response = http
         let ct = (http.value(forHTTPHeaderField: "Content-Type") ?? "").lowercased()
         let path = (http.url?.path ?? "").lowercased()

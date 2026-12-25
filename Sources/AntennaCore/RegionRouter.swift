@@ -1,6 +1,6 @@
 import Foundation
 
-/// Caches the Mac's public country (ipinfo.io/country) for 10 minutes.
+/// Caches the Mac's public country (ipinfo.io/country) for 10 minutes, a failed lookup for one.
 public final class CurrentCountryProvider: @unchecked Sendable {
     public typealias Fetcher = @Sendable () async -> String?
     private let fetch: Fetcher
@@ -8,6 +8,9 @@ public final class CurrentCountryProvider: @unchecked Sendable {
     private let now: @Sendable () -> Date
     private let lock = NSLock()
     private var cached: (at: Date, code: String)?
+    private var failedAt: Date?
+    private var network = 0
+    static let failureTTL: TimeInterval = 60
 
     public static let live: Fetcher = {
         let configuration = URLSessionConfiguration.ephemeral
@@ -26,13 +29,24 @@ public final class CurrentCountryProvider: @unchecked Sendable {
         self.ttl = ttl; self.now = now; self.fetch = fetcher
     }
 
-    public func current() async -> String? {
-        let c = lock.withLock { cached }
-        if let c, now().timeIntervalSince(c.at) < ttl { return c.code }
-        guard let code = await fetch() else { return c?.code }
-        lock.withLock { cached = (now(), code) }
-        return code
+    /// - Parameter maxAge: looks an older remembered country up again.
+    public func current(maxAge: TimeInterval = .infinity) async -> String? {
+        let (c, failed, asked) = lock.withLock { (cached, failedAt, network) }
+        if let c, now().timeIntervalSince(c.at) < min(ttl, maxAge) { return c.code }
+        if let failed, now().timeIntervalSince(failed) < Self.failureTTL { return c?.code }
+        let code = await fetch()
+        // A lookup cut short by a channel change did not fail.
+        if code == nil, Task.isCancelled { return c?.code }
+        // An answer from before a network change says nothing about the new network.
+        lock.withLock {
+            guard network == asked else { return }
+            if let code { cached = (now(), code); failedAt = nil } else { failedAt = now() }
+        }
+        return code ?? c?.code
     }
+
+    public func forget() { lock.withLock { cached = nil; failedAt = nil; network += 1 } }
+    func forgetFailure() { lock.withLock { failedAt = nil } }
 }
 
 /// Ties policy + directory + relay: hands the player either the original URL or a relay URL through the right country's proxy.
@@ -44,6 +58,8 @@ public final class RegionRouter: @unchecked Sendable {
     private let makeRelay: @Sendable (ProxyConfig?, [String: String]) throws -> ProxyRelay
     private let lock = NSLock()
     private var relay: ProxyRelay?
+    /// The region server behind the relay.
+    private var server: (config: ProxyConfig, country: String)?
     private var idleTask: Task<Void, Never>?
     private var routeGeneration: UInt64 = 0
     private var routeIsForCasting = false
@@ -83,9 +99,18 @@ public final class RegionRouter: @unchecked Sendable {
             if let leaveSystemRoute { await leaveSystemRoute() }
             return (stream.url, RouteDecision(route: .direct, reason: "Region routing is off"))
         }
-        let input = RegionRoutingInput(channelCountry: rawCountry, streams: streams,
-            currentCountry: await country.current(), mode: mode, hasProvider: true,
+        var input = RegionRoutingInput(channelCountry: rawCountry, streams: streams,
+            currentCountry: nil, mode: mode, hasProvider: true,
             systemVPN: prov is SystemVPNProvider, directFailureStatus: directFailureStatus)
+        // The country can only turn a detour into "direct", so a channel that plays directly never waits for it.
+        if RegionRoutingPolicy.decide(input).route != .direct {
+            input.currentCountry = await country.current()
+            // A refusal in the channel's own country: the remembered country may be wrong.
+            if let directFailureStatus, RegionRoutingPolicy.refusals.contains(directFailureStatus),
+               let known = input.currentCountry, normalizedCountryCode(known) == normalizedCountryCode(rawCountry) {
+                input.currentCountry = await country.current(maxAge: 5)
+            }
+        }
         guard isCurrentRoute(generation) else { return canceled() }
         let decision = RegionRoutingPolicy.decide(input)
         guard decision.route != .direct else {
@@ -118,7 +143,7 @@ public final class RegionRouter: @unchecked Sendable {
                 return (stream.url, RouteDecision(route: decision.route, reason: decision.reason,
                     failure: "No server for \(RegionRoutingPolicy.countryName(cc)) from \(prov.displayName)"))
             }
-            let url = try relayURL(for: stream, config: cfg, forCasting: forCasting, generation: generation)
+            let url = try relayURL(for: stream, config: cfg, country: cc, forCasting: forCasting, generation: generation)
             return (url, decision)
         } catch {
             if error as? RoutingError == .castRelayUnavailable {
@@ -135,8 +160,18 @@ public final class RegionRouter: @unchecked Sendable {
                 case .noCredentials: failure = "Not available in your region"
                 }
             } else { failure = "Not available in your region" }
-            return (stream.url, RouteDecision(route: decision.route, reason: decision.reason, failure: failure))
+            let mayPass: Bool
+            switch error {
+            case NordProxyError.unknownCountry, NordProxyError.noServers, NordProxyError.noCredentials, is RegionProviderError: mayPass = false
+            default: mayPass = true
+            }
+            return (stream.url, RouteDecision(route: decision.route, reason: decision.reason, failure: failure, failureMayPass: mayPass))
         }
+    }
+
+    /// A command-driven VPN keeps the known country: there the app's own tunnel changes the network.
+    public func networkChanged() {
+        if provider is SystemVPNProvider { country.forgetFailure() } else { country.forget() }
     }
 
     public func shutdown() async {
@@ -154,6 +189,13 @@ public final class RegionRouter: @unchecked Sendable {
         lock.withLock { relay?.recoverPlayback(after: error) ?? false }
     }
 
+    /// The channel failed or was reloaded on the current region server: the next route tries the others first.
+    public func serverFailed() {
+        if let server = lock.withLock({ server }) { provider?.serverFailed(server.config, for: server.country) }
+    }
+
+    public func playedWell() { lock.withLock { relay?.playedWell() } }
+
     private func beginRoute(forCasting: Bool) -> UInt64? {
         lock.withLock {
             guard !Task.isCancelled else { return nil }
@@ -169,12 +211,13 @@ public final class RegionRouter: @unchecked Sendable {
         lock.withLock { !Task.isCancelled && routeGeneration == generation }
     }
 
-    private func relayURL(for stream: StreamSource, config: ProxyConfig, forCasting: Bool, generation: UInt64) throws -> URL {
+    private func relayURL(for stream: StreamSource, config: ProxyConfig, country: String, forCasting: Bool, generation: UInt64) throws -> URL {
         try lock.withLock {
             guard !Task.isCancelled, routeGeneration == generation else { throw CancellationError() }
             let existing = relay
             let r = try existing ?? makeRelay(config, stream.httpHeaders)
             relay = r
+            server = (config, country)
             existing?.reconfigure(config: config, headers: stream.httpHeaders)
             defer { scheduleIdleStopLocked() }
             let url: URL
@@ -244,6 +287,7 @@ public final class RegionRouter: @unchecked Sendable {
         idleTask = nil
         relay?.stop()
         relay = nil
+        server = nil
     }
 
     public func stop() {

@@ -155,7 +155,17 @@ public final class NordProxyDirectory: @unchecked Sendable {
         return list
     }
 
-    /// Drops the cached server list for a country (call when a proxy stopped working mid-play).
+    /// Moves a server to the end of its country's list (call when a channel failed or was reloaded on it).
+    func moveToEnd(_ host: String, for countryCode: String) {
+        let code = nordCountryCode(countryCode)
+        lock.withLock {
+            guard var list = servers[code]?.list, let index = list.firstIndex(where: { $0.host == host }) else { return }
+            list.append(list.remove(at: index))
+            servers[code]?.list = list
+        }
+    }
+
+    /// Drops the cached server list for a country.
     public func invalidate(_ countryCode: String) {
         lock.withLock { servers[nordCountryCode(countryCode)] = nil }
     }
@@ -184,4 +194,5 @@ public struct NordProxyProvider: RegionProxyProvider {
         catch NordProxyError.unknownCountry { return nil }
     }
     public func supportedCountries() async throws -> [String] { try await directory.countryMap().keys.sorted() }
+    public func serverFailed(_ server: ProxyConfig, for countryCode: String) { directory.moveToEnd(server.host, for: countryCode) }
 }

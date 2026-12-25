@@ -10,6 +10,7 @@ final class RegionSettingsIntegration {
     private(set) var store: RegionSettingsStore?
     private(set) var controller: SettingsWindowController?
     private var generation = 0
+    private var savingOverride = false
     init(model: AppModel, dataDirectory: URL, credentialsFile: URL? = nil) {
         self.model = model
         self.dataDirectory = dataDirectory
@@ -19,7 +20,10 @@ final class RegionSettingsIntegration {
         })
         if let store { install(store) }
         model.onRoutingOverride = { [weak self] channel, mode in
-            try? self?.store?.updateOverride(channelID: channel, mode: mode)
+            guard let self, let store = self.store, store.routingSettings.channelOverrides[channel] != mode else { return }
+            self.savingOverride = true
+            defer { self.savingOverride = false }
+            try? store.updateOverride(channelID: channel, mode: mode)
         }
     }
 
@@ -39,6 +43,7 @@ final class RegionSettingsIntegration {
     }
 
     private func changed(_ store: RegionSettingsStore) {
+        if savingOverride { model.applyChannelOverrides(store.routingSettings); return }
         generation += 1
         let expected = generation
         model.regionRouter.stop()

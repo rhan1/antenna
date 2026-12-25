@@ -181,6 +181,13 @@ class AntennaPlayer(
         applyAction(PlaybackPolicy.decide(router.decide(channel, availability(channel), null).route, null, FailureKind.NONE, index, channel.streams.size, 0))
     }
 
+    /** Starts [channel] again because the owner asked for it: not on the same region server. */
+    fun reload(channel: Channel) {
+        if (released) return
+        if (proxy != null && state.value.channel?.id == channel.id) country?.let(router::invalidate)
+        play(channel)
+    }
+
     private fun resetQuality() {
         capHeight = null
         tileCaps.resetDecoder()
@@ -253,8 +260,10 @@ class AntennaPlayer(
         val requestGeneration = generation
         routeJob?.cancel()
         routeJob = scope.launch {
-            val found = try { withContext(parts.io) { router.proxyFor(cc) } } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
+            var mayPass = false
+            val found = try { withContext(parts.io) { router.proxyFor(cc) } } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { mayPass = e is java.io.IOException; null }
             if (requestGeneration != generation) return@launch
+            if (mayPass) { delay(PlaybackPolicy.RETRY_DELAY); nextAfterRoute(); return@launch }
             if (found == null) { refused.clear(); routedAttempts = 2; nextAfterRoute(); return@launch }
             proxy = found
             try { startStream(router.httpClientFor(found)) } catch (_: Exception) { routedFailure() }

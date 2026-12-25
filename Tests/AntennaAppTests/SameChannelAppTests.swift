@@ -26,7 +26,7 @@ final class SameChannelAppTests: XCTestCase {
         XCTAssertTrue(player.player.currentItem === item)
 
         // A changed routing choice still reloads it.
-        model.setRoutingOverride(.off, channelID: "news")
+        model.setRoutingOverride(.always, channelID: "news")
         XCTAssertEqual(player.playSessionCount, 2)
 
         // Stopped: choosing it starts it again.

@@ -32,6 +32,37 @@ class NordDirectoryTest {
         assertEquals("us12948.proxy.nordvpn.com", directory.proxyFor("US", "user-example", "pass-example").host)
         server.shutdown(); dir.deleteRecursively(); Unit
     }
+    // playback-19
+    @Test fun onlyAPassingFailureIsAnIOException() = runBlocking {
+        val server = MockWebServer(); server.start(); val dir = Files.createTempDirectory("nord-test").toFile()
+        val countries = javaClass.getResource("/routing/nord-countries.json")!!.readText()
+        val servers = javaClass.getResource("/routing/nord-recommendations.json")!!.readText()
+        var connects = false
+        val directory = NordProxyDirectory(dir, baseUrl = server.url("/").toString(), connectCheck = { _, _ -> connects })
+        suspend fun failure(country: String = "US", login: String? = "user-example") = runCatching { directory.proxyFor(country, login, "pass-example") }.exceptionOrNull()
+        server.enqueue(MockResponse().setResponseCode(503))
+        assertTrue("service down", failure() is java.io.IOException)
+        server.enqueue(MockResponse().setBody(countries)); server.enqueue(MockResponse().setBody(servers))
+        assertTrue("no server connects", failure() is java.io.IOException)
+        assertFalse("no login", failure(login = null) is java.io.IOException)
+        assertFalse("unknown country", failure("XX") is java.io.IOException)
+        server.enqueue(MockResponse().setBody("[]"))
+        assertFalse("no server in the country", failure() is java.io.IOException)
+        connects = true; server.enqueue(MockResponse().setBody(servers))
+        assertNull("and it recovers", failure())
+        server.shutdown(); dir.deleteRecursively(); Unit
+    }
+    // playback-18
+    @Test fun aFailedServerGoesToTheEndOfTheList() = runBlocking {
+        val server = MockWebServer(); server.start(); val dir = Files.createTempDirectory("nord-test").toFile()
+        server.enqueue(MockResponse().setBody(javaClass.getResource("/routing/nord-countries.json")!!.readText()))
+        repeat(3) { server.enqueue(MockResponse().setBody(javaClass.getResource("/routing/nord-recommendations.json")!!.readText())) }
+        val directory = NordProxyDirectory(dir, baseUrl = server.url("/").toString(), connectCheck = { _, _ -> true })
+        val hosts = List(3) { directory.proxyFor("US", "user-example", "pass-example").host.also { directory.invalidate("US") } }
+        assertEquals(listOf("us12948.proxy.nordvpn.com", "us40.proxy.nordvpn.com", "us12948.proxy.nordvpn.com"), hosts)
+        assertEquals("the list itself is kept", 2, server.requestCount)
+        server.shutdown(); dir.deleteRecursively(); Unit
+    }
     @Test fun missingCredentialsAndUnreachableFail() = runBlocking {
         val server = MockWebServer(); server.start(); val dir = Files.createTempDirectory("nord-test").toFile()
         val directory = NordProxyDirectory(dir, baseUrl = server.url("/").toString(), connectCheck = { _, _ -> false })
