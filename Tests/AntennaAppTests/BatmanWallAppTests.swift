@@ -646,4 +646,22 @@ final class BatmanWallAppTests: XCTestCase {
         XCTAssertEqual(player.phase, .unavailable, "a dead channel shows its Reload button again")
         XCTAssertTrue(player.showsReloadButton)
     }
+
+    func testWallOpensAgainRightAfterLeaving() async throws {
+        Offscreen.size = CGSize(width: 600, height: 400)
+        let news = testChannel("news", server.url("news"))
+        let (model, ctrl, _) = makeController(channels: [news])
+        model.play(news)
+        let playing = await waitUntil { model.playerController.isPlaying && model.playerController.phase == .playing(stream: 0) }
+        XCTAssertTrue(playing)
+        ctrl.enter()
+        XCTAssertTrue(ctrl.isActive)
+        server.setHang("news", true) // the normal channel does not come back by itself
+        ctrl.exit()
+        XCTAssertFalse(ctrl.isActive)
+        ctrl.enter()
+        XCTAssertTrue(ctrl.isActive, "Cmd-B right after leaving is ignored")
+        ctrl.exit()
+        server.setHang("news", false)
+    }
 }

@@ -214,7 +214,8 @@ final class BatmanController: NSObject {
     func toggle() { if isActive { exit() } else { enter() } }
 
     func enter() {
-        guard !isActive, restorationTask == nil else { return }
+        guard !isActive else { return }
+        restorationTask?.cancel(); restorationTask = nil
         // First return the docked picture / full-screen player through their existing paths.
         // The snapshot is of the restored normal player, before suspension or wall creation.
         prepareEntry()
@@ -322,14 +323,16 @@ final class BatmanController: NSObject {
         else { normalWindow.makeKeyAndOrderFront(nil) }
         normalWindow.makeFirstResponder(normalRoot)
         onChange()
+        guard options.isSelfTest else { return }
         restorationTask = Task { [weak self] in
             guard let self, let before = self.before else { return }
             let deadline = Date().addingTimeInterval(20) // a 4K (libmpv) restart can take over 10 s
             var after = BatmanNormalPlayerState(window: self.normalWindow, model: self.model)
-            while after.playing != before.playing && Date() < deadline {
+            while after.playing != before.playing && Date() < deadline && !Task.isCancelled {
                 try? await Task.sleep(for: .milliseconds(100))
                 after = BatmanNormalPlayerState(window: self.normalWindow, model: self.model)
             }
+            guard !Task.isCancelled else { return }
             self.proof.snapshot["normalPlayerAfter"] = after.fields
             self.proof.snapshot["normalPlayerRestored"] = before.matches(after)
             self.restorationTask = nil
