@@ -676,7 +676,7 @@ final class PlaybackAppTests: XCTestCase {
             engine.load(StreamSource(url: server.fourKURL("tv"), quality: "2160p"))
             let playing = await waitUntil(10) { engine.snapshot.secondsAdvanced > 0.5 }
             XCTAssertTrue(playing, "\(engine.snapshot)")
-            XCTAssertEqual(engine.snapshot.numericStats["containerFps"] != nil, selfTest)
+            XCTAssertEqual(engine.snapshot.numericStats["droppedFrames"] != nil, selfTest)
         }
     }
 
