@@ -21,8 +21,8 @@ final class QuickSwitchAppTests: XCTestCase {
 
     private let channels = ["Alpha", "Bravo"].map { Channel(id: $0, name: $0, streams: [StreamSource(url: deadURL)]) }
 
-    private func makeSwitcher(_ model: AppModel) {
-        switcher = QuickSwitchController(model: model, nowTitle: { _ in nil }, flag: { _ in "" }, openGuide: {})
+    private func makeSwitcher(_ model: AppModel, dataDir: URL? = nil) {
+        switcher = QuickSwitchController(model: model, nowTitle: { _ in nil }, flag: { _ in "" }, openGuide: {}, dataDir: dataDir)
         switcher.uptime = { [clock] in clock.now }
         switcher.runLater = { [clock] in clock.schedule(after: $0, $1) }
     }
@@ -70,5 +70,48 @@ final class QuickSwitchAppTests: XCTestCase {
         await settle()
         switcher.close()
         XCTAssertEqual(clock.pending, 0, "closing left a search waiting")
+    }
+
+    private var korean: Catalog {
+        Catalog(channels: [Channel(id: "k1", name: "Arirang", country: "KR", streams: [StreamSource(url: deadURL)]),
+                           Channel(id: "other", name: "Bravo", streams: [StreamSource(url: deadURL)])],
+                countries: [CatalogCountry(code: "KR", name: "South Korea", flag: "")])
+    }
+
+    private var koreanDirectory: DirectoryData {
+        var details = ChannelDetails()
+        details.network = "Kbroad"
+        details.city = "Seoul"
+        details.languages = [DirectoryNamedCode(code: "kor", name: "Korean")]
+        return DirectoryData(details: ["k1": details], fetchedAt: Date())
+    }
+
+    func testSearchUsesTheSavedDirectoryBeforeTheGuideWasOpened() async throws {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        try encoder.encode(koreanDirectory).write(to: sandbox.folder.appendingPathComponent("directory.json"))
+        let model = sandbox.makeModel()
+        model.setCatalogForTesting(korean)
+        makeSwitcher(model, dataDir: sandbox.folder)
+        switcher.show(on: nil)
+        switcher.setQueryForTesting("korean")
+        clock.advance(by: 2)
+        let found = await waitUntil(5) {
+            clock.advance(by: 1)
+            return switcher.resultNames == ["Arirang"]
+        }
+        XCTAssertTrue(found, "\(switcher.resultNames)")
+    }
+
+    func testSearchFindsCountryNetworkCityAndLanguageAsTheGuideDoes() {
+        let model = sandbox.makeModel()
+        model.setCatalogForTesting(korean)
+        model.availabilityDetails = koreanDirectory
+        makeSwitcher(model)
+        switcher.show(on: nil)
+        for query in ["south korea", "kbroad", "seoul", "korean"] {
+            switcher.setQueryForTesting(query)
+            XCTAssertEqual(switcher.resultNames, ["Arirang"], query)
+        }
     }
 }

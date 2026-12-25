@@ -51,14 +51,20 @@ final class QuickSwitchController: NSObject, NSWindowDelegate, NSTextFieldDelega
     var runLater: (TimeInterval, DispatchWorkItem) -> Void = { DispatchQueue.main.asyncAfter(deadline: .now() + $0, execute: $1) }
     private var lastRefresh: TimeInterval?
     private var pendingRefresh: DispatchWorkItem?
+    private let dataDir: URL?
+    /// The guide's saved directory, read off the main thread while the guide has not loaded one yet.
+    private var savedDirectory: DirectoryData?
+    private var directoryLoad: Task<Void, Never>?
+    private var searchWords: (directoryDate: Date?, words: [String: [String]])?
     private let width: CGFloat = 520
     private let headerHeight: CGFloat = 50
     private let rowHeight: CGFloat = 48
     private let footerHeight: CGFloat = 35
     private let accent = NSColor(srgbRed: 46/255, green: 184/255, blue: 176/255, alpha: 1)
 
-    init(model: AppModel, nowTitle: @escaping (Channel) -> String?, flag: @escaping (String) -> String, openGuide: @escaping () -> Void) {
+    init(model: AppModel, nowTitle: @escaping (Channel) -> String?, flag: @escaping (String) -> String, openGuide: @escaping () -> Void, dataDir: URL? = nil) {
         self.model = model
+        self.dataDir = dataDir
         self.nowTitle = nowTitle
         self.flag = flag
         self.openGuide = openGuide
@@ -98,7 +104,7 @@ final class QuickSwitchController: NSObject, NSWindowDelegate, NSTextFieldDelega
         scroll.documentView = rowsView
         background.addSubview(scroll)
         model.$catalog.dropFirst().sink { [weak self] _ in
-            DispatchQueue.main.async { self?.liveUpdate() }
+            DispatchQueue.main.async { self?.searchWords = nil; self?.liveUpdate() }
         }.store(in: &cancellables)
         model.$availability.dropFirst().sink { [weak self] _ in
             DispatchQueue.main.async { self?.liveUpdate() }
@@ -122,6 +128,7 @@ final class QuickSwitchController: NSObject, NSWindowDelegate, NSTextFieldDelega
         field.stringValue = ""
         results = []
         selected = 0
+        loadSavedDirectory()
         refresh()
         panel.level = level
         if Offscreen.isOn { panel.orderFrontRegardless() } else { panel.makeKeyAndOrderFront(nil) }
@@ -159,6 +166,31 @@ final class QuickSwitchController: NSObject, NSWindowDelegate, NSTextFieldDelega
         runLater(wait, work)
     }
 
+    private func loadSavedDirectory() {
+        guard let dataDir, model.availabilityDetails == nil, savedDirectory == nil, directoryLoad == nil else { return }
+        directoryLoad = Task { [weak self] in
+            let saved = await Task.detached { DirectoryStore(cacheDirectory: dataDir, fetcher: FailingFetcher()).loadCached() }.value
+            guard let self else { return }
+            self.directoryLoad = nil
+            self.savedDirectory = saved
+            if saved != nil { self.liveUpdate() }
+        }
+    }
+
+    private func extraSearchWords() -> [String: [String]] {
+        guard !field.stringValue.isEmpty else { return [:] }
+        let directory = model.availabilityDetails ?? savedDirectory
+        if let cached = searchWords, cached.directoryDate == directory?.fetchedAt { return cached.words }
+        let countries = Dictionary(model.catalog.countries.map { ($0.code, $0.name) }, uniquingKeysWith: { a, _ in a })
+        var words: [String: [String]] = [:]
+        for channel in model.catalog.channels {
+            let code = channel.country ?? ""
+            words[channel.id] = GuideModel.searchWords(country: countries[code] ?? code, detail: directory?.details[channel.id])
+        }
+        searchWords = (directory?.fetchedAt, words)
+        return words
+    }
+
     private func refresh() {
         pendingRefresh?.cancel()
         pendingRefresh = nil
@@ -169,7 +201,8 @@ final class QuickSwitchController: NSObject, NSWindowDelegate, NSTextFieldDelega
             guard let minimum = qualityMinimum else { return true }
             return effectiveLines(channel, verified: model.availability.verifiedLines(for: channel)) >= minimum
         }
-        results = PopularityRanking.rank(candidates, query: field.stringValue, context: model.popularityContext(), limit: 50)
+        results = PopularityRanking.rank(candidates, query: field.stringValue, context: model.popularityContext(),
+                                         additionalSearchFields: extraSearchWords(), limit: 50)
         if let previousID, let index = results.firstIndex(where: { $0.id == previousID }) { selected = index }
         else { selected = min(selected, max(0, results.count - 1)) }
         render()

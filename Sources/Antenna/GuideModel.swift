@@ -97,6 +97,11 @@ final class GuideModel: ObservableObject {
         }
     }
 
+    /// What a search finds a channel by besides its own record; the guide and Quick Switch use the same words.
+    static func searchWords(country: String, detail: ChannelDetails?) -> [String] {
+        [country, detail?.network ?? "", detail?.city ?? ""] + (detail?.languages.map(\.name) ?? [])
+    }
+
     /// `guide-map.json` ships in the app's Resources; `swift run` builds fall back to the repo copy.
     static func guideMapURL() -> URL? {
         if let u = Bundle.main.url(forResource: "guide-map", withExtension: "json") { return u }
@@ -271,7 +276,7 @@ final class GuideModel: ObservableObject {
             var extra: [String: [String]] = [:]
             for row in rows {
                 let detail = data.details[row.id]
-                extra[row.id] = [countryName(row.country ?? ""), detail?.network ?? "", detail?.city ?? ""] + (detail?.languages.map(\.name) ?? [])
+                extra[row.id] = Self.searchWords(country: countryName(row.country ?? ""), detail: detail)
             }
             rows = PopularityRanking.rank(rows, query: filter.searchText, context: rankingContext, additionalSearchFields: extra)
         } else {
