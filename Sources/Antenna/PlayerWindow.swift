@@ -200,7 +200,8 @@ final class PlayerRootView: NSView {
         let overPicture = videoView.showsPicture
         if unavailableHost.rootView.overPicture != overPicture { unavailableHost.rootView.overPicture = overPicture }
         let safe = isPlayerFullScreen ? FullScreenLayout.safeRect(in: bounds, insets: fullScreenSafeInsets) : bounds
-        let safePointer = pointer.map { CGPoint(x: $0.x - safe.minX, y: $0.y - safe.minY) }
+        // The strip beside the notch lies above the safe area and belongs to the bar.
+        let safePointer = pointer.map { CGPoint(x: $0.x - safe.minX, y: max(0, $0.y - safe.minY)) }
         let wantBar = !isDocked && pointerInside && HoverZone.showsBar(at: safePointer, in: safe.size)
         overlayState.barShown = wantBar
         barHost.isHidden = isDocked // a see-through bar still takes clicks
