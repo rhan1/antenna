@@ -282,11 +282,16 @@ final class QuickSwitchController: NSObject, NSWindowDelegate, NSTextFieldDelega
         logo.addSubview(monogram)
         row.addSubview(logo)
         if let url = channel.logoURL {
-            if let image = model.logos.cached(url) { logo.image = image; monogram.isHidden = true }
+            if let image = model.logos.cached(url) {
+                logo.image = image
+                logo.layer?.backgroundColor = model.logos.quickSwitchSquare(for: url).cgColor
+                monogram.isHidden = true
+            }
             else {
                 Task { [weak logo, weak monogram, weak self] in
                     guard let self, let image = await self.model.logos.image(for: url), let logo else { return }
                     logo.image = image
+                    logo.layer?.backgroundColor = self.model.logos.quickSwitchSquare(for: url).cgColor
                     monogram?.isHidden = true
                 }
             }

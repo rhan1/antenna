@@ -459,7 +459,7 @@ final class GuideGridView: NSView {
             ((fav ? "★" : "☆") as NSString).draw(at: NSPoint(x: 12, y: top + 16), withAttributes: fav ? Self.starOn : Self.starOff)
             let logoRect = NSRect(x: 38, y: top + 10, width: 32, height: 32)
             if let url = c.logoURL, let img = app.logos.cached(url) {
-                NSColor(white: 1, alpha: 0.92).setFill()
+                app.logos.guideSquare(for: url).setFill()
                 NSBezierPath(roundedRect: logoRect, xRadius: 6, yRadius: 6).fill()
                 img.draw(in: Self.aspectFit(img.size, in: logoRect.insetBy(dx: 3, dy: 3)), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
             } else {
