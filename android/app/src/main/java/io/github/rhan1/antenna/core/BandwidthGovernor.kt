@@ -15,6 +15,7 @@ class BandwidthGovernor(tileCount: Int) {
     private val focusTimes = MutableList<Long?>(tileCount.coerceAtLeast(0)) { null }
     private var mostRecentFocus: Int? = null
     private var lastStall: Long? = null
+    private val recentStalls = mutableMapOf<Int, Long>()
     private var lastStepDown: Long? = null
     private var lastStepUp: Long? = null
 
@@ -25,8 +26,12 @@ class BandwidthGovernor(tileCount: Int) {
     fun noteStall(tile: Int, atMs: Long): List<Int> {
         if (tile !in mutableLevels.indices) return emptyList()
         mutableStalls[tile]++; lastStall = atMs
+        recentStalls[tile] = atMs
         if (lastStepDown?.let { atMs - it < STEP_DOWN_SPACING_MS } == true) return emptyList()
-        val victim = mutableLevels.indices.filter { it != exempt && it != mostRecentFocus && mutableLevels[it] < LADDER.lastIndex }
+        val shared = recentStalls.any { (index, time) -> index != tile && atMs - time < RECOVERY_MS }
+        val victim = mutableLevels.indices.filter {
+            (shared || it == tile) && it != exempt && it != mostRecentFocus && mutableLevels[it] < LADDER.lastIndex
+        }
             .minWithOrNull(compareBy<Int> { focusTimes[it] != null }.thenBy { focusTimes[it] }.thenByDescending { it }) ?: return emptyList()
         mutableLevels[victim]++; lastStepDown = atMs
         return listOf(victim)
@@ -43,6 +48,7 @@ class BandwidthGovernor(tileCount: Int) {
     fun resize(tileCount: Int) {
         val count = tileCount.coerceAtLeast(0)
         if (count < mutableLevels.size) {
+            recentStalls.keys.removeAll { it >= count }
             while (mutableLevels.size > count) { mutableLevels.removeAt(mutableLevels.lastIndex); mutableStalls.removeAt(mutableStalls.lastIndex); focusTimes.removeAt(focusTimes.lastIndex) }
             if (mostRecentFocus?.let { it >= count } == true) mostRecentFocus = focusTimes.indices.filter { focusTimes[it] != null }.maxByOrNull { focusTimes[it]!! }
         } else while (mutableLevels.size < count) { mutableLevels.add(0); mutableStalls.add(0); focusTimes.add(null) }

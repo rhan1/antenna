@@ -86,14 +86,14 @@ public enum BatmanLineup {
 
     /// Session replacements: the slot's own country first, then countries not yet on the wall (in wall order,
     /// so spare big-screen countries come next), then second channels of countries already shown.
-    /// Never repeats an occupied or exhausted channel variant.
-    public static func replacementEntries(region: String, excluding: [String]) -> [BatmanLineupEntry] {
+    /// Exclude every variant of occupied channels, but only the failed listings.
+    public static func replacementEntries(region: String, excluding: [String], failed: Set<String> = []) -> [BatmanLineupEntry] {
         func isExcluded(_ entry: BatmanLineupEntry) -> Bool { excluding.contains { sameChannel($0, entry.id) } }
         let shown = Set(defaultEntries.filter(isExcluded).map(\.region))
         let others = defaultEntries.filter { $0.region != region }
         let ordered = defaultEntries.filter { $0.region == region }
             + others.filter { !shown.contains($0.region) } + others.filter { shown.contains($0.region) }
-        return ordered.filter { !isExcluded($0) }
+        return ordered.filter { !failed.contains($0.id) && !isExcluded($0) }
     }
 
     public static func resolve(count: Int, entries: [BatmanLineupEntry] = defaultEntries, overrides: [Int: String] = [:],

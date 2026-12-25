@@ -42,12 +42,12 @@ class TileStallTrackerTest {
         tracker.onPlayingChanged(true)
         assertTrue(tracker.onBuffering(true))
         governor.noteStall(0, 1_000).forEach { caps[it] = governor.cap(it) }
-        assertEquals(3_000_000L, caps[1])
+        assertEquals(3_000_000L, caps[0])
         assertTrue(governor.tick(60_999).isEmpty())
-        assertEquals(3_000_000L, caps[1])
+        assertEquals(3_000_000L, caps[0])
         val recovered = governor.tick(61_000)
-        assertEquals(listOf(1), recovered)
+        assertEquals(listOf(0), recovered)
         recovered.forEach { caps[it] = governor.cap(it) }
-        assertEquals(0L, caps[1])
+        assertEquals(0L, caps[0])
     }
 }

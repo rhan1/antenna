@@ -16,6 +16,15 @@ final class ControllableHLS: @unchecked Sendable {
     private var log: [String] = []
     private var held: [NWConnection] = []
     private var _offline = false
+    private var heldMedia = Set<String>()
+
+    func holdMedia(_ names: Set<String>) {
+        lock.withLock { heldMedia = names }
+    }
+
+    func requestedMedia(_ name: String) -> Bool {
+        lock.withLock { log.contains { $0.hasPrefix("/\(name)/") && !$0.hasSuffix(".m3u8") } }
+    }
     private var _holdAfterFirst = Set<String>()
     private var _httpErrors: [String: Int] = [:]
 
@@ -113,6 +122,10 @@ final class ControllableHLS: @unchecked Sendable {
             return (_offline, _holdAfterFirst.contains(streamName), _httpErrors[streamName])
         }
         if state.offline { connection.cancel(); return }
+        if fileName != "index.m3u8", lock.withLock({ heldMedia.contains(streamName) }) {
+            lock.withLock { held.append(connection) }
+            return
+        }
         if let code = state.errorCode {
             let head = "HTTP/1.1 \(code) Error\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
             connection.send(content: Data(head.utf8), completion: .contentProcessed { _ in connection.cancel() })
@@ -248,10 +261,11 @@ final class BatmanWallAppTests: XCTestCase {
             ctrl2.tiles.count == 20 && ctrl2.tiles.allSatisfy { $0.channel != nil }
         }
         XCTAssertTrue(ready2)
-        // Simulate France 24 exhausting on tile 4 -> auto-replaced by Franceinfo.
+        // Simulate France 24 exhausting on tile 4 -> try the French listing.
         ctrl2.tiles[4].onExhausted?(4)
-        let autoReplaced = await waitUntil(15) { ctrl2.tiles[4].channel?.id == "Franceinfo.fr@SD" }
-        XCTAssertTrue(autoReplaced, "tile 4 expected Franceinfo.fr@SD, got \(ctrl2.tiles[4].channel?.id ?? "")")
+        let autoReplaced = await waitUntil(15) { ctrl2.tiles[4].channel?.id != "France24.fr@English" }
+        XCTAssertTrue(autoReplaced)
+        XCTAssertEqual(ctrl2.tiles[4].channel?.id, "France24.fr@French")
 
         // Trigger a second resolveLineup pass by swapping tile 0.
         ctrl2.showQuickSwitch(for: 0)
@@ -260,11 +274,87 @@ final class BatmanWallAppTests: XCTestCase {
         let swapped0 = await waitUntil(15) { ctrl2.tiles[0].channel?.id == custom.id }
         XCTAssertTrue(swapped0)
         let afterIDs = ctrl2.tiles.map { $0.channel?.id ?? "" }
-        XCTAssertEqual(afterIDs[4], "Franceinfo.fr@SD", "session replacement must stay at tile 4")
+        XCTAssertEqual(afterIDs[4], "France24.fr@French", "session replacement must stay at tile 4")
         XCTAssertEqual(afterIDs[5], "tagesschau24.de@SD", "tile 5 must stay Germany")
         XCTAssertEqual(afterIDs[19], "ABCNews.au@Sydney", "Australia must stay at tile 19")
-        XCTAssertFalse(afterIDs.contains { BatmanLineup.sameChannel($0, "France24.fr@English") },
-                       "failed channel France24.fr must not return on a later resolve pass")
+        XCTAssertFalse(afterIDs.contains("France24.fr@English"),
+                       "failed listing France24.fr@English must not return on a later resolve pass")
+    }
+
+    func testOpeningAndReplacementUseFirstWorkingAddress() async throws {
+        let hls = try await ControllableHLS.start(copying: server)
+        ctrlServer = hls
+        Offscreen.size = CGSize(width: 600, height: 400)
+        hls.setHTTPError("bad", code: 503)
+        hls.setHTTPError("blocked", code: 403)
+        let channels = defaultCatalog { id in
+            switch id {
+            case "ImagenTV.mx@SD": return [hls.url("bad"), hls.url("blocked"), hls.url("good"), hls.url("unused")]
+            case "SkyNews.ie@SD": return [hls.url("primary"), hls.url("backup")]
+            default: return [hls.url(id)]
+            }
+        }
+        let (_, ctrl, _) = makeController(channels: channels)
+        ctrl.enter()
+        let ready = await waitUntil(10) { ctrl.tiles.count == 4 && ctrl.tiles.allSatisfy { $0.channel != nil } }
+        XCTAssertTrue(ready)
+        XCTAssertEqual(ctrl.tiles[1].channel?.id, "ImagenTV.mx@SD")
+        XCTAssertGreaterThan(hls.playlistRequests("good"), 0)
+        XCTAssertEqual(hls.playlistRequests("unused"), 0)
+        XCTAssertEqual(hls.playlistRequests("backup"), 0)
+        hls.setHTTPError("primary", code: 404)
+        ctrl.tiles[3].onExhausted?(3)
+        let changed = await waitUntil(10) { ctrl.tiles[3].channel?.id != "BBCNews.uk@NorthAmerica" }
+        XCTAssertTrue(changed)
+        XCTAssertEqual(ctrl.tiles[3].channel?.id, "SkyNews.ie@SD")
+        let playing = await waitUntil(10) { [1, 3].allSatisfy { ctrl.tiles[$0].player.timeControlStatus == .playing } }
+        XCTAssertTrue(playing)
+        XCTAssertGreaterThan(hls.playlistRequests("backup"), 0)
+        XCTAssertEqual(hls.playlistRequests("bad"), 1)
+        XCTAssertEqual(hls.playlistRequests("blocked"), 1)
+        XCTAssertEqual(hls.playlistRequests("primary"), 2)
+    }
+
+    func testStartupBudgetAndRememberedPlayingAddress() async throws {
+        let hls = try await ControllableHLS.start(copying: server)
+        ctrlServer = hls
+        Offscreen.size = CGSize(width: 600, height: 400)
+        hls.holdMedia(["hang1", "hang2", "hang3", "slow"])
+        let channels = defaultCatalog { id in
+            switch id {
+            case "ImagenTV.mx@SD": return ["hang1", "hang2", "hang3"].map { hls.url($0) }
+            case "RecordNews.br@SD": return [hls.url("slow"), hls.url("plays")]
+            default: return [hls.url(id)]
+            }
+        }
+        let (_, ctrl, _) = makeController(channels: channels, useFakeClock: true)
+        ctrl.enter()
+        let waiting = await waitUntil(10) { hls.requestedMedia("hang1") && hls.requestedMedia("slow") }
+        XCTAssertTrue(waiting)
+        sandbox.clock.advance(by: 20)
+        let second = await waitUntil(10) { hls.requestedMedia("hang2") && ctrl.tiles[2].isPlaying }
+        XCTAssertTrue(second)
+        sandbox.clock.advance(by: 19)
+        XCTAssertEqual(ctrl.tiles[1].channel?.id, "ImagenTV.mx@SD")
+        sandbox.clock.advance(by: 1)
+        let resolved = await waitUntil(10) {
+            ctrl.tiles[1].channel?.id != "ImagenTV.mx@SD" || hls.requestedMedia("hang3")
+        }
+        XCTAssertTrue(resolved)
+        XCTAssertEqual(ctrl.tiles[1].channel?.id, "MilenioTelevision.mx@SD")
+        XCTAssertFalse(hls.requestedMedia("hang3"))
+        XCTAssertEqual(ctrl.tiles[2].channel?.id, "RecordNews.br@SD")
+
+        _ = await ctrl.finishProof()
+        hls.holdMedia([])
+        let slow = hls.playlistRequests("slow"), plays = hls.playlistRequests("plays")
+        XCTAssertGreaterThan(slow, 0)
+        XCTAssertGreaterThan(plays, 0)
+        ctrl.enter()
+        let reopened = await waitUntil(10) { ctrl.tiles.count == 4 && ctrl.tiles[2].isPlaying }
+        XCTAssertTrue(reopened)
+        XCTAssertEqual(hls.playlistRequests("slow"), slow)
+        XCTAssertGreaterThan(hls.playlistRequests("plays"), plays)
     }
 
     func testStallRetriesSameChannelAndTriesOtherAddressesBeforeReplacing() async throws {

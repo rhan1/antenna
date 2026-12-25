@@ -12,9 +12,12 @@ final class BatmanTests: XCTestCase {
         XCTAssertFalse(entries.contains { BatmanLineup.sameChannel($0.id, "CNNInternational.us@Other") })
         // After the slot's own country: a country not yet on the wall, never a second US channel.
         XCTAssertEqual(entries.dropFirst().first?.id, "ArirangTV.kr@HD")
-        let russia = BatmanLineup.replacementEntries(region: "Russia", excluding: wall)
-        XCTAssertEqual(russia.first?.id, "360News.ru@SD")
-        XCTAssertEqual(russia.dropFirst().first?.region, "South Korea")
+        let occupied = wall.filter { $0 != "RT.ru@HD" }
+        let russia = BatmanLineup.replacementEntries(region: "Russia", excluding: occupied, failed: ["RT.ru@HD"])
+        XCTAssertEqual(russia.prefix(2).map(\.id), ["RT.ru@SD", "360News.ru@SD"])
+        XCTAssertEqual(russia.dropFirst(2).first?.region, "South Korea")
+        XCTAssertFalse(russia.contains { $0.id == "RT.ru@HD" })
+        XCTAssertEqual(BatmanLineup.replacementEntries(region: "Russia", excluding: wall).first?.id, "360News.ru@SD")
         XCTAssertEqual(russia.first(where: { $0.region == "United States" })?.id, "NBCNewsNOW.us@SD")
         XCTAssertLessThan(russia.firstIndex { $0.region == "Italy" } ?? -1, russia.firstIndex { $0.region == "United States" } ?? -1)
         // Positive controls: unused variants remain candidates until their channel is occupied/exhausted.
@@ -97,12 +100,31 @@ final class BatmanTests: XCTestCase {
         XCTAssertEqual(Set(full.map { $0.id.components(separatedBy: "@")[0] }).count, full.count)
     }
 
+    func testIsolatedStallsNeverLowerAnotherTile() {
+        let start = Date(timeIntervalSince1970: 1000)
+        var governor = BandwidthGovernor(tileCount: 20)
+        for step in 0..<4 {
+            XCTAssertEqual(governor.noteStall(2, at: start.addingTimeInterval(Double(step * 4))), [2])
+        }
+        XCTAssertEqual(governor.noteStall(2, at: start.addingTimeInterval(16)), [])
+        XCTAssertEqual(governor.cap(for: 2), 600_000)
+        XCTAssertEqual(governor.levels.filter { $0 > 0 }.count, 1)
+        XCTAssertEqual(governor.noteStall(5, at: start.addingTimeInterval(20)), [19])
+        XCTAssertEqual(governor.noteStall(5, at: start.addingTimeInterval(76)), [5])
+        governor.resize(tileCount: 4)
+        governor.resize(tileCount: 20)
+        XCTAssertEqual(governor.noteStall(1, at: start.addingTimeInterval(80)), [1])
+        governor.exempt = 1
+        XCTAssertEqual(governor.noteStall(1, at: start.addingTimeInterval(84)), [])
+        XCTAssertEqual(governor.cap(for: 1), 0)
+    }
+
     func testGovernor() {
         let start = Date(timeIntervalSince1970: 1000)
         var governor = BandwidthGovernor(tileCount: 4)
         governor.noteFocus(0, at: start)
         governor.noteFocus(1, at: start.addingTimeInterval(1))
-        XCTAssertEqual(governor.noteStall(0, at: start), [3])
+        XCTAssertEqual(governor.noteStall(3, at: start), [3])
         XCTAssertEqual(governor.noteStall(0, at: start.addingTimeInterval(1)), [])
         XCTAssertEqual(governor.noteStall(0, at: start.addingTimeInterval(2)), [])
         XCTAssertEqual(governor.levels, [0, 0, 0, 1])
