@@ -300,6 +300,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     /// Moves the live picture from the floating window into the guide (same player, same video output) and hides the floating window.
     @objc func openGuide(_ sender: Any?) {
+        batmanController?.exit("guide")
         let g = ensureGuide()
         model.refreshCatalogIfNeeded()
         Task { await model.availabilityStore.setGuideOpen(true) }
@@ -389,21 +390,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     @objc func toggleFavoriteCurrent(_ sender: Any?) {
-        if let c = model.current { model.toggleFavorite(c.id) }
+        if batmanController?.isActive != true, let c = model.current { model.toggleFavorite(c.id) }
     }
 
     @objc func playFavoriteItem(_ sender: NSMenuItem) {
         model.playFavorite(sender.tag)
+        batmanController?.exit("favorite")
         if playerWindow?.isVisible != true && guideController?.isOpen != true { showPlayerWindow(activate: true) }
     }
 
     @objc func playPinnedItem(_ sender: NSMenuItem) {
         model.playPinned(sender.tag)
+        batmanController?.exit("pin")
         if playerWindow?.isVisible != true && guideController?.isOpen != true { showPlayerWindow(activate: true) }
     }
 
     @objc func toggleMuteItem(_ sender: Any?) { model.toggleMute() }
     @objc func showSettings(_ sender: Any?) {
+        batmanController?.exit("settings")
         regionSettings?.show()
         // Full screen lies above ordinary windows: Settings on that screen would be hidden behind it.
         if fullScreenController?.isFullScreen == true, let picture = playerWindow?.frame,
@@ -413,6 +417,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     @objc func togglePlayerFullScreen(_ sender: Any?) {
+        guard batmanController?.isActive != true else { return }
         if guideController?.isOpen == true { popOutPlayer() }
         fullScreenController?.toggle()
     }
@@ -459,6 +464,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     @objc func reloadChannel(_ sender: Any?) {
+        if let wall = batmanController, wall.isActive { wall.reloadTiles(); return }
         guard !model.casting.isActive else { return }
         model.playerController.reload()
     }
@@ -466,7 +472,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     @objc func doubleSize(_ sender: Any?) { resizePlayer(to: CGSize(width: FrameRules.defaultSize.width * 2, height: FrameRules.defaultSize.height * 2)) }
 
     private func resizePlayer(to size: CGSize) {
-        guard let w = playerWindow, guideController?.isOpen != true else { return }
+        guard let w = playerWindow, guideController?.isOpen != true, batmanController?.isActive != true else { return }
         fullScreenController?.exit()
         let f = w.frame
         var sized = NSRect(x: f.minX, y: f.maxY - size.height, width: size.width, height: size.height)

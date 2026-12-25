@@ -50,7 +50,6 @@ final class BatmanController: NSObject {
     private(set) var proof = BatmanProof()
     private var displayID: NSNumber?
     private var before: BatmanNormalPlayerState?
-    private var originalChannel: Channel?
     private var screenObserver: NSObjectProtocol?
     private var governor = BandwidthGovernor(tileCount: 0)
     private var governorTimer: Timer?
@@ -80,8 +79,6 @@ final class BatmanController: NSObject {
     private weak var replacementSwitcher: QuickSwitchController?
     private var volumeObserver: AnyCancellable?
     private var normalPlaybackObserver: AnyCancellable?
-    /// The normal player tried to start while the wall was up (late launch channel, retry); resume it on exit.
-    private var resumeChannelOnExit: Channel?
     private var transcriber: BatmanTranscribing?
     private var transcriptionTask: Task<Void, Never>?
     private var transcriptionGeneration = 0
@@ -217,7 +214,8 @@ final class BatmanController: NSObject {
     func toggle() { if isActive { exit() } else { enter() } }
 
     func enter() {
-        guard !isActive, restorationTask == nil else { return }
+        guard !isActive else { return }
+        restorationTask?.cancel(); restorationTask = nil
         // First return the docked picture / full-screen player through their existing paths.
         // The snapshot is of the restored normal player, before suspension or wall creation.
         prepareEntry()
@@ -231,7 +229,6 @@ final class BatmanController: NSObject {
             return
         }
         before = BatmanNormalPlayerState(window: normalWindow, model: model)
-        originalChannel = model.current
         proof = BatmanProof()
         proof.snapshot["normalPlayerBefore"] = before?.fields ?? [:]
         savedTranscript = []; savedDiagnostics = [:]; skipped = []
@@ -248,15 +245,13 @@ final class BatmanController: NSObject {
         }
         if options.isSelfTest && options.batmanCaptions { model.prefs.batmanCaptions = true }
         if !model.casting.isActive { model.playerController.stop() }
-        resumeChannelOnExit = nil
         BatmanProof.event("enter: normal channel=\(before?.channelID ?? "") playing=\(before?.playing ?? false)")
-        // Nothing may start the normal player underneath the wall; remember the request and honor it on exit.
+        // Nothing may start the normal player underneath the wall; exit starts the current channel again.
         normalPlaybackObserver = model.playerController.$phase.dropFirst().sink { [weak self] phase in
             DispatchQueue.main.async {
                 guard let self, self.isActive, !self.model.casting.isActive else { return }
                 switch self.model.playerController.phase {
                 case .loading, .playing, .stalled:
-                    self.resumeChannelOnExit = self.model.current ?? self.resumeChannelOnExit
                     BatmanProof.event("normal player start suppressed: \(self.model.current?.id ?? "")")
                     self.model.playerController.stop()
                 default: break
@@ -320,26 +315,24 @@ final class BatmanController: NSObject {
         window = nil; root = nil
         audibleIndex = nil; enlargedIndex = nil
         governor.exempt = nil
-        if !model.casting.isActive {
-            if let before, before.playing, let channel = model.channel(id: before.channelID) ?? originalChannel {
-                model.play(channel)
-            } else if let channel = resumeChannelOnExit {
-                model.play(channel)
-            }
+        // Whatever the player did before the wall; a channel chosen on the wall may already be starting.
+        if !model.casting.isActive, !model.playerController.hasActivePlayback, let channel = model.current {
+            model.play(model.channel(id: channel.id) ?? channel)
         }
-        resumeChannelOnExit = nil
         if options.isSelfTest { normalWindow.orderFrontRegardless() }
         else { normalWindow.makeKeyAndOrderFront(nil) }
         normalWindow.makeFirstResponder(normalRoot)
         onChange()
+        guard options.isSelfTest else { return }
         restorationTask = Task { [weak self] in
             guard let self, let before = self.before else { return }
             let deadline = Date().addingTimeInterval(20) // a 4K (libmpv) restart can take over 10 s
             var after = BatmanNormalPlayerState(window: self.normalWindow, model: self.model)
-            while after.playing != before.playing && Date() < deadline {
+            while after.playing != before.playing && Date() < deadline && !Task.isCancelled {
                 try? await Task.sleep(for: .milliseconds(100))
                 after = BatmanNormalPlayerState(window: self.normalWindow, model: self.model)
             }
+            guard !Task.isCancelled else { return }
             self.proof.snapshot["normalPlayerAfter"] = after.fields
             self.proof.snapshot["normalPlayerRestored"] = before.matches(after)
             self.restorationTask = nil
@@ -580,6 +573,17 @@ final class BatmanController: NSObject {
         if let entry = BatmanLineup.defaultEntries.first(where: { $0.id == id }) { return entry.region }
         guard let country = model.channel(id: id)?.country else { return nil }
         return model.catalog.countries.first { $0.code == country }?.name
+    }
+
+    /// Reload Channel on the wall: the tile you hear and every dead tile. A tile already getting another channel is left alone.
+    func reloadTiles() {
+        guard isActive, isNetworkAvailable else { return }
+        for tile in tiles where tile.channel != nil && replacementTasks[tile.index] == nil
+            && (tile.index == audibleIndex || tile.unavailable) { tile.reload() }
+        if tiles.contains(where: { $0.unavailable && $0.channel == nil }) {
+            playableCache = playableCache.filter { $0.value.status != .dead }
+            resolveLineup()
+        }
     }
 
     private func replaceExhausted(_ index: Int) {
