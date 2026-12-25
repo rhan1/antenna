@@ -203,6 +203,7 @@ final class PlayerRootView: NSView {
         let safePointer = pointer.map { CGPoint(x: $0.x - safe.minX, y: $0.y - safe.minY) }
         let wantBar = !isDocked && pointerInside && HoverZone.showsBar(at: safePointer, in: safe.size)
         overlayState.barShown = wantBar
+        barHost.isHidden = isDocked // a see-through bar still takes clicks
         if wantBar {
             fadeWork?.cancel()
             fadeWork = nil
