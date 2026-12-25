@@ -1,11 +1,26 @@
 package io.github.rhan1.antenna.routing
 
 import io.github.rhan1.antenna.core.Channel
+import io.github.rhan1.antenna.core.NetworkPathSnapshot
 import io.github.rhan1.antenna.core.StreamAvailability
 import io.github.rhan1.antenna.core.StreamSource
 import io.github.rhan1.antenna.core.StreamStatus
+import io.github.rhan1.antenna.player.FakeEngine
+import io.github.rhan1.antenna.player.NetworkMonitor
+import io.github.rhan1.antenna.player.PlaybackStatus
 import io.github.rhan1.antenna.player.TestApplication
+import io.github.rhan1.antenna.player.httpError
+import io.github.rhan1.antenna.ui.AntennaViewModel
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestCoroutineScheduler
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.Assert.*
@@ -15,6 +30,7 @@ import org.junit.rules.TemporaryFolder
 import java.io.File
 import java.util.concurrent.TimeUnit
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class AppStreamRouterCountryTest {
     @get:Rule val folder = TemporaryFolder()
 
@@ -26,6 +42,112 @@ class AppStreamRouterCountryTest {
     private val usChannel = Channel("us-news", "US News", country = "US", streams = listOf(StreamSource("http://example.com/a.m3u8")))
     private val blocked = listOf(StreamAvailability(StreamStatus.BLOCKED))
     private val ok = listOf(StreamAvailability(StreamStatus.OK))
+
+    private val clock = TestCoroutineScheduler()
+    private val lookups = TestCoroutineScheduler()
+    private lateinit var engine: FakeEngine
+    private lateinit var pathChanged: (NetworkPathSnapshot) -> Unit
+    private val wifi = NetworkPathSnapshot(true, listOf("wifi"))
+    private val vpn = NetworkPathSnapshot(true, listOf("wifi", "vpn"))
+    private var country = "US"
+    private var requests = 0
+    private var beforeReply: () -> Unit = {}
+
+    private fun withRouting(check: (AntennaViewModel) -> Unit) {
+        engine = FakeEngine { clock.currentTime }
+        val app = TestApplication(folder.root)
+        val store = RoutingSettingsStore(File(folder.root, "custom.bin"), plain)
+        store.update { RoutingSettings(ProviderKind.CUSTOM, true, customRows = listOf(
+            CustomProxyRow("US", "127.0.0.1", 8080, ProxyScheme.HTTP))) }
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            requests++
+            val reply = country
+            beforeReply()
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1)
+                .code(200).message("OK").body(reply.toResponseBody()).build()
+        }.build()
+        val network = object : NetworkMonitor {
+            override fun start(onChange: (NetworkPathSnapshot) -> Unit) { pathChanged = onChange }
+            override fun stop() { pathChanged = {} }
+        }
+        Dispatchers.setMain(StandardTestDispatcher(clock))
+        val model = AntennaViewModel(app, network, engine.parts) {
+            AppStreamRouter(app, store, directClient = client, clock = { clock.currentTime },
+                countryDispatcher = StandardTestDispatcher(lookups))
+        }
+        try {
+            model.start()
+            pathChanged(vpn)
+            model.router.decide(usChannel, blocked, null)
+            lookups.runCurrent()
+            assertEquals(1, requests)
+            check(model)
+        } finally {
+            model.release()
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test fun networkChangesForgetTheCountryBeforeTheCacheExpires() = withRouting { model ->
+        assertEquals(Route.Direct, model.router.decide(usChannel, blocked, null).route)
+        country = "GB"
+        pathChanged(wifi)
+        assertEquals(Route.ViaProxy("US"), model.router.decide(usChannel, blocked, null).route)
+        lookups.runCurrent()
+        assertEquals(2, requests)
+        model.enterWall()
+        country = "US"
+        pathChanged(vpn)
+        model.router.decide(usChannel, blocked, null)
+        lookups.runCurrent()
+        assertEquals(Route.Direct, model.router.decide(usChannel, blocked, null).route)
+        assertEquals(3, requests)
+    }
+
+    @Test fun aReplyFromTheOldNetworkCannotRestoreItsCountry() {
+        beforeReply = { pathChanged(wifi) }
+        withRouting { model ->
+            beforeReply = {}
+            country = "GB"
+            assertEquals(Route.ViaProxy("US"), model.router.decide(usChannel, blocked, null).route)
+            lookups.runCurrent()
+            assertEquals(2, requests)
+        }
+    }
+
+    @Test fun ownCountryRefusalsWaitForTheLookupBeforeRetryingThroughTheProxy() {
+        for (status in listOf(401, 403, 451)) {
+            country = "US"
+            requests = 0
+            withRouting { model ->
+                model.play(usChannel)
+                val attempts = engine.opened.size
+                assertNull(engine.opened.last().second.proxy)
+                country = "GB"
+                engine.fails(httpError(status))
+                clock.runCurrent()
+                assertFalse("HTTP $status gave up before the lookup", model.player.state.value.status is PlaybackStatus.Unavailable)
+                assertEquals(attempts, engine.opened.size)
+                lookups.runCurrent()
+                clock.runCurrent()
+                assertEquals(2, requests)
+                assertEquals(attempts + 1, engine.opened.size)
+                assertNotNull(engine.opened.last().second.proxy)
+            }
+        }
+    }
+
+    @Test fun confirmedHomeCountrySkipsProxyOnlyAfterRechecking() = withRouting { model ->
+        model.play(usChannel)
+        engine.fails(httpError(403))
+        clock.runCurrent()
+        assertFalse("gave up before confirming the country", model.player.state.value.status is PlaybackStatus.Unavailable)
+        lookups.runCurrent()
+        clock.runCurrent()
+        assertEquals(2, requests)
+        assertEquals(1, engine.opened.size)
+        assertTrue(model.player.state.value.status is PlaybackStatus.Unavailable)
+    }
 
     @Test fun doesNotFetchLocationWhenRegionRoutingIsOff() {
         val server = MockWebServer()
