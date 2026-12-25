@@ -1,9 +1,9 @@
 import Foundation
 import Network
 
-/// An upstream HTTP(S) proxy that the relay sends its downloads through.
+/// An upstream HTTP, HTTPS or SOCKS5 proxy that the relay sends its downloads through.
 public struct ProxyConfig: Sendable, Equatable {
-    public enum Scheme: String, Sendable { case http, https }
+    public enum Scheme: String, Sendable { case http, https, socks5 }
     public var host: String
     public var port: Int
     public var username: String?
@@ -103,7 +103,8 @@ public final class ProxyRelay: @unchecked Sendable {
         sc.httpShouldSetCookies = false
         if let c = config {
             let endpoint = NWEndpoint.hostPort(host: NWEndpoint.Host(c.host), port: NWEndpoint.Port(rawValue: UInt16(c.port)) ?? 8080)
-            var pc = ProxyConfiguration(httpCONNECTProxy: endpoint, tlsOptions: c.scheme == .https ? NWProtocolTLS.Options() : nil)
+            var pc = c.scheme == .socks5 ? ProxyConfiguration(socksv5Proxy: endpoint)
+                : ProxyConfiguration(httpCONNECTProxy: endpoint, tlsOptions: c.scheme == .https ? NWProtocolTLS.Options() : nil)
             if let u = c.username, let p = c.password { pc.applyCredential(username: u, password: p) }
             pc.allowFailover = false
             sc.proxyConfigurations = [pc]

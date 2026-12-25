@@ -11,8 +11,8 @@ import Foundation
 ///     ]
 ///
 /// - `country`: ISO alpha-2 (iptv-org "UK" is accepted and means GB).
-/// - `scheme`: `http` (plain connection to the proxy) or `https` (TLS to the proxy). `socks5` is REJECTED with a clear
-///   error: the relay only speaks HTTP CONNECT to the proxy and SOCKS5 through URLSession is not verified.
+/// - `scheme`: `http` (plain connection to the proxy), `https` (TLS to the proxy) or `socks5` (host names are
+///   looked up by the proxy).
 /// - `credentialKey` (optional): a country key in the separate private credentials file.
 ///   Credentials are never read from this proxy table.
 /// The first valid row for a country wins. A country with no row yields nil (the app plays direct).
@@ -61,10 +61,10 @@ public struct CustomProxyProvider: RegionProxyProvider {
             let key = cc.isEmpty ? "?" : cc
             guard cc.count == 2 else { out.rejected[key] = "missing or invalid country"; continue }
             guard let host = r.host, !host.isEmpty, !host.contains("@"), !host.contains("/") else { out.rejected[cc] = "missing or invalid host"; continue }
-            let sch = (r.scheme ?? "http").lowercased()
-            if sch == "socks5" || sch == "socks" { out.rejected[cc] = "scheme socks5 is not supported (use http or https)"; continue }
-            guard let scheme = ProxyConfig.Scheme(rawValue: sch) else { out.rejected[cc] = "unknown scheme '\(sch)' (use http or https)"; continue }
-            let port = r.port ?? (scheme == .https ? 443 : 8080)
+            var sch = (r.scheme ?? "http").lowercased()
+            if sch == "socks" { sch = "socks5" }
+            guard let scheme = ProxyConfig.Scheme(rawValue: sch) else { out.rejected[cc] = "unknown scheme '\(sch)' (use http, https or socks5)"; continue }
+            let port = r.port ?? (scheme == .https ? 443 : scheme == .socks5 ? 1080 : 8080)
             guard (1...65535).contains(port) else { out.rejected[cc] = "invalid port"; continue }
             out.rows.append(Row(country: cc, host: host, port: port, scheme: scheme, credentialKey: r.credentialKey))
         }

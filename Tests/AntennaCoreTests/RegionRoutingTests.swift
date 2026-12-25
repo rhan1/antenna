@@ -202,8 +202,7 @@ final class RegionRoutingTests: XCTestCase {
 
     func testCustomTableParsing() async throws {
         let parsed = try CustomProxyProvider.parse(Self.customJSON)
-        XCTAssertEqual(parsed.rows.map(\.country), ["US", "GB"])
-        XCTAssertTrue(parsed.rejected["DE"]!.contains("socks5"))
+        XCTAssertEqual(parsed.rows.map(\.country), ["US", "GB", "DE"])
         XCTAssertTrue(parsed.rejected["FR"]!.contains("unknown scheme"))
         let p = CustomProxyProvider(parsed: parsed, credentials: { svc in svc == "example-service" ? ProxyCredentials(username: "fake-user", password: "fake-pass") : nil })
         let us = try await p.proxy(for: "US")
@@ -212,9 +211,11 @@ final class RegionRoutingTests: XCTestCase {
         XCTAssertEqual(gb?.scheme, .https); XCTAssertEqual(gb?.username, "fake-user"); XCTAssertEqual(gb?.password, "fake-pass")
         let none = try await p.proxy(for: "JP")
         XCTAssertNil(none)  // missing country -> nil -> direct
-        do { _ = try await p.proxy(for: "DE"); XCTFail() } catch { XCTAssertTrue("\(error)".contains("socks5")) }
+        let de = try await p.proxy(for: "DE")
+        XCTAssertEqual(de?.scheme, .socks5)
+        do { _ = try await p.proxy(for: "FR"); XCTFail() } catch { XCTAssertTrue("\(error)".contains("gopher")) }
         let sup = try await p.supportedCountries()
-        XCTAssertEqual(sup, ["GB", "US"])
+        XCTAssertEqual(sup, ["DE", "GB", "US"])
     }
 
     func testCustomFileMissingIsEmpty() async throws {
