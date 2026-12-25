@@ -7,6 +7,7 @@ import androidx.compose.ui.test.*
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.*
+import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -66,7 +67,8 @@ class BatmanWallTest {
         compose.onNodeWithTag("bat-button").performClick()
         compose.waitUntil(60_000) { count("tiles") > 0 }
         val tiles = count("tiles")
-        try { compose.waitUntil(60_000) { count("playing") >= ceil(tiles * .8).toInt() } } catch (_: ComposeTimeoutException) { }
+        val goal = ceil(tiles * .8).toInt()
+        try { compose.waitUntil(60_000) { count("playing") >= goal } } catch (_: ComposeTimeoutException) { }
         val playing = count("playing")
         Log.i("ANTENNA_TEST", "batman_playing tiles=$tiles playing=$playing")
         assertTrue(playing >= 1)
@@ -96,6 +98,8 @@ class BatmanWallTest {
         compose.onNodeWithTag("batman-cc").performClick()
         back()
         Log.i("ANTENNA_TEST", "batman OK tiles=$tiles playing=$playing")
+        // Live channels can be off the air: the rest of the round trip is checked, a short wall shows as a skip.
+        assumeTrue("only $playing of $tiles tiles played, goal $goal", playing >= goal)
     }
 
     @Test fun tileMenuPickerAndChannelLabel() {

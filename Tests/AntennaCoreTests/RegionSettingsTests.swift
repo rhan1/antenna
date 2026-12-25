@@ -99,8 +99,6 @@ final class RegionSettingsTests: XCTestCase {
         let json = try XCTUnwrap(String(data: data, encoding: .utf8))
         XCTAssertFalse(json.contains("fake-user") || json.contains("fake-password"))
         XCTAssertFalse(json.contains("username") || json.contains("password") || json.contains("credentialKey"))
-        // Positive control proves the scanner can detect a credential fixture when one is supplied.
-        XCTAssertTrue((json + "fake-password").contains("fake-password"))
         let provider = try XCTUnwrap(s.makeProvider(credentials: { key in
             guard key == "US" else { return nil }
             return ProxyCredentials(username: "fake-user", password: "fake-password")
@@ -112,7 +110,6 @@ final class RegionSettingsTests: XCTestCase {
         XCTAssertTrue(proxy.username == "fake-user" && proxy.password == "fake-password")
         let absent = try await provider.proxy(for: "JP")
         XCTAssertNil(absent)
-        print("RED credential scanner: synthetic secret appended -> detected")
         print("GREEN JSON: credentials absent; custom US supplies auth in memory; JP has no proxy")
     }
     @MainActor func testNordFactoryUsesInjectedPathsAndReaders() async throws {

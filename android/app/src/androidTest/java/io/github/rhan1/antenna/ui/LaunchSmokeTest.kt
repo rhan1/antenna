@@ -7,6 +7,7 @@ import androidx.compose.ui.test.*
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.*
+import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -25,7 +26,7 @@ class LaunchSmokeTest {
         try {
             compose.waitUntil(timeoutMillis = 60_000) { statusText() == "Playing" }
         } catch (_: ComposeTimeoutException) {
-            // A stream or catalog can be offline. The smoke contract is no crash within this window.
+            // A stream or catalog can be offline; after the other checks this shows as a skip, not as a pass.
             Log.i("ANTENNA_TEST", "launch_timeout status=${statusText()}")
         }
         compose.onNodeWithTag("player-status").assertIsDisplayed()
@@ -37,6 +38,7 @@ class LaunchSmokeTest {
             assertEquals("Session mute must preserve the saved preference", savedMute, model.prefs.muted)
         }
         Log.i("ANTENNA_TEST", "launch_status=${statusText()}")
+        assumeTrue("no picture within 60 s: ${statusText()}", statusText() == "Playing")
     }
 
     private fun statusText() = compose.onAllNodesWithTag("player-status").fetchSemanticsNodes()
