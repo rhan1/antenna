@@ -12,7 +12,7 @@ struct FailingFetcher: CatalogFetcher {
 }
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelegate, NSMenuItemValidation {
     let options: LaunchOptions
     private(set) var model: AppModel!
     private var playerWindow: PlayerWindow?
@@ -449,13 +449,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     @objc func doubleSize(_ sender: Any?) { resizePlayer(to: CGSize(width: FrameRules.defaultSize.width * 2, height: FrameRules.defaultSize.height * 2)) }
 
     private func resizePlayer(to size: CGSize) {
-        guard let w = playerWindow else { return }
+        guard let w = playerWindow, guideController?.isOpen != true else { return }
         fullScreenController?.exit()
         let f = w.frame
-        w.setFrame(NSRect(x: f.minX, y: f.maxY - size.height, width: size.width, height: size.height), display: true, animate: false)
+        var sized = NSRect(x: f.minX, y: f.maxY - size.height, width: size.width, height: size.height)
+        func overlap(_ d: DisplayInfo) -> CGFloat {
+            let i = d.frame.intersection(ScreenGeometry.topLeftRect(fromAppKit: f))
+            return i.isNull ? 0 : i.width * i.height
+        }
+        if let screen = fullScreenController?.displays().filter({ overlap($0) > 0 }).max(by: { overlap($0) < overlap($1) }) {
+            sized = ScreenGeometry.appKitRect(fromTopLeft: FrameRules.fitted(ScreenGeometry.topLeftRect(fromAppKit: sized), on: screen))
+        }
+        w.setFrame(sized, display: true, animate: false)
     }
 
     // MARK: Menus
+
+    func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        // The player lives in the guide then; its own window is hidden and gets its old frame back.
+        if item.action == #selector(actualSize(_:)) || item.action == #selector(doubleSize(_:)) { return guideController?.isOpen != true }
+        return true
+    }
 
     private func buildMainMenu() {
         let main = NSMenu()
@@ -493,8 +507,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
         let viewItem = NSMenuItem()
         let view = NSMenu(title: "View")
-        view.addItem(withTitle: "Actual Size (668 x 376)", action: #selector(actualSize(_:)), keyEquivalent: "0")
-        view.addItem(withTitle: "Double Size", action: #selector(doubleSize(_:)), keyEquivalent: "")
+        view.addItem(withTitle: "Actual Size (668 x 376)", action: #selector(actualSize(_:)), keyEquivalent: "0").target = self
+        view.addItem(withTitle: "Double Size", action: #selector(doubleSize(_:)), keyEquivalent: "").target = self
         view.addItem(.separator())
         let reload = view.addItem(withTitle: "Reload Channel", action: #selector(reloadChannel(_:)), keyEquivalent: "r")
         reload.target = self
