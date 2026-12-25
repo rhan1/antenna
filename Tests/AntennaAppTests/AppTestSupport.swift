@@ -163,6 +163,8 @@ final class LoopbackHLS: @unchecked Sendable {
     private var log: [String] = []
     private var dropped: Set<String> = []
     private var short: Set<String> = []
+    private var hung: Set<String> = []
+    private var heldConnections: [NWConnection] = []
 
     static func start() async throws -> LoopbackHLS {
         let server = try LoopbackHLS(files: await TestVideo.files())
@@ -191,7 +193,13 @@ final class LoopbackHLS: @unchecked Sendable {
     func setDrop(_ name: String, _ on: Bool) { lock.withLock { if on { dropped.insert(name) } else { dropped.remove(name) } } }
     /// Serve a 1-segment (2 s) playlist for `name` so playback starts and ends shortly after.
     func setShort(_ name: String, _ on: Bool) { lock.withLock { if on { short.insert(name) } else { short.remove(name) } } }
-    func stop() { listener.cancel() }
+    /// Accept requests for `name` and never answer, simulating a socket orphaned by a VPN switch.
+    func setHang(_ name: String, _ on: Bool) { lock.withLock { if on { hung.insert(name) } else { hung.remove(name) } } }
+    func stop() {
+        let held = lock.withLock { let old = heldConnections; heldConnections.removeAll(); return old }
+        for connection in held { connection.cancel() }
+        listener.cancel()
+    }
 
     private func receive(_ connection: NWConnection, _ buffer: Data) {
         connection.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] data, _, done, error in
@@ -209,11 +217,12 @@ final class LoopbackHLS: @unchecked Sendable {
         let parts = path.split(separator: "/").map(String.init)
         let stream = parts.first ?? ""
         let name = parts.last ?? ""
-        let (isDropped, isShort) = lock.withLock { () -> (Bool, Bool) in
+        let (isDropped, isShort, isHung) = lock.withLock { () -> (Bool, Bool, Bool) in
             log.append(path)
-            return (dropped.contains(stream), short.contains(stream))
+            return (dropped.contains(stream), short.contains(stream), hung.contains(stream))
         }
         if isDropped { connection.cancel(); return }
+        if isHung { lock.withLock { heldConnections.append(connection) }; return }
         var status = "404 Not Found", body = Data(), extra = ""
         let file = (name == "index.m3u8" && isShort) ? files["short.m3u8"] : files[name]
         if let file {

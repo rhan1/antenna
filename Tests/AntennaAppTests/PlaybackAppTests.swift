@@ -301,4 +301,40 @@ final class PlaybackAppTests: XCTestCase {
         XCTAssertGreaterThan(server.playlistRequests("bbc-direct"), 0)
         XCTAssertEqual(server.playlistRequests("bbc-blocked"), 0)
     }
+
+    // playback-12: quick VPN switch (down then up 3 s later) must not drop the second change and leave a hung socket
+    func testQuickVPNSwitchReloadsAgainAfterDebounceAndRecoversHungConnection() async {
+        let model = sandbox.makeModel()
+        let player = model.playerController
+        model.play(testChannel("vpn", server.url("vpn")))
+        let started = await waitUntil(10) { player.phase == .playing(stream: 0) }
+        XCTAssertTrue(started, "phase \(player.phase), errors \(player.errors)")
+        await sandbox.network.push(FakeNetworkPath.vpn)
+
+        // VPN server 1 drops to Wi-Fi; reload #1 fires after 1.5 s and opens a connection that hangs on the cutover.
+        server.setHang("vpn", true)
+        await sandbox.network.push(FakeNetworkPath.wifi)
+        XCTAssertEqual(sandbox.clock.pending, 1)
+        sandbox.clock.advance(by: FeedRecoveryPolicy.settleDelay)
+        XCTAssertEqual(player.playSessionCount, 2)
+        let hungRequestSent = await waitUntil(5) { server.playlistRequests("vpn") >= 2 }
+        XCTAssertTrue(hungRequestSent)
+
+        // 3 s after the first change (inside the 5 s debounce), VPN server 2 comes up; fresh connections now work.
+        sandbox.clock.advance(by: 1.5)
+        server.setHang("vpn", false)
+        await sandbox.network.push(FakeNetworkPath.vpn)
+        XCTAssertEqual(sandbox.clock.pending, 1, "second network change inside debounce must be postponed, not forgotten")
+
+        // Before the 5 s debounce finishes, reload #2 has not fired yet.
+        sandbox.clock.advance(by: 1.9)
+        XCTAssertEqual(player.playSessionCount, 2)
+
+        // Once the 5 s window is over, reload #2 fires and recovers from the hung connection.
+        sandbox.clock.advance(by: 0.2)
+        XCTAssertEqual(player.playSessionCount, 3, "postponed reload must run when the 5 s debounce expires")
+        guard player.playSessionCount == 3 else { return }
+        let recovered = await waitUntil(10) { player.phase == .playing(stream: 0) }
+        XCTAssertTrue(recovered, "phase \(player.phase), errors \(player.errors)")
+    }
 }

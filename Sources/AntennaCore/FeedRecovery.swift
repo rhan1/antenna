@@ -65,6 +65,7 @@ public struct FeedRecoveryPolicy: Sendable {
     private var phase: PlaybackStateMachine.Phase = .idle
     private var lastSnapshot: NetworkPathSnapshot?
     private var lastPathReload: TimeInterval?
+    private var scheduledPathReload: TimeInterval?
     private var deadSince: TimeInterval?
     private var healthySince: TimeInterval?
     private var autoReloadUsed = false
@@ -78,6 +79,7 @@ public struct FeedRecoveryPolicy: Sendable {
     /// A new channel (or the user's own reload): every budget starts over.
     public mutating func channelStarted() {
         clearDead()
+        scheduledPathReload = nil
         autoReloadUsed = false
         failedAfterAuto = false
     }
@@ -85,6 +87,7 @@ public struct FeedRecoveryPolicy: Sendable {
     /// An automatic reload ran: keep the used budget, clear the dead timers.
     public mutating func automaticReloadRan() {
         clearDead()
+        scheduledPathReload = nil
         failedAfterAuto = false
     }
 
@@ -138,11 +141,24 @@ public struct FeedRecoveryPolicy: Sendable {
         case .unavailable:
             guard !previous.satisfied else { return [] }
             lastPathReload = now
+            scheduledPathReload = now + Self.settleDelay
             return [.reload(after: Self.settleDelay)]
         case .idle: return []
         }
-        if let last = lastPathReload, now - last < Self.debounce { return [] }
+        if let scheduled = scheduledPathReload, now < scheduled {
+            let target = max(now + Self.settleDelay, scheduled)
+            if let last = lastPathReload, last >= scheduled { lastPathReload = target }
+            scheduledPathReload = target
+            return [.reload(after: target - now)]
+        }
+        if let last = lastPathReload, now - last < Self.debounce {
+            let target = max(now + Self.settleDelay, last + Self.debounce)
+            lastPathReload = target
+            scheduledPathReload = target
+            return [.reload(after: target - now)]
+        }
         lastPathReload = now
+        scheduledPathReload = now + Self.settleDelay
         return [.reload(after: Self.settleDelay)]
     }
 

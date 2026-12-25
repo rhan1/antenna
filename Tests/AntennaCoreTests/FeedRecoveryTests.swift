@@ -30,8 +30,23 @@ final class FeedRecoveryTests: XCTestCase {
         playing(&p, at: 0)
         _ = p.pathChanged(wifi, at: 1)
         XCTAssertEqual(p.pathChanged(tunnel, at: 2), [.reload(after: 1.5)])
-        XCTAssertEqual(p.pathChanged(wifi, at: 5), [])
-        XCTAssertEqual(p.pathChanged(tunnel, at: 8), [.reload(after: 1.5)], "past the 5 s window a new change reloads again")
+        XCTAssertEqual(p.pathChanged(wifi, at: 5), [.reload(after: 2.0)], "second change inside 5 s is postponed to the end of the window")
+        XCTAssertEqual(p.pathChanged(tunnel, at: 13), [.reload(after: 1.5)], "past the 5 s window a new change reloads again")
+    }
+
+    // playback-12
+    func testSecondPathChangeWithinDebounceIsPostponedNotDropped() {
+        var p = FeedRecoveryPolicy()
+        playing(&p, at: 0)
+        _ = p.pathChanged(wifi, at: 1)
+        XCTAssertEqual(p.pathChanged(tunnel, at: 2), [.reload(after: 1.5)])
+        p.automaticReloadRan()
+        // A second change 3 s later (inside the 5 s debounce) is postponed to t = 7 (2 s later), never forgotten.
+        XCTAssertEqual(p.pathChanged(wifi, at: 5), [.reload(after: 2.0)], "second path change must be postponed until the 5 s debounce ends")
+        // Another change before the postponed reload fires folds into the same pending reload.
+        XCTAssertEqual(p.pathChanged(tunnel, at: 5.5), [.reload(after: 1.5)])
+        p.automaticReloadRan()
+        XCTAssertEqual(p.pathChanged(wifi, at: 13), [.reload(after: 1.5)], "past the 5 s window a new change reloads after settleDelay")
     }
 
     func testDownThenUpReloadsOnceOnTheUp() {
