@@ -13,6 +13,7 @@ public final class GuideSourcesDiskCache: @unchecked Sendable {
         public let fetchedAt: Date
         public var lastAccessedAt: Date
         public var lastFailedAttempt: Date?
+        public var lastFailureWasConnectionError: Bool?
         public var byteSize: Int64
 
         public init(
@@ -20,12 +21,14 @@ public final class GuideSourcesDiskCache: @unchecked Sendable {
             fetchedAt: Date,
             lastAccessedAt: Date,
             lastFailedAttempt: Date? = nil,
+            lastFailureWasConnectionError: Bool? = nil,
             byteSize: Int64
         ) {
             self.code = code
             self.fetchedAt = fetchedAt
             self.lastAccessedAt = lastAccessedAt
             self.lastFailedAttempt = lastFailedAttempt
+            self.lastFailureWasConnectionError = lastFailureWasConnectionError
             self.byteSize = byteSize
         }
     }
@@ -129,7 +132,7 @@ public final class GuideSourcesDiskCache: @unchecked Sendable {
     }
 
     /// Records a failed fetch timestamp while preserving any existing cached payload and access timestamp.
-    public func recordFailure(code: String, failedAt: Date) {
+    public func recordFailure(code: String, failedAt: Date, isConnectionError: Bool = false) {
         lock.withLock {
             let metaURL = metadataURL(for: code)
             let existing = readMetaUnlocked(at: metaURL)
@@ -140,6 +143,7 @@ public final class GuideSourcesDiskCache: @unchecked Sendable {
                 fetchedAt: existing?.fetchedAt ?? .distantPast,
                 lastAccessedAt: existing?.lastAccessedAt ?? failedAt,
                 lastFailedAttempt: failedAt,
+                lastFailureWasConnectionError: isConnectionError,
                 byteSize: existingSize
             )
             writeMetaUnlocked(updated, to: metaURL)
@@ -277,6 +281,7 @@ public final class GuideSourcesDiskCache: @unchecked Sendable {
 /// and a 200 MB LRU disk cache cap.
 public actor GuideSourcesStore {
     public static let refreshInterval: TimeInterval = 6 * 60 * 60
+    public static let connectionFailureRetryInterval: TimeInterval = 60
     public static let defaultMaxCacheBytes: Int64 = GuideSourcesDiskCache.defaultMaxBytes
 
     private struct CachedSource: Sendable {
@@ -451,8 +456,10 @@ public actor GuideSourcesStore {
                 return CachedSource(fetchedAt: entry.meta.fetchedAt, programs: programs)
             }
             if let meta = diskMeta {
-                let attempt = max(meta.fetchedAt, meta.lastFailedAttempt ?? .distantPast)
-                if currentTime.timeIntervalSince(attempt) < refreshInterval {
+                let freshUntil = meta.fetchedAt.addingTimeInterval(refreshInterval)
+                let failureWait = (meta.lastFailureWasConnectionError == true) ? connectionFailureRetryInterval : refreshInterval
+                let retryUntil = meta.lastFailedAttempt?.addingTimeInterval(failureWait) ?? .distantPast
+                if currentTime < max(freshUntil, retryUntil) {
                     return memoryFallback ?? fromDisk()
                 }
             }
@@ -465,10 +472,39 @@ public actor GuideSourcesStore {
                 diskCache.write(code: code, data: raw, fetchedAt: currentTime, now: currentTime)
                 return CachedSource(fetchedAt: currentTime, programs: programs)
             } catch {
-                diskCache.recordFailure(code: code, failedAt: currentTime)
+                if !(error is CancellationError) && (error as? URLError)?.code != .cancelled {
+                    diskCache.recordFailure(code: code, failedAt: currentTime, isConnectionError: isConnectionError(error))
+                }
                 return memoryFallback ?? fromDisk()
             }
         }
+    }
+
+    public static func isConnectionError(_ error: Error) -> Bool {
+        if let urlError = error as? URLError {
+            switch urlError.code {
+            case .notConnectedToInternet, .networkConnectionLost, .timedOut,
+                 .cannotFindHost, .cannotConnectToHost, .dnsLookupFailed,
+                 .internationalRoamingOff, .callIsActive, .dataNotAllowed,
+                 .secureConnectionFailed, .cannotLoadFromNetwork:
+                return true
+            default:
+                return false
+            }
+        }
+        let nsError = error as NSError
+        if nsError.domain == NSPOSIXErrorDomain {
+            switch Int32(nsError.code) {
+            case ENETDOWN, ENETUNREACH, ENETRESET, ECONNABORTED, ECONNRESET, ETIMEDOUT, ECONNREFUSED, EHOSTDOWN, EHOSTUNREACH:
+                return true
+            default:
+                return false
+            }
+        }
+        if let underlying = nsError.userInfo[NSUnderlyingErrorKey] as? Error {
+            return isConnectionError(underlying)
+        }
+        return false
     }
 }
 
