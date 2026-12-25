@@ -55,9 +55,10 @@ final class AppSandbox {
     }
 
     /// The app's own model and player with recovery running, on the fake clock and the fake network path.
-    func makeModel(channels: [Channel] = [], availabilityStore: AvailabilityStore? = nil) -> AppModel {
+    func makeModel(channels: [Channel] = [], availabilityStore: AvailabilityStore? = nil,
+                   store: CatalogStore? = nil) -> AppModel {
         let model = AppModel(prefs: Preferences(defaults: defaults),
-                             store: CatalogStore(cacheDirectory: folder, fetcher: FailingFetcher()),
+                             store: store ?? CatalogStore(cacheDirectory: folder, fetcher: FailingFetcher()),
                              schedule: ScheduleService(providers: []),
                              logos: LogoCache(directory: folder.appendingPathComponent("Logos", isDirectory: true)),
                              forceMuted: true,
