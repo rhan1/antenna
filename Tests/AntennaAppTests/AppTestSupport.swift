@@ -55,17 +55,18 @@ final class AppSandbox {
     }
 
     /// The app's own model and player with recovery running, on the fake clock and the fake network path.
-    func makeModel(channels: [Channel] = []) -> AppModel {
+    func makeModel(channels: [Channel] = [], availabilityStore: AvailabilityStore? = nil) -> AppModel {
         let model = AppModel(prefs: Preferences(defaults: defaults),
                              store: CatalogStore(cacheDirectory: folder, fetcher: FailingFetcher()),
                              schedule: ScheduleService(providers: []),
                              logos: LogoCache(directory: folder.appendingPathComponent("Logos", isDirectory: true)),
                              forceMuted: true,
-                             availabilityStore: AvailabilityStore(cacheDirectory: folder, isSelfTest: true))
+                             availabilityStore: availabilityStore ?? AvailabilityStore(cacheDirectory: folder, isSelfTest: true))
         model.isSelfTest = true
         model.playerController.selfTest = true
         model.setCatalogForTesting(Catalog(channels: channels))
         useFakes(in: model.playerController)
+        model.startNetworkMonitor(network)
         models.append(model)
         return model
     }
@@ -145,17 +146,19 @@ final class FakeClock {
     }
 }
 
-final class FakeNetworkPath: NetworkPathMonitoring {
+final class FakeNetworkPath: NetworkPathMonitoring, @unchecked Sendable {
     static let wifi = NetworkPathSnapshot(satisfied: true, interfaces: ["en0"])
     static let vpn = NetworkPathSnapshot(satisfied: true, interfaces: ["en0", "utun4"])
     static let down = NetworkPathSnapshot(satisfied: false, interfaces: [])
-    private var handler: (@Sendable (NetworkPathSnapshot) -> Void)?
-    func start(_ handler: @escaping @Sendable (NetworkPathSnapshot) -> Void) { self.handler = handler }
-    func stop() { handler = nil }
+    private let lock = NSLock()
+    private var handlers: [@Sendable (NetworkPathSnapshot) -> Void] = []
+    func start(_ handler: @escaping @Sendable (NetworkPathSnapshot) -> Void) { lock.withLock { handlers.append(handler) } }
+    func stop() { lock.withLock { handlers.removeAll() } }
 
     /// Reports a network change and returns once the player has seen it.
     @MainActor func push(_ snapshot: NetworkPathSnapshot) async {
-        handler?(snapshot)
+        let current = lock.withLock { handlers }
+        for handler in current { handler(snapshot) }
         await Task { @MainActor in }.value
     }
 }

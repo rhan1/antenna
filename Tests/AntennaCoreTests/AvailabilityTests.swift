@@ -30,6 +30,7 @@ private actor AvailabilityTestFetcher: AvailabilityFetcher {
         responses[stream.source.url.absoluteString] = AvailabilityResponse(statusCode: status, body: body)
     }
     func fail() { throwError = true }
+    func succeed() { throwError = false }
     func fetch(_ request: URLRequest) async throws -> AvailabilityResponse {
         requested.append(request)
         let host = request.url!.host!
@@ -86,8 +87,8 @@ final class AvailabilityTests: XCTestCase, @unchecked Sendable {
             XCTAssertEqual(AvailabilityPolicy.classify(.init(statusCode: code, body: good), isGeoBlocked: false), .offline)
             XCTAssertEqual(AvailabilityPolicy.classify(.init(statusCode: code, body: good), isGeoBlocked: true), .blocked)
         }
-        XCTAssertEqual(AvailabilityPolicy.classify(nil, isGeoBlocked: false), .offline)
-        XCTAssertEqual(AvailabilityPolicy.classify(nil, isGeoBlocked: true), .blocked)
+        XCTAssertEqual(AvailabilityPolicy.classify(nil, isGeoBlocked: false), .unknown)
+        XCTAssertEqual(AvailabilityPolicy.classify(nil, isGeoBlocked: true), .unknown)
         XCTAssertEqual(AvailabilityPolicy.classify(.init(statusCode: 200, body: Data("<html>error</html>".utf8)), isGeoBlocked: false), .offline)
         XCTAssertEqual(AvailabilitySnapshot().status(for: "unseen"), .unknown)
         XCTAssertFalse(AvailabilityStatus.unknown.isUnavailable)
@@ -238,7 +239,7 @@ final class AvailabilityTests: XCTestCase, @unchecked Sendable {
             let s = stream(geo: geo), row = channel("row", [s])
             var details = ChannelDetails()
             details.streams = [StreamDetails(url: s.source.url, labels: geo ? ["Geo-blocked"] : [])]
-            if geo { await fetcher.fail() } else { await fetcher.set(s, status: 451) }
+            if geo { await fetcher.set(s, status: 404) } else { await fetcher.set(s, status: 451) }
             let store = store(fetcher, clock)
             await store.updateChannels([row], directory: DirectoryData(details: [row.id: details]))
             await store.setGuideOpen(true)
@@ -250,6 +251,18 @@ final class AvailabilityTests: XCTestCase, @unchecked Sendable {
             let confirmed = await store.snapshot()
             XCTAssertEqual(confirmed.status(for: row), .blocked)
         }
+        // Transport failure (no HTTP answer) never marks a geo-labeled stream blocked.
+        let clock = AvailabilityTestClock(), fetcher = AvailabilityTestFetcher()
+        let s = stream(geo: true), row = channel("row", [s])
+        await fetcher.fail()
+        let store = store(fetcher, clock)
+        await store.updateChannels([row])
+        await store.setGuideOpen(true)
+        _ = await store.runDueChecks()
+        clock.advance(30)
+        _ = await store.runDueChecks()
+        let transportSnap = await store.snapshot()
+        XCTAssertEqual(transportSnap.status(for: row), .unknown)
     }
 
     func testSelfTestRequiresExplicitOptInEvenForDirectChecks() async {
@@ -384,7 +397,12 @@ final class AvailabilityTests: XCTestCase, @unchecked Sendable {
         var details = ChannelDetails()
         details.streams = [StreamDetails(url: s.source.url, labels: ["Geo-blocked"])]
         await store.updateChannels([row], directory: DirectoryData(details: [row.id: details]))
-        await store.recordPlayback(channelID: row.id, streamIndex: 0, succeeded: false)
+        await store.recordPlayback(channelID: row.id, streamIndex: 0, succeeded: false, httpStatus: 404)
+        let firstFailure = await store.snapshot()
+        XCTAssertEqual(firstFailure.status(for: row), .unknown)
+        XCTAssertNotNil(firstFailure.records[s.id]?.firstFailureAt)
+        clock.advance(30)
+        await store.recordPlayback(channelID: row.id, streamIndex: 0, succeeded: false, httpStatus: 404)
         let failed = await store.snapshot()
         XCTAssertEqual(failed.status(for: row), .blocked)
         await store.recordPlayback(channelID: row.id, streamIndex: 0, succeeded: true)
@@ -409,14 +427,19 @@ final class AvailabilityTests: XCTestCase, @unchecked Sendable {
         XCTAssertNil(snapshot.records[s.id]?.firstFailureAt)
         await store.recordPlayback(s, succeeded: false, httpStatus: 403)
         snapshot = await store.snapshot()
-        XCTAssertEqual(snapshot.status(for: row), .blocked)
-        await store.recordPlayback(s, succeeded: false)
-        snapshot = await store.snapshot()
-        XCTAssertEqual(snapshot.status(for: row), .offline)
-        await store.recordPlayback(AvailabilityStream(source: s.source, isGeoBlocked: true), succeeded: false)
+        XCTAssertEqual(snapshot.status(for: row), .ok)
+        XCTAssertNotNil(snapshot.records[s.id]?.firstFailureAt)
+        clock.advance(30)
+        await store.recordPlayback(s, succeeded: false, httpStatus: 403)
         snapshot = await store.snapshot()
         XCTAssertEqual(snapshot.status(for: row), .blocked)
         await store.recordPlayback(s, succeeded: true)
+        snapshot = await store.snapshot()
+        XCTAssertEqual(snapshot.status(for: row), .ok)
+        // Without an HTTP answer, playback failures do not mark a channel offline or blocked.
+        await store.recordPlayback(s, succeeded: false)
+        clock.advance(30)
+        await store.recordPlayback(s, succeeded: false)
         snapshot = await store.snapshot()
         XCTAssertEqual(snapshot.status(for: row), .ok)
     }
@@ -430,6 +453,7 @@ final class AvailabilityTests: XCTestCase, @unchecked Sendable {
         await first.updateChannels([row])
         _ = await first.runDueChecks()
         await first.setHideUnavailable(false)
+        await first.flush()
         let bytes = try Data(contentsOf: dir.appendingPathComponent("availability.json"))
         let text = String(decoding: bytes, as: UTF8.self)
         for secret in ["private.test", "sensitive", "PrivateAgent", "token"] { XCTAssertFalse(text.contains(secret)) }
@@ -441,6 +465,7 @@ final class AvailabilityTests: XCTestCase, @unchecked Sendable {
         XCTAssertEqual(snapshot.records[s.id]?.firstFailureAt, clock.now())
         clock.advance(30)
         _ = await restored.runDueChecks()
+        await restored.flush()
         snapshot = await restored.snapshot()
         XCTAssertEqual(snapshot.status(for: row), .offline)
         let third = store(fetcher, clock, directory: dir)
@@ -488,5 +513,236 @@ final class AvailabilityTests: XCTestCase, @unchecked Sendable {
         let snapshot = await store.snapshot()
         XCTAssertEqual(snapshot.status(for: "row"), .unknown)
         XCTAssertTrue(snapshot.records.isEmpty)
+    }
+
+    func testOfflinePausesChecksIgnoresNoConnectionAndRechecksWronglyMarkedFirst() async {
+        let clock = AvailabilityTestClock(), fetcher = AvailabilityTestFetcher()
+        let okBefore = stream("good"), wronglyMarked = stream("marked"), fresh = stream("fresh"), geo = stream("geo", geo: true)
+        let rows = [channel("good", [okBefore]), channel("fresh", [fresh]), channel("marked", [wronglyMarked]), channel("geo", [geo])]
+        let store = store(fetcher, clock)
+        await store.updateChannels(rows)
+        await store.setGuideOpen(true)
+
+        // No HTTP answer from a server never counts as proof against a channel.
+        XCTAssertEqual(AvailabilityPolicy.classify(nil, isGeoBlocked: false), .unknown)
+        XCTAssertEqual(AvailabilityPolicy.classify(nil, isGeoBlocked: true), .unknown)
+
+        // Pre-mark "good" as ok and "marked" as offline (from a bad answer right before an outage).
+        await store.recordPlayback(okBefore, succeeded: true)
+        await fetcher.set(wronglyMarked, status: 503)
+        await store.recordPlayback(wronglyMarked, succeeded: false, httpStatus: 503)
+        // One failed playback is only a first sign, not an immediate offline mark.
+        var snap = await store.snapshot()
+        XCTAssertEqual(snap.status(for: rows[2]), .unknown)
+        XCTAssertNotNil(snap.records[wronglyMarked.id]?.firstFailureAt)
+        clock.advance(30)
+        await store.recordPlayback(wronglyMarked, succeeded: false, httpStatus: 503)
+        snap = await store.snapshot()
+        XCTAssertEqual(snap.status(for: rows[2]), .offline)
+
+        // Connection errors (no HTTP answer) while online do not mark channels offline or blocked.
+        await fetcher.fail()
+        _ = await store.runDueChecks()
+        clock.advance(30)
+        _ = await store.runDueChecks()
+        snap = await store.snapshot()
+        XCTAssertEqual(snap.status(for: rows[0]), .ok)
+        XCTAssertEqual(snap.status(for: rows[1]), .unknown)
+        XCTAssertEqual(snap.status(for: rows[3]), .unknown)
+
+        // While the Mac has no internet, checking pauses and playback failures are ignored.
+        await store.setOnline(false)
+        let pausedOffline = await store.isPaused
+        XCTAssertTrue(pausedOffline)
+        let requestsBeforeOffline = await fetcher.requested.count
+        let offlineRan = await store.runDueChecks()
+        XCTAssertEqual(offlineRan, 0)
+        let requestsAfterOffline = await fetcher.requested.count
+        XCTAssertEqual(requestsAfterOffline, requestsBeforeOffline)
+        await store.recordPlayback(fresh, succeeded: false, httpStatus: 503)
+        await store.recordPlayback(fresh, succeeded: false)
+        snap = await store.snapshot()
+        XCTAssertNil(snap.records[fresh.id])
+        XCTAssertEqual(snap.status(for: rows[1]), .unknown)
+
+        // Internet returns: server is healthy again; the wrongly marked channel is rechecked before fresh ones
+        // without waiting 6 hours.
+        await fetcher.succeed()
+        await fetcher.set(wronglyMarked, status: 200)
+        await fetcher.set(fresh, status: 200)
+        await fetcher.set(geo, status: 200)
+        let beforeReconnect = await fetcher.requested.count
+        await store.setOnline(true)
+        let resumed = await store.runDueChecks()
+        XCTAssertGreaterThan(resumed, 0)
+        let reconnectPaths = await fetcher.requested.dropFirst(beforeReconnect).compactMap { $0.url?.lastPathComponent }
+        XCTAssertEqual(reconnectPaths.first, "marked.m3u8", "wrongly marked channel must be rechecked first on reconnect: \(reconnectPaths)")
+        snap = await store.snapshot()
+        XCTAssertEqual(snap.status(for: rows[2]), .ok)
+
+        // An in-flight failure that returns after the Mac goes offline does not record a failure.
+        let inflight = stream("inflight", host: "inflight.test")
+        let inflightRow = channel("inflight", [inflight])
+        let slowFetcher = AvailabilityTestFetcher()
+        await slowFetcher.hold()
+        await slowFetcher.set(inflight, status: 503)
+        let inflightStore = self.store(slowFetcher, clock)
+        await inflightStore.updateChannels([inflightRow])
+        await inflightStore.setGuideOpen(true)
+        let pass = Task { await inflightStore.runDueChecks() }
+        while await slowFetcher.requested.isEmpty { await Task.yield() }
+        await inflightStore.setOnline(false)
+        await slowFetcher.release()
+        _ = await pass.value
+        let inflightSnap = await inflightStore.snapshot()
+        XCTAssertNil(inflightSnap.records[inflight.id], "in-flight failure during offline must not be recorded")
+    }
+
+    func testTenMinutesSimulatedCheckingBatchesWritesAndPublishes() async throws {
+        // Generate a synthetic availability.json matching the owner's file size (~2,693,216 bytes).
+        let dir = directory()
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let baseDate = Date(timeIntervalSince1970: 1_800_000_000)
+        var fixtureRecords: [String: AvailabilityRecord] = [:]
+        var fixtureResolutions: [String: VerifiedResolution] = [:]
+        fixtureRecords.reserveCapacity(18_150)
+        fixtureResolutions.reserveCapacity(6_100)
+        for i in 0..<18_150 {
+            let id = String(format: "%064x", i)
+            let status: AvailabilityStatus = i % 5 == 0 ? .offline : .ok
+            fixtureRecords[id] = AvailabilityRecord(status: status, checkedAt: baseDate.addingTimeInterval(-Double(i)))
+            if i < 6_100 {
+                fixtureResolutions[id] = VerifiedResolution(height: 1080, width: 1920, checkedAt: baseDate.addingTimeInterval(-Double(i)))
+            }
+        }
+        struct FixtureDisk: Encodable {
+            var version = 1
+            var records: [String: AvailabilityRecord]
+            var hideUnavailable = true
+            var verifiedResolutions: [String: VerifiedResolution]
+        }
+        let fixtureBytes = try JSONEncoder().encode(FixtureDisk(records: fixtureRecords, verifiedResolutions: fixtureResolutions))
+        XCTAssertGreaterThanOrEqual(fixtureBytes.count, 2_600_000, "fixture should match owner's ~2.69 MB file size")
+        try fixtureBytes.write(to: dir.appendingPathComponent("availability.json"), options: .atomic)
+
+        // 600 checks across 10 simulated minutes: 60 bursts of 10 checks 0.1 s apart, one burst every 10 s.
+        let clock = AvailabilityTestClock()
+        actor BurstClockFetcher: AvailabilityFetcher {
+            let clock: AvailabilityTestClock
+            var count = 0
+            init(clock: AvailabilityTestClock) { self.clock = clock }
+            func fetch(_ request: URLRequest) async throws -> AvailabilityResponse {
+                let index = count
+                count += 1
+                if index > 0 {
+                    clock.advance(index % 10 == 0 ? 9.25 : 0.1)
+                }
+                return AvailabilityResponse(statusCode: 200, body: AvailabilityTestFetcher.playlist)
+            }
+        }
+        let fetcher = BurstClockFetcher(clock: clock)
+        let store = AvailabilityStore(cacheDirectory: dir, fetcher: fetcher, now: { clock.now() })
+        let rows = (0..<600).map { i in channel("c\(i)", [stream("s\(i)", host: "single.test")]) }
+        await store.updateChannels(rows)
+        await store.setGuideOpen(true)
+
+        let updates = await store.updates()
+        let publishConsumer = Task {
+            for await _ in updates {}
+        }
+        defer { publishConsumer.cancel() }
+
+        let ran = await store.runDueChecks()
+        XCTAssertEqual(ran, 600)
+        let writesDuringPass = await store.writeCount
+        let bytesDuringPass = await store.bytesWritten
+        await store.stop()
+        let writesAfterStop = await store.writeCount
+        let bytesAfterStop = await store.bytesWritten
+        let publishedCount = await store.publishCount
+        print("BYTES ten minutes, 600 checks, fixture \(fixtureBytes.count) bytes: \(bytesAfterStop) (\(writesAfterStop) writes, \(publishedCount) publishes)")
+
+        // At most one write per 10 s during 600 s (<= 60) plus at most 1 final write on stop (<= 61).
+        XCTAssertLessThanOrEqual(writesDuringPass, 60, "expected <= 60 writes during 10 min, got \(writesDuringPass)")
+        XCTAssertLessThanOrEqual(writesAfterStop, 61, "expected <= 61 writes including stop, got \(writesAfterStop)")
+        XCTAssertLessThan(bytesDuringPass, Int64(fixtureBytes.count) * 65, "bytes written during pass \(bytesDuringPass) exceeded 10s batch cap")
+        XCTAssertLessThan(bytesAfterStop, Int64(fixtureBytes.count) * 65, "bytes written \(bytesAfterStop) exceeded 10s batch cap")
+        // Updates published at most once per second during the 60 one-second bursts (plus at most 1 final).
+        XCTAssertLessThanOrEqual(publishedCount, 65, "expected <= 65 throttled publishes, got \(publishedCount)")
+
+        // Verify final state was saved on stop().
+        let reloaded = AvailabilityStore(cacheDirectory: dir, fetcher: fetcher, now: { clock.now() })
+        await reloaded.updateChannels(rows)
+        let snap = await reloaded.snapshot()
+        XCTAssertEqual(snap.status(for: rows.last!), .ok)
+
+        // Dropping removed channels also drops their availability records.
+        await reloaded.pruneResolutions(channels: Array(rows.prefix(5)))
+        let prunedSnap = await reloaded.snapshot()
+        XCTAssertEqual(prunedSnap.records.count, 5, "records for gone channels should be dropped, left \(prunedSnap.records.count)")
+    }
+
+    func testUnavailableMarksOlderThanThreeDaysExpireToUnknown() async throws {
+        let clock = AvailabilityTestClock(), fetcher = AvailabilityTestFetcher(), dir = directory()
+        let deadStream = stream("dead", host: "a.test")
+        let blockedStream = stream("blocked", host: "b.test")
+        let okStream = stream("ok", host: "c.test")
+        let dead = channel("dead", [deadStream])
+        let blocked = channel("blocked", [blockedStream])
+        let ok = channel("ok", [okStream])
+        let rows = [dead, blocked, ok]
+        await fetcher.set(deadStream, status: 404)
+        await fetcher.set(blockedStream, status: 403)
+        await fetcher.set(okStream, status: 200)
+
+        let store = store(fetcher, clock, directory: dir)
+        await store.updateChannels(rows)
+        await store.setGuideOpen(true)
+        _ = await store.runDueChecks()
+        clock.advance(30)
+        _ = await store.runDueChecks()
+        await store.setGuideOpen(false)
+        await store.flush()
+
+        var snap = await store.snapshot()
+        XCTAssertEqual(snap.status(for: dead), .offline)
+        XCTAssertEqual(snap.status(for: blocked), .blocked)
+        XCTAssertEqual(snap.status(for: ok), .ok)
+        XCTAssertEqual(snap.visibleChannels(rows).map(\.id), ["ok"])
+
+        // Guide stays closed past grace period so no checks run; just under 3 days marks still hold.
+        clock.advance(3 * 86400 - 60)
+        let paused = await store.isPaused
+        XCTAssertTrue(paused)
+        let ranWhilePaused = await store.runDueChecks()
+        XCTAssertEqual(ranWhilePaused, 0)
+        snap = await store.snapshot()
+        XCTAssertEqual(snap.status(for: dead), .offline)
+        XCTAssertEqual(snap.status(for: blocked), .blocked)
+        XCTAssertEqual(snap.visibleChannels(rows).map(\.id), ["ok"])
+
+        // At 3 days and weeks later (without reaching these channels in the check queue),
+        // offline and blocked marks expire to unknown so channels show again, while ok stays ok.
+        clock.advance(60)
+        snap = await store.snapshot()
+        XCTAssertEqual(snap.status(for: dead), .unknown, "3-day-old offline mark should expire to unknown")
+        XCTAssertEqual(snap.status(for: blocked), .unknown, "3-day-old blocked mark should expire to unknown")
+        XCTAssertEqual(snap.status(for: ok), .ok)
+        XCTAssertEqual(snap.visibleChannels(rows).map(\.id), ["dead", "blocked", "ok"])
+
+        // Same after 14 days and a cold reload from disk.
+        clock.advance(11 * 86400)
+        let reloaded = self.store(fetcher, clock, directory: dir)
+        await reloaded.updateChannels(rows)
+        let reloadedSnap = await reloaded.snapshot()
+        XCTAssertEqual(reloadedSnap.status(for: dead), .unknown, "weeks-old offline mark should not hide channel")
+        XCTAssertEqual(reloadedSnap.status(for: blocked), .unknown, "weeks-old blocked mark should not hide channel")
+        XCTAssertEqual(reloadedSnap.status(for: ok), .ok)
+        XCTAssertEqual(reloadedSnap.visibleChannels(rows).map(\.id), ["dead", "blocked", "ok"])
+
+        // A single new failure after expiry must not immediately resurrect the old offline mark without confirmation.
+        let oneFailure = AvailabilityPolicy.recordingProbe(.offline, in: reloadedSnap.records[deadStream.id]!, at: clock.now())
+        XCTAssertEqual(oneFailure.status, .unknown, "first failure after expiry must stay unknown pending confirmation")
+        XCTAssertNotNil(oneFailure.firstFailureAt)
     }
 }

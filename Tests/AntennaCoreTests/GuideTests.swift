@@ -225,7 +225,7 @@ final class GuideTests: XCTestCase {
 
         // Failed refetch after another 6 h: stale copy still returned (even on a fresh store).
         clock.now.addTimeInterval(6 * 3600 + 60)
-        fetcher.setResponse(.failure(URLError(.notConnectedToInternet)), for: sgURL)
+        fetcher.setResponse(.failure(URLError(.badServerResponse)), for: sgURL)
         let offlineRelaunched = GuideStore(cacheDirectory: dir, mapURL: mapURL, fetcher: fetcher, now: { clock.now })
         let snap4 = await offlineRelaunched.loadAll()
         XCTAssertEqual(fetcher.fetchCount(for: sgURL), 3)
@@ -248,6 +248,105 @@ final class GuideTests: XCTestCase {
         XCTAssertFalse(provider.covers(uncovered))
         let provided = try await provider.programs(for: plusSeed)
         XCTAssertEqual(provided.map(\.title), ["Refreshed Feed"])
+    }
+
+    func testGuideSourcesStoreRetriesConnectionErrorAfterOneMinuteAndKeepsSixHourWaitForBadServerAnswer() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let sgURL = try XCTUnwrap(GuideSources.url(for: "SG"))
+        let puURL = try XCTUnwrap(GuideSources.url(for: "PU"))
+        let pgURL = try XCTUnwrap(GuideSources.url(for: "PG"))
+        func makeXML(channel: String, title: String) -> Data {
+            Data("""
+            <?xml version="1.0" encoding="UTF-8"?>
+            <tv>
+              <programme start="20261202140000 +0000" stop="20261202150000 +0000" channel="\(channel)">
+                <title>\(title)</title>
+              </programme>
+            </tv>
+            """.utf8)
+        }
+
+        let map = GuideSourceMap(rows: [
+            .init(iptvChannel: "ChanA.us", feed: nil, source: "SG", sourceChannel: "CH_SG", method: .verified),
+            .init(iptvChannel: "ChanB.us", feed: nil, source: "PU", sourceChannel: "CH_PU", method: .verified),
+            .init(iptvChannel: "ChanC.us", feed: nil, source: "PG", sourceChannel: "CH_PG", method: .verified),
+        ])
+        let chA = Channel(id: "ChanA.us@SD", name: "Chan A", streams: [], iptvChannelID: "ChanA.us")
+        let chB = Channel(id: "ChanB.us@SD", name: "Chan B", streams: [], iptvChannelID: "ChanB.us")
+        let chC = Channel(id: "ChanC.us@SD", name: "Chan C", streams: [], iptvChannelID: "ChanC.us")
+        let showTime = XMLTVParser.parseDate("20261202143000 +0000")!
+        let clock = MutableClock(showTime)
+        let fetcher = FakeGuideFetcher(responses: [
+            sgURL: .success(makeXML(channel: "CH_SG", title: "Old Show")),
+            puURL: .failure(URLError(.networkConnectionLost)),
+            pgURL: .success(Data("<html>quota exceeded</html>".utf8)),
+        ])
+
+        func makeStore() -> GuideSourcesStore {
+            GuideSourcesStore(cacheDirectory: dir, map: map, fetcher: fetcher, now: { clock.now })
+        }
+
+        // Seed SG with a valid cached file, then let it go stale (> 6 h).
+        let store1 = makeStore()
+        let initial = await store1.ensureLoaded(for: chA)
+        XCTAssertEqual(fetcher.fetchCount(for: sgURL), 1)
+        XCTAssertEqual(initial.current(for: chA, at: showTime)?.title, "Old Show")
+
+        // Stale refresh fails due to no internet: returns stale copy and blocks only briefly (~1 min), not 6 h.
+        clock.now.addTimeInterval(6 * 3600 + 60)
+        fetcher.setResponse(.failure(URLError(.notConnectedToInternet)), for: sgURL)
+        let offlineStore = makeStore()
+        let stale = await offlineStore.ensureLoaded(for: chA)
+        XCTAssertEqual(fetcher.fetchCount(for: sgURL), 2)
+        XCTAssertEqual(stale.current(for: chA, at: showTime)?.title, "Old Show")
+
+        // Within 1 minute (even across restart): still waits briefly instead of hammering.
+        clock.now.addTimeInterval(30)
+        _ = await makeStore().ensureLoaded(for: chA)
+        XCTAssertEqual(fetcher.fetchCount(for: sgURL), 2)
+
+        // At 1 minute after the connection error (even across restart): retries and loads fresh programs.
+        clock.now.addTimeInterval(30)
+        fetcher.setResponse(.success(makeXML(channel: "CH_SG", title: "Fresh Show")), for: sgURL)
+        let recovered = await makeStore().ensureLoaded(for: chA)
+        XCTAssertEqual(fetcher.fetchCount(for: sgURL), 3, "should retry after ~1 minute following a connection error")
+        XCTAssertEqual(recovered.current(for: chA, at: showTime)?.title, "Fresh Show")
+
+        // Cold start offline (no prior cached file on disk) also retries after ~1 minute when back online.
+        let coldOffline = await makeStore().ensureLoaded(for: chB)
+        XCTAssertEqual(fetcher.fetchCount(for: puURL), 1)
+        XCTAssertNil(coldOffline.current(for: chB, at: showTime))
+        clock.now.addTimeInterval(60)
+        fetcher.setResponse(.success(makeXML(channel: "CH_PU", title: "Cold Recovered")), for: puURL)
+        let coldRecovered = await makeStore().ensureLoaded(for: chB)
+        XCTAssertEqual(fetcher.fetchCount(for: puURL), 2, "cold offline miss should retry after ~1 minute")
+        XCTAssertEqual(coldRecovered.current(for: chB, at: showTime)?.title, "Cold Recovered")
+
+        // Bad answer from the server (HTTP error) still keeps the 6-hour cooldown across restarts.
+        clock.now.addTimeInterval(6 * 3600 + 60)
+        fetcher.setResponse(.failure(URLError(.badServerResponse)), for: sgURL)
+        let badServer = await makeStore().ensureLoaded(for: chA)
+        XCTAssertEqual(fetcher.fetchCount(for: sgURL), 4)
+        XCTAssertEqual(badServer.current(for: chA, at: showTime)?.title, "Fresh Show")
+
+        clock.now.addTimeInterval(5 * 3600 + 59 * 60)
+        fetcher.setResponse(.success(makeXML(channel: "CH_SG", title: "After Six Hours")), for: sgURL)
+        _ = await makeStore().ensureLoaded(for: chA)
+        XCTAssertEqual(fetcher.fetchCount(for: sgURL), 4, "bad server answer must keep the 6-hour wait")
+
+        clock.now.addTimeInterval(2 * 60)
+        let afterSix = await makeStore().ensureLoaded(for: chA)
+        XCTAssertEqual(fetcher.fetchCount(for: sgURL), 5)
+        XCTAssertEqual(afterSix.current(for: chA, at: showTime)?.title, "After Six Hours")
+
+        // HTTP 200 quota/HTML error page from the server also keeps the 6-hour wait.
+        _ = await makeStore().ensureLoaded(for: chC)
+        XCTAssertEqual(fetcher.fetchCount(for: pgURL), 1)
+        clock.now.addTimeInterval(5 * 60)
+        _ = await makeStore().ensureLoaded(for: chC)
+        XCTAssertEqual(fetcher.fetchCount(for: pgURL), 1, "HTML/quota response from server must keep the 6-hour wait")
     }
 
     // MARK: - Snapshot window, current/upcoming & preference fallback

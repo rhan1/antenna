@@ -89,9 +89,13 @@ public struct AvailabilityResponse: Sendable {
 public enum AvailabilityPolicy {
     public static let requestTimeout: TimeInterval = 8
     public static let confirmationInterval: TimeInterval = 30
+    public static let noAnswerRetryInterval: TimeInterval = 10 * 60
     public static let okRefreshInterval: TimeInterval = 24 * 60 * 60
     public static let otherRefreshInterval: TimeInterval = 6 * 60 * 60
+    public static let unavailableExpiryInterval: TimeInterval = 3 * 24 * 60 * 60
     public static let guideClosedGraceInterval: TimeInterval = 10 * 60
+    public static let persistInterval: TimeInterval = 10
+    public static let publishInterval: TimeInterval = 1
     public static let maximumConcurrentRequests = 8
 
     /// A 2xx HTML/error body is a failure. Require an HLS header, a playlist tag and a URI.
@@ -111,8 +115,9 @@ public enum AvailabilityPolicy {
     }
 
     public static func classify(_ response: AvailabilityResponse?, isGeoBlocked: Bool) -> AvailabilityStatus {
-        if let response, (200..<300).contains(response.statusCode), isValidPlaylist(response.body) { return .ok }
-        if let response, [401, 403, 451].contains(response.statusCode) { return .blocked }
+        guard let response else { return .unknown }
+        if (200..<300).contains(response.statusCode), isValidPlaylist(response.body) { return .ok }
+        if [401, 403, 451].contains(response.statusCode) { return .blocked }
         return isGeoBlocked ? .blocked : .offline
     }
 
@@ -122,15 +127,28 @@ public enum AvailabilityPolicy {
         return checked.addingTimeInterval(record.status == .ok ? okRefreshInterval : otherRefreshInterval)
     }
 
+    public static func effectiveStatus(of record: AvailabilityRecord?, at date: Date) -> AvailabilityStatus {
+        guard let record else { return .unknown }
+        if record.status.isUnavailable, let checkedAt = record.checkedAt,
+           date.timeIntervalSince(checkedAt) >= unavailableExpiryInterval {
+            return .unknown
+        }
+        return record.status
+    }
+
     public static func recordingProbe(_ status: AvailabilityStatus, in record: AvailabilityRecord,
                                       at date: Date) -> AvailabilityRecord {
         if status == .ok { return AvailabilityRecord(status: .ok, checkedAt: date) }
-        guard status.isUnavailable else { return AvailabilityRecord(status: .unknown, checkedAt: date) }
-        if let first = record.firstFailureAt, date.timeIntervalSince(first) >= confirmationInterval {
+        guard status.isUnavailable else { return record }
+        if let first = record.firstFailureAt,
+           date.timeIntervalSince(first) >= confirmationInterval,
+           date.timeIntervalSince(first) < unavailableExpiryInterval {
             return AvailabilityRecord(status: status, checkedAt: date)
         }
-        return AvailabilityRecord(status: record.status, checkedAt: date,
-                                  firstFailureAt: record.firstFailureAt ?? date)
+        let baseStatus = effectiveStatus(of: record, at: date)
+        let pendingFirst = record.firstFailureAt.flatMap { date.timeIntervalSince($0) < unavailableExpiryInterval ? $0 : nil }
+        return AvailabilityRecord(status: baseStatus, checkedAt: date,
+                                  firstFailureAt: pendingFirst ?? date)
     }
 }
 
@@ -152,16 +170,23 @@ public struct AvailabilitySnapshot: Sendable {
     public let streamIDsByChannel: [String: [String]]
     public let hideUnavailable: Bool
     public let verifiedResolutions: [String: VerifiedResolution]
+    public let asOf: Date
 
     public func verifiedLines(for channel: Channel) -> Int? {
         (streamIDsByChannel[channel.id] ?? AvailabilityStream.streams(for: channel).map(\.id)).compactMap { verifiedResolutions[$0]?.height }.max()
     }
 
     public init(records: [String: AvailabilityRecord] = [:], streamIDsByChannel: [String: [String]] = [:],
-                hideUnavailable: Bool = true, verifiedResolutions: [String: VerifiedResolution] = [:]) {
+                hideUnavailable: Bool = true, verifiedResolutions: [String: VerifiedResolution] = [:],
+                asOf: Date = Date()) {
         self.verifiedResolutions = verifiedResolutions
         self.records = records; self.streamIDsByChannel = streamIDsByChannel
         self.hideUnavailable = hideUnavailable
+        self.asOf = asOf
+    }
+
+    public func status(forStreamID id: String) -> AvailabilityStatus {
+        AvailabilityPolicy.effectiveStatus(of: records[id], at: asOf)
     }
 
     public func status(for channelID: String) -> AvailabilityStatus {
@@ -174,7 +199,7 @@ public struct AvailabilitySnapshot: Sendable {
 
     private func combinedStatus(_ ids: [String]) -> AvailabilityStatus {
         guard !ids.isEmpty else { return .unknown }
-        let statuses = ids.map { records[$0]?.status ?? .unknown }
+        let statuses = ids.map { status(forStreamID: $0) }
         if statuses.contains(.ok) { return .ok }
         guard statuses.allSatisfy(\.isUnavailable) else { return .unknown }
         return statuses.contains(.blocked) ? .blocked : .offline

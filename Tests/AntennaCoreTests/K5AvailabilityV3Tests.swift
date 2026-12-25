@@ -69,14 +69,14 @@ final class K5AvailabilityV3Tests: XCTestCase {
         for code in [401, 403, 451] {
             XCTAssertEqual(AvailabilityPolicy.classify(.init(statusCode: code, body: goodBody), isGeoBlocked: false), .blocked)
         }
-        // RED -> blocked: failure on Geo-blocked labeled stream
+        // RED -> blocked: failure on Geo-blocked labeled stream (server answer)
         XCTAssertEqual(AvailabilityPolicy.classify(.init(statusCode: 404, body: Data()), isGeoBlocked: true), .blocked)
-        XCTAssertEqual(AvailabilityPolicy.classify(nil, isGeoBlocked: true), .blocked)
+        XCTAssertEqual(AvailabilityPolicy.classify(nil, isGeoBlocked: true), .unknown)
 
-        // RED -> offline: 404/500/nil/non-HLS body on non-geo stream
+        // RED -> offline: 404/500/non-HLS body on non-geo stream; nil (no server answer) -> unknown
         XCTAssertEqual(AvailabilityPolicy.classify(.init(statusCode: 404, body: Data()), isGeoBlocked: false), .offline)
         XCTAssertEqual(AvailabilityPolicy.classify(.init(statusCode: 500, body: Data()), isGeoBlocked: false), .offline)
-        XCTAssertEqual(AvailabilityPolicy.classify(nil, isGeoBlocked: false), .offline)
+        XCTAssertEqual(AvailabilityPolicy.classify(nil, isGeoBlocked: false), .unknown)
         XCTAssertEqual(AvailabilityPolicy.classify(.init(statusCode: 200, body: Data("<html>Not HLS</html>".utf8)), isGeoBlocked: false), .offline)
 
         // Unknown remains visible (not unavailable)

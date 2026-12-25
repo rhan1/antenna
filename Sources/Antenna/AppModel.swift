@@ -40,6 +40,10 @@ final class AppModel: ObservableObject {
     @Published private(set) var availability = AvailabilitySnapshot()
     @Published private(set) var popularityRevision = 0
     private var availabilityTask: Task<Void, Never>?
+    private var networkMonitor: (any NetworkPathMonitoring)?
+    private(set) var isNetworkOnline = true
+    private var availabilityStarted = false
+    nonisolated(unsafe) private var willTerminateObserver: NSObjectProtocol?
     private var watchRecorded = false
 
     @Published private(set) var catalog: Catalog { didSet { availabilityCatalogRevision += 1 } }
@@ -77,6 +81,13 @@ final class AppModel: ObservableObject {
         self.recents = prefs.recents
         self.pinned = prefs.pinned
         playerController.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &cancellables)
+        playerController.$phase.sink { [weak self] phase in
+            // Checking waits for the picture; a start channel that gives up must not hold it back for good.
+            switch phase {
+            case .playing, .unavailable: self?.startAvailabilityCheckingIfNeeded()
+            default: break
+            }
+        }.store(in: &cancellables)
         casting.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &cancellables)
         playerController.regionRouter = regionRouter
         playerController.routingAvailability = { [weak self] channel, stream in self?.streamAvailability(channel, stream: stream) ?? [] }
@@ -90,6 +101,7 @@ final class AppModel: ObservableObject {
         }
         playerController.onPlaybackObservation = { [weak self] stream, succeeded, routed, httpStatus in
             guard let self else { return }
+            if succeeded { self.startAvailabilityCheckingIfNeeded() }
             if succeeded && !self.watchRecorded, let id = self.current?.id {
                 self.watchRecorded = true
                 self.prefs.noteWatched(id)
@@ -97,19 +109,38 @@ final class AppModel: ObservableObject {
                 try? self.popularityHistory.noteWatched(id)
                 self.popularityRevision += 1
             }
+            let succeededDirect = succeeded && !routed
+            guard succeededDirect || self.isNetworkOnline else { return }
             let detail = self.availabilityDetails?.details[self.current?.id ?? ""]
             let request = AvailabilityStream.streams(for: self.current ?? Channel(id: "", name: "", streams: []), details: detail)
                 .first { $0.source.url == stream.url } ?? AvailabilityStream(source: stream)
-            Task { await availabilityStore.recordPlayback(request, succeeded: succeeded && !routed, httpStatus: routed ? 403 : httpStatus) }
+            Task { await availabilityStore.recordPlayback(request, succeeded: succeededDirect, httpStatus: routed ? 403 : httpStatus) }
+        }
+        if !availabilityStore.isSelfTest {
+            startNetworkMonitor(SystemNetworkPathMonitor())
+        }
+        willTerminateObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.willTerminateNotification, object: nil, queue: nil
+        ) { [availabilityStore] _ in
+            availabilityStore.flushSync()
         }
         updateAvailabilityPriorities()
         Task {
             await availabilityStore.setGuideOpen(false)
-            await availabilityStore.start()
         }
         scheduleTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.refreshNowNext() }
         }
+    }
+
+    deinit {
+        if let willTerminateObserver { NotificationCenter.default.removeObserver(willTerminateObserver) }
+    }
+
+    private func startAvailabilityCheckingIfNeeded() {
+        guard !availabilityStarted, availabilityStore.checksEnabled else { return }
+        availabilityStarted = true
+        Task { await availabilityStore.start() }
     }
 
     // MARK: Catalog
@@ -221,6 +252,19 @@ final class AppModel: ObservableObject {
         launchTask = nil
         casting.shutdown()
         playerController.stop()
+        availabilityStore.flushSync()
+    }
+
+    func startNetworkMonitor(_ monitor: (any NetworkPathMonitoring)?) {
+        networkMonitor?.stop()
+        networkMonitor = monitor
+        let store = availabilityStore
+        monitor?.start { [weak self] snapshot in
+            Task { @MainActor [weak self] in
+                self?.isNetworkOnline = snapshot.satisfied
+            }
+            Task { await store.setOnline(snapshot.satisfied) }
+        }
     }
 
     func resumeIfStopped() {
@@ -258,7 +302,7 @@ final class AppModel: ObservableObject {
         }
         let matches = exact.isEmpty ? entries.filter { $0.source.url == stream.url } : exact
         return matches.map {
-            StreamAvailability(status: StreamStatus(rawValue: availability.records[$0.id]?.status.rawValue ?? "unknown") ?? .unknown,
+            StreamAvailability(status: StreamStatus(rawValue: availability.status(forStreamID: $0.id).rawValue) ?? .unknown,
                                labels: $0.isGeoBlocked ? ["Geo-blocked"] : [])
         }
     }
