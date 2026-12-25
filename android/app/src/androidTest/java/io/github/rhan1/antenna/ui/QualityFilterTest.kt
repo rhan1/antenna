@@ -7,6 +7,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.github.rhan1.antenna.core.GuideFilterState
 import io.github.rhan1.antenna.core.effectiveLines
+import io.github.rhan1.antenna.routing.RoutingSettings
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
@@ -33,7 +34,7 @@ class QualityFilterTest {
         compose.runOnUiThread {
             val categories = model.repository.catalog.value.categories
             val base = model.prefs.filter.value.copy(minQualityLines = 2160)
-            val category = categories.firstOrNull { model.repository.filtered(base.copy(category = it.id), model.prefs.favorites.value, false).isEmpty() } ?: categories.firstOrNull()
+            val category = categories.firstOrNull { model.repository.filtered(base.copy(category = it.id), model.prefs.favorites.value, RoutingSettings()).isEmpty() } ?: categories.firstOrNull()
             model.prefs.setFilter(model.prefs.filter.value.copy(category = category?.id))
         }
         openQuality()
@@ -58,7 +59,7 @@ class QualityFilterTest {
             val channel = requireNotNull(model.repository.channel(id))
             val lines = effectiveLines(channel, model.repository.availability::verifiedLines)
             assertTrue(lines >= min)
-            if (!model.repository.availability.isUnavailable(channel, false)) compose.onNodeWithTag("quality-text-$id", useUnmergedTree = true).assertTextContains("${lines}p", substring = true)
+            if (!model.repository.availability.isUnavailable(channel, RoutingSettings())) compose.onNodeWithTag("quality-text-$id", useUnmergedTree = true).assertTextContains("${lines}p", substring = true)
         }
     }
 }

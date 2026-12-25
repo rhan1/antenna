@@ -13,6 +13,9 @@ import kotlinx.serialization.Serializable
         ProviderKind.NORD -> !nordUsername.isNullOrBlank() && !nordPassword.isNullOrBlank()
         ProviderKind.CUSTOM -> customRows.any { validate(it) == null }
     }
+    /** A blocked channel of this country can play through the provider he chose. */
+    fun canRoute(country: String?): Boolean =
+        routeBlocked && hasProvider && !country.isNullOrBlank() && (provider != ProviderKind.CUSTOM || customRow(country) != null)
     fun customRow(country: String): CustomProxyRow? = customRows.firstOrNull { validate(it) == null && normalizedCountryCode(it.country) == normalizedCountryCode(country) }
 }
 

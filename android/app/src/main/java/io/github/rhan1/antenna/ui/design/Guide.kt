@@ -72,6 +72,7 @@ import io.github.rhan1.antenna.data.AntennaRepository
 import io.github.rhan1.antenna.data.CatalogStore
 import io.github.rhan1.antenna.data.FilterOption
 import io.github.rhan1.antenna.player.setImmersive
+import io.github.rhan1.antenna.routing.RoutingSettings
 import io.github.rhan1.antenna.ui.channelCountry
 import io.github.rhan1.antenna.ui.AntennaViewModel
 import kotlinx.coroutines.CancellationException
@@ -109,7 +110,6 @@ fun AntennaApp(model: AntennaViewModel, activity: Activity) {
     val current by model.current.collectAsState()
     val showReload by model.showReload.collectAsState()
     val showLoading by model.showLoading.collectAsState()
-    val routingActive = routing.hasProvider && routing.routeBlocked
     var fullScreen by rememberSaveable { mutableStateOf(false) }
     var wallOpen by remember { mutableStateOf(false) }
     var settingsOpen by rememberSaveable { mutableStateOf(false) }
@@ -124,14 +124,14 @@ fun AntennaApp(model: AntennaViewModel, activity: Activity) {
     }
     // The catalog the rows were last computed from: an empty list before that is not "no match".
     var rowsCatalog by remember(repository) { mutableStateOf<Any?>(null) }
-    val rows by produceState(emptyList<Channel>(), filter, favorites, catalog, directory, index, availabilityKey, routingActive, guideOpen) {
-        value = withContext(Dispatchers.Default) { listState.computeRows(filter, favorites, routingActive, guideOpen) }
+    val rows by produceState(emptyList<Channel>(), filter, favorites, catalog, directory, index, availabilityKey, routing, guideOpen) {
+        value = withContext(Dispatchers.Default) { listState.computeRows(filter, favorites, routing, guideOpen) }
         rowsCatalog = catalog
     }
     val noMatch = rows.isEmpty() && catalog.channels.isNotEmpty() && rowsCatalog === catalog
-    val hidden by produceState(0, noMatch, filter, favorites, directory, index, availabilityKey, routingActive) {
+    val hidden by produceState(0, noMatch, filter, favorites, directory, index, availabilityKey, routing) {
         value = if (noMatch && filter.hideUnavailable) withContext(Dispatchers.Default) {
-            repository.filtered(filter.copy(hideUnavailable = false), favorites, routingActive).size
+            repository.filtered(filter.copy(hideUnavailable = false), favorites, routing).size
         } else 0
     }
     LaunchedEffect(fullScreen) { listState.onFullScreen(fullScreen) }
@@ -179,12 +179,12 @@ fun AntennaApp(model: AntennaViewModel, activity: Activity) {
                 }
         } else visibleRows = emptyList()
     }
-    LaunchedEffect(filter, favorites, catalog, directory, index, routingActive, visibleRows) {
+    LaunchedEffect(filter, favorites, catalog, directory, index, routing, visibleRows) {
         if (filter.minQualityLines != null && filter.minQualityLines != 0) {
             delay(350)
             val onScreen = visibleRows
             model.prioritizeQuality(withContext(Dispatchers.Default) {
-                val candidates = repository.filtered(filter.copy(minQualityLines = null), favorites, routingActive)
+                val candidates = repository.filtered(filter.copy(minQualityLines = null), favorites, routing)
                 val ids = candidates.map { it.id }.toHashSet()
                 (onScreen.filter { it.id in ids } + candidates).distinctBy { it.id }.filter { repository.availability.verifiedLines(it) == null }
             })
@@ -261,7 +261,7 @@ fun AntennaApp(model: AntennaViewModel, activity: Activity) {
                         Box(Modifier.weight(1f).fillMaxWidth().background(spec.gridColor), contentAlignment = Alignment.Center) {
                             Text(qualityEmptyText(QualityTier.fromLines(filter.minQualityLines), filter.category != null), Modifier.testTag("guide-empty"))
                         }
-                    } else GuideGrid(spec, rows, current?.id, favorites, repository, routingActive, programs, clock, list, model::play, model::toggleFavorite, Modifier.weight(1f),
+                    } else GuideGrid(spec, rows, current?.id, favorites, repository, routing, programs, clock, list, model::play, model::toggleFavorite, Modifier.weight(1f),
                         empty = if (!noMatch) null else { modifier ->
                             EmptyGuide(spec, filter.favoritesOnly && favorites.isEmpty(), hidden, modifier) { model.prefs.setFilter(GuideFilterState()) }
                         })
@@ -388,7 +388,7 @@ internal suspend fun guideMenuOptions(repository: AntennaRepository, filter: Gui
         val categories = mutableMapOf<String, Int>()
         val languages = mutableMapOf<String, Int>()
         for (row in rows) {
-            if (filter.hideUnavailable && repository.availability.isUnavailable(row, false)) continue
+            if (filter.hideUnavailable && repository.availability.isUnavailable(row, RoutingSettings())) continue
             val detail = directory.details[row.id]
             val codes = detail?.categories ?: row.categories
             val spoken = detail?.languages.orEmpty()
@@ -549,7 +549,7 @@ private fun EmptyGuide(spec: Spec, noFavorites: Boolean, hidden: Int, modifier: 
 }
 
 @Composable
-private fun GuideGrid(spec: Spec, rows: List<Channel>, playingId: String?, favorites: List<String>, repository: AntennaRepository, routingActive: Boolean,
+private fun GuideGrid(spec: Spec, rows: List<Channel>, playingId: String?, favorites: List<String>, repository: AntennaRepository, routing: RoutingSettings,
     programs: Map<String, List<GuideProgram>>, clock: Long, state: LazyListState, onPlay: (Channel) -> Unit, onFavorite: (String) -> Unit, modifier: Modifier,
     empty: (@Composable (Modifier) -> Unit)? = null) {
     val axisStart = clock / HALF_HOUR * HALF_HOUR
@@ -577,7 +577,7 @@ private fun GuideGrid(spec: Spec, rows: List<Channel>, playingId: String?, favor
                         .testTag("guide-row-${channel.id}").semantics {
                             channelCountry = directory.details[channel.id]?.country ?: channel.country.orEmpty()
                         }) {
-                        ChannelCell(spec, channel, playing, channel.id in favorites, repository, routingActive, catalog.countries.firstOrNull { it.code == (directory.details[channel.id]?.country ?: channel.country) }?.flag.orEmpty(),
+                        ChannelCell(spec, channel, playing, channel.id in favorites, repository, routing, catalog.countries.firstOrNull { it.code == (directory.details[channel.id]?.country ?: channel.country) }?.flag.orEmpty(),
                             catalog.categories.firstOrNull { it.id == channel.categories.firstOrNull() }?.name, onFavorite)
                         ProgramStrip(spec, repository.hasGuide(channel), programs[channel.id].orEmpty(), axisStart, clock, offsetX, slotPx, Modifier.weight(1f).fillMaxHeight())
                     }
@@ -590,10 +590,10 @@ private fun GuideGrid(spec: Spec, rows: List<Channel>, playingId: String?, favor
 }
 
 @Composable
-private fun ChannelCell(spec: Spec, channel: Channel, playing: Boolean, favorite: Boolean, repository: AntennaRepository, routingActive: Boolean,
+private fun ChannelCell(spec: Spec, channel: Channel, playing: Boolean, favorite: Boolean, repository: AntennaRepository, routing: RoutingSettings,
     flag: String, category: String?, onFavorite: (String) -> Unit) {
     val availabilityRevision by repository.availability.updates.collectAsState()
-    val unavailable = repository.availability.isUnavailable(channel, routingActive)
+    val unavailable = repository.availability.isUnavailable(channel, routing)
     Box(Modifier.width(spec.channelColumnWidth).fillMaxHeight().background(spec.columnColor)
         .drawBehind {
             val inset = spec.d(88f).toPx()
@@ -732,7 +732,7 @@ internal class GuideListState(private val repository: AntennaRepository) {
     fun computeRows(
         filter: GuideFilterState,
         favorites: List<String>,
-        routingActive: Boolean,
+        routing: RoutingSettings,
         guideOpen: Boolean,
     ): List<Channel> {
         val snapshot = synchronized(this) {
@@ -743,7 +743,7 @@ internal class GuideListState(private val repository: AntennaRepository) {
             wasGuideOpen = guideOpen
             watched
         }
-        val next = repository.filtered(filter, favorites, routingActive, snapshot)
+        val next = repository.filtered(filter, favorites, routing, snapshot)
         synchronized(this) {
             rows = next
             if (fullScreen && fullScreenOrder.isEmpty() && next.isNotEmpty()) {

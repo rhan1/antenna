@@ -4,6 +4,10 @@ import io.github.rhan1.antenna.core.Channel
 import io.github.rhan1.antenna.core.Seed
 import io.github.rhan1.antenna.core.StreamSource
 import io.github.rhan1.antenna.core.StreamStatus
+import io.github.rhan1.antenna.routing.CustomProxyRow
+import io.github.rhan1.antenna.routing.ProviderKind
+import io.github.rhan1.antenna.routing.ProxyScheme
+import io.github.rhan1.antenna.routing.RoutingSettings
 import java.io.File
 import java.nio.file.Files
 import java.util.concurrent.CopyOnWriteArrayList
@@ -62,15 +66,21 @@ class AvailabilityRulesTest {
         answers["/dead"] = 404 to ""; answers["/gone"] = 410 to ""; answers["/blocked"] = 403 to ""; answers["/ok"] = 200 to playlist
         val store = store()
         val second = channel("second", "/dead", "/ok"); val dead = channel("dead", "/dead", "/gone")
-        val mixed = channel("mixed", "/dead", "/blocked"); val unsure = channel("unsure", "/dead", "/unreachable")
+        val mixed = channel("mixed", "/dead", "/blocked").copy(country = "DE"); val unsure = channel("unsure", "/dead", "/unreachable")
+        val nord = RoutingSettings(ProviderKind.NORD, true, "test-user", "test-password")
         store.probe(listOf(second, dead, mixed, unsure)); pass(60_000)
         assertEquals(StreamStatus.OFFLINE, store.status(second)); assertEquals(StreamStatus.OK, store.status(second, 1))
-        assertFalse("the second address works", store.isUnavailable(second, false))
-        assertTrue("every address is dead", store.isUnavailable(dead, true))
-        assertTrue("dead and blocked", store.isUnavailable(mixed, false))
-        assertFalse("a blocked address can be routed", store.isUnavailable(mixed, true))
-        assertFalse("one address not known yet", store.isUnavailable(unsure, false))
-        assertFalse("no address", store.isUnavailable(channel("empty"), false))
+        assertFalse("the second address works", store.isUnavailable(second, RoutingSettings()))
+        assertTrue("every address is dead", store.isUnavailable(dead, nord))
+        assertTrue("dead and blocked", store.isUnavailable(mixed, RoutingSettings()))
+        assertFalse("a blocked address can be routed", store.isUnavailable(mixed, nord))
+        // proxy-2: with custom proxies only the countries that have a row.
+        fun custom(country: String) = RoutingSettings(ProviderKind.CUSTOM, true, customRows = listOf(CustomProxyRow(country, "proxy.example.org", 1080, ProxyScheme.SOCKS5)))
+        assertFalse("a row for its country", store.isUnavailable(mixed, custom("DE")))
+        assertTrue("no row for its country", store.isUnavailable(mixed, custom("FR")))
+        assertTrue("a channel without a country is never routed", store.isUnavailable(mixed.copy(country = null), nord))
+        assertFalse("one address not known yet", store.isUnavailable(unsure, RoutingSettings()))
+        assertFalse("no address", store.isUnavailable(channel("empty"), RoutingSettings()))
     }
 
     // tests-15
@@ -115,7 +125,7 @@ class AvailabilityRulesTest {
         answers["/x"] = 404 to ""; answers["/geo"] = 404 to ""; answers["/back"] = 503 to ""
         val store = store(); val row = channel("row", "/x"); val back = channel("back", "/back"); val geo = channel("geo", "/geo", labels = listOf("Geo-blocked"))
         store.probe(listOf(row, back, geo)); pass(29_000)
-        assertEquals("one failure", StreamStatus.UNKNOWN, store.status(row)); assertFalse(store.isUnavailable(row, false))
+        assertEquals("one failure", StreamStatus.UNKNOWN, store.status(row)); assertFalse(store.isUnavailable(row, RoutingSettings()))
         store.probe(listOf(row)); pass(500)
         assertEquals("not asked again before 30 s", 1, asked.count { it == "/x" })
         answers["/back"] = 200 to playlist

@@ -1,6 +1,7 @@
 package io.github.rhan1.antenna.data
 
 import io.github.rhan1.antenna.core.*
+import io.github.rhan1.antenna.routing.RoutingSettings
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
@@ -91,11 +92,11 @@ class AvailabilityStore(filesDir: File, client: OkHttpClient = Http.client, priv
         StreamAvailability(current(key(channel, index), source.url)?.status ?: StreamStatus.UNKNOWN, source.labels)
     }
     fun verifiedLines(channel: Channel): Int? = channel.streams.mapIndexedNotNull { index, source -> current(key(channel, index), source.url)?.resolution?.height }.maxOrNull()
-    fun isUnavailable(channel: Channel, routingActive: Boolean): Boolean {
+    fun isUnavailable(channel: Channel, routing: RoutingSettings): Boolean {
         // As on the Mac: one address that works, or is not known yet, keeps the channel; dead and blocked together count as blocked.
         val statuses = availability(channel).map { it.status }
         if (statuses.isEmpty() || statuses.any { it != StreamStatus.OFFLINE && it != StreamStatus.BLOCKED }) return false
-        return !routingActive || StreamStatus.BLOCKED !in statuses
+        return StreamStatus.BLOCKED !in statuses || !routing.canRoute(channel.country)
     }
     fun probe(channels: List<Channel>) = enqueue(channels, false)
     /** The whole Quality queue: an empty list ends it. Rows on screen keep their own place in the other queue. */

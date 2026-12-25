@@ -468,13 +468,12 @@ private fun BatmanChannelPickerBody(
     val catalog by model.repository.catalog.collectAsState()
     val directory by model.repository.directory.collectAsState()
     val availabilityRevision by model.repository.availability.updates.collectAsState()
-    val routingActive = routing.hasProvider && routing.routeBlocked
     val channels by produceState(
         emptyList<Channel>(),
-        query, favorites, routingActive, catalog, directory, availabilityRevision,
+        query, favorites, routing, catalog, directory, availabilityRevision,
     ) {
         value = withContext(Dispatchers.Default) {
-            model.repository.filtered(GuideFilterState(searchText = query), favorites, routingActive).take(200)
+            model.repository.filtered(GuideFilterState(searchText = query), favorites, routing).take(200)
         }
     }
     val focus = remember { FocusRequester() }

@@ -5,6 +5,7 @@ import io.github.rhan1.antenna.AntennaLog
 import io.github.rhan1.antenna.core.*
 import io.github.rhan1.antenna.core.guide.GuideProgram
 import io.github.rhan1.antenna.core.guide.GuideSchedule
+import io.github.rhan1.antenna.routing.RoutingSettings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -83,7 +84,7 @@ class AntennaRepository(context: Context, online: () -> Boolean = { true }) {
     fun filtered(
         filter: GuideFilterState,
         favorites: List<String>,
-        routingActive: Boolean,
+        routing: RoutingSettings,
         watched: Map<String, PopularityWatchRecord> = prefs.history.snapshot(),
     ): List<Channel> {
         val channels = DirectoryFilter.apply(catalog.value.channels, filter, directory.value, index.value, favorites, availability::verifiedLines, ::hasGuide)
@@ -91,7 +92,7 @@ class AntennaRepository(context: Context, online: () -> Boolean = { true }) {
         val fields = channels.associate { row -> val detail = directory.value.details[row.id]; row.id to (listOf(countryNames[row.country].orEmpty(), detail?.network.orEmpty(), detail?.city.orEmpty()) + detail?.languages.orEmpty().map { it.name }) }
         val context = PopularityContext(favorites, watched, popular, channels.filter(::hasGuide).map { it.id }.toSet())
         val ranked = PopularityRanking.rank(channels, filter.searchText, context, fields)
-        return if (filter.hideUnavailable) ranked.filterNot { availability.isUnavailable(it, routingActive) } else ranked
+        return if (filter.hideUnavailable) ranked.filterNot { availability.isUnavailable(it, routing) } else ranked
     }
     fun countryOptions(filter: GuideFilterState): List<CountryMatcher.Option> {
         val region = filter.region
@@ -103,15 +104,6 @@ class AntennaRepository(context: Context, online: () -> Boolean = { true }) {
     }
     fun regionOptions(filter: GuideFilterState): List<FilterOption> {
         return index.value.regions.map { FilterOption(it.name, it.code, it.count) }
-    }
-    fun categoryOptions(filter: GuideFilterState): List<FilterOption> {
-        val rows = filtered(filter.copy(category = null, searchText = ""), prefs.favorites.value, false)
-        val names = catalog.value.categories.associate { it.id to it.name }
-        return rows.flatMap { directory.value.details[it.id]?.categories ?: it.categories }.groupingBy { it }.eachCount().map { (code, count) -> FilterOption(names[code] ?: code, code, count) }.sortedWith(compareBy(naturalNameComparator) { it.name })
-    }
-    fun languageOptions(filter: GuideFilterState): List<FilterOption> {
-        val rows = filtered(filter.copy(language = null, searchText = ""), prefs.favorites.value, false)
-        return rows.flatMap { directory.value.details[it.id]?.languages.orEmpty().distinctBy { language -> language.code } }.groupBy { it.code }.map { (code, values) -> FilterOption(values.first().name, code, values.size) }.sortedWith(compareBy(naturalNameComparator) { it.name })
     }
     fun channel(id: String): Channel? = lookup.find(id)
 }

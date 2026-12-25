@@ -41,10 +41,9 @@ class GuideMenuTest {
         (repo.catalog as MutableStateFlow).value = Catalog(channels)
         (repo.directory as MutableStateFlow).value = DirectoryData(details = counted)
         val filter = GuideFilterState(searchText = "ignored", category = "news", language = "en")
-        val expected = repo.categoryOptions(filter) to repo.languageOptions(filter)
-        assertTrue(streamReads > 0 && callerReads > 0)
-        streamReads = 0
-        callerReads = 0
+        // Each menu counts under the other filters, but not under its own.
+        val expected = listOf(FilterOption("music", "music", 1), FilterOption("news", "news", 1)) to
+            listOf(FilterOption("English", "en", 1), FilterOption("French", "fr", 2))
         val options = guideMenuOptions(repo, filter)
         assertEquals(expected, options)
         assertEquals("no channel scoring", 0, streamReads)

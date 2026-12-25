@@ -14,6 +14,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.github.rhan1.antenna.core.CountryMatcher
 import io.github.rhan1.antenna.core.GuideFilterState
 import io.github.rhan1.antenna.core.guide.GuideProgram
+import io.github.rhan1.antenna.routing.RoutingSettings
 import io.github.rhan1.antenna.ui.design.AntennaColors
 import io.github.rhan1.antenna.ui.design.BatmanChannelPicker
 import io.github.rhan1.antenna.ui.design.CountryPicker
@@ -86,7 +87,7 @@ class ListsAndBoxesTest {
     }
 
     private fun channels(model: AntennaViewModel, text: String) =
-        model.repository.filtered(GuideFilterState(searchText = text), model.prefs.favorites.value, false).take(200)
+        model.repository.filtered(GuideFilterState(searchText = text), model.prefs.favorites.value, RoutingSettings()).take(200)
 
     private fun wallList(model: AntennaViewModel, selected: String) {
         compose.runOnUiThread {

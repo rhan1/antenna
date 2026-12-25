@@ -10,6 +10,7 @@ import io.github.rhan1.antenna.data.AntennaRepository
 import io.github.rhan1.antenna.data.CatalogSnapshotCodec
 import io.github.rhan1.antenna.data.CatalogStore
 import io.github.rhan1.antenna.player.TestApplication
+import io.github.rhan1.antenna.routing.RoutingSettings
 import io.github.rhan1.antenna.ui.design.GuideListState
 import io.github.rhan1.antenna.ui.design.guideVisibility
 import kotlinx.coroutines.coroutineScope
@@ -67,13 +68,13 @@ class GuideSwipeOrderTest {
         val state = GuideListState(repo)
         val filter = GuideFilterState()
 
-        val initial = state.computeRows(filter, emptyList(), routingActive = false, guideOpen = true)
+        val initial = state.computeRows(filter, emptyList(), routing = RoutingSettings(), guideOpen = true)
         assertEquals(20, initial.size)
 
         // Start on the sixth channel (non-favorite) and open full screen.
         var current = initial[5]
         state.onFullScreen(true)
-        state.computeRows(filter, emptyList(), routingActive = false, guideOpen = false)
+        state.computeRows(filter, emptyList(), routing = RoutingSettings(), guideOpen = false)
 
         val visited = mutableListOf<String>()
         repeat(10) {
@@ -83,7 +84,7 @@ class GuideSwipeOrderTest {
             // Playback succeeds: channel counts as watched and triggers availability update.
             repo.prefs.noteWatched(current.id)
             repo.availability.recordPlayback(current.id, true, null)
-            state.computeRows(filter, emptyList(), routingActive = false, guideOpen = false)
+            state.computeRows(filter, emptyList(), routing = RoutingSettings(), guideOpen = false)
         }
 
         val expected = initial.subList(6, 16).map { it.id }
@@ -96,27 +97,27 @@ class GuideSwipeOrderTest {
         val state = GuideListState(repo)
         val filter = GuideFilterState(hideUnavailable = true)
 
-        val initial = state.computeRows(filter, emptyList(), routingActive = false, guideOpen = true)
+        val initial = state.computeRows(filter, emptyList(), routing = RoutingSettings(), guideOpen = true)
         val tapped = initial[5]
 
         // Tap row 6 in the guide: playback succeeds, watch history and availability update.
         repo.prefs.noteWatched(tapped.id)
         repo.availability.recordPlayback(tapped.id, true, null)
-        val whileOpen = state.computeRows(filter, emptyList(), routingActive = false, guideOpen = true)
+        val whileOpen = state.computeRows(filter, emptyList(), routing = RoutingSettings(), guideOpen = true)
         assertEquals("tapped row must not jump away while the guide stays open", tapped.id, whileOpen[5].id)
 
         // Leave guide (full screen) and return to guide: now it re-sorts with the new watch history.
         state.onFullScreen(true)
-        state.computeRows(filter, emptyList(), routingActive = false, guideOpen = false)
+        state.computeRows(filter, emptyList(), routing = RoutingSettings(), guideOpen = false)
         state.onFullScreen(false)
-        val afterReopen = state.computeRows(filter, emptyList(), routingActive = false, guideOpen = true)
+        val afterReopen = state.computeRows(filter, emptyList(), routing = RoutingSettings(), guideOpen = true)
         assertEquals("reopening the guide must sort with updated watch history", tapped.id, afterReopen[0].id)
 
         // Tap another US channel, then change filter to US: changing the filter re-sorts too.
         val anotherUS = afterReopen.first { it.country == "US" && it.id != tapped.id && afterReopen.indexOf(it) > 2 }
         repo.prefs.noteWatched(anotherUS.id)
         repo.prefs.noteWatched(anotherUS.id)
-        val filtered = state.computeRows(filter.copy(country = "US"), emptyList(), routingActive = false, guideOpen = true)
+        val filtered = state.computeRows(filter.copy(country = "US"), emptyList(), routing = RoutingSettings(), guideOpen = true)
         assertEquals("filtering the guide must sort with updated watch history", anotherUS.id, filtered[0].id)
     }
 
@@ -126,13 +127,13 @@ class GuideSwipeOrderTest {
         val state = GuideListState(repo)
         val filter = GuideFilterState()
 
-        val initial = state.computeRows(filter, emptyList(), routingActive = false, guideOpen = true)
+        val initial = state.computeRows(filter, emptyList(), routing = RoutingSettings(), guideOpen = true)
         state.onFullScreen(true)
 
         val prev = requireNotNull(state.adjacent(initial[0].id, -1))
         assertEquals(initial.last().id, prev.id)
         repo.prefs.noteWatched(prev.id)
-        state.computeRows(filter, emptyList(), routingActive = false, guideOpen = false)
+        state.computeRows(filter, emptyList(), routing = RoutingSettings(), guideOpen = false)
 
         val back = requireNotNull(state.adjacent(prev.id, +1))
         assertEquals(initial[0].id, back.id)
@@ -144,9 +145,9 @@ class GuideSwipeOrderTest {
         val state = GuideListState(repo)
         val filter = GuideFilterState(hideUnavailable = true)
 
-        val initial = state.computeRows(filter, emptyList(), routingActive = false, guideOpen = true)
+        val initial = state.computeRows(filter, emptyList(), routing = RoutingSettings(), guideOpen = true)
         state.onFullScreen(true)
-        state.computeRows(filter, emptyList(), routingActive = false, guideOpen = false)
+        state.computeRows(filter, emptyList(), routing = RoutingSettings(), guideOpen = false)
 
         val current = initial[2]
         val next = requireNotNull(state.adjacent(current.id, +1))
@@ -154,7 +155,7 @@ class GuideSwipeOrderTest {
 
         // The swiped channel fails playback and becomes unavailable while hideUnavailable is on.
         repo.availability.recordPlayback(next.id, false, 404)
-        state.computeRows(filter, emptyList(), routingActive = false, guideOpen = false)
+        state.computeRows(filter, emptyList(), routing = RoutingSettings(), guideOpen = false)
 
         val afterDead = requireNotNull(state.adjacent(next.id, +1))
         assertEquals("frozen full-screen list must step to the next channel instead of resetting to row 0", initial[4].id, afterDead.id)
