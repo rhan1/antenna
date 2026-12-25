@@ -54,7 +54,7 @@ object BatmanLineup {
         for (index in overrides.keys.sorted().filter { it >= 0 && it < count }) {
             val id = overrides.getValue(index)
             if (key(id) in used) continue
-            if (isPlayable(id)) { validOverrides[index] = id; used.add(key(id)) } else skipped.add(id)
+            validOverrides[index] = id; used.add(key(id))
         }
         val grouped = regions.map { region -> entries.filter { it.region == region } }
         val positions = IntArray(regions.size); var regionIndex = 0
@@ -63,7 +63,9 @@ object BatmanLineup {
             val index = slots.size; val id = validOverrides[index]
             if (id != null) {
                 val language = entries.firstOrNull { it.id == id }?.language ?: languageFor(id) ?: ""
-                slots.add(BatmanSlot(index, id, regionFor(id) ?: "Custom", language, true)); continue
+                slots.add(BatmanSlot(index, id, regionFor(id) ?: "Custom", language, true))
+                regionIndex = (regionIndex + 1) % regions.size
+                continue
             }
             var found: BatmanLineupEntry? = null
             for (ignored in regions.indices) {

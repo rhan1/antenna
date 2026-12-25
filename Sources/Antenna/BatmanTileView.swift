@@ -29,6 +29,7 @@ final class BatmanTileView: NSView, AVPlayerItemLegibleOutputPushDelegate {
     private(set) var channel: Channel?
     private(set) var language = ""
     private(set) var unavailable = false
+    var unavailableMessage: String { unavailableLabel.stringValue }
     private(set) var hasLegibleGroup = false
     private(set) var legibleResolved = false
     private(set) var receivedCaption = false
@@ -53,13 +54,24 @@ final class BatmanTileView: NSView, AVPlayerItemLegibleOutputPushDelegate {
     private var loadGeneration = 0
     var resolveURL: ((Channel, StreamSource, _ directFailureStatus: Int?) async -> (url: URL, country: String?, failure: String?))?
     var onReleaseRoute: (() -> Void)?
+    static let startTimeout: TimeInterval = 20
+    static let stallTimeout: TimeInterval = 30
+    static let retryDelay: TimeInterval = 2
+    static let unavailableRetryDelay: TimeInterval = 120
+    var uptime: () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
+    var runLater: (TimeInterval, DispatchWorkItem) -> Void = { DispatchQueue.main.asyncAfter(deadline: .now() + $0, execute: $1) }
+    var isNetworkAvailable: () -> Bool = { true }
+    private var playingSince: TimeInterval?
+    private var streamRetried = false
+    private var channelRetried = false
+    private var retryLoadWork: DispatchWorkItem?
     private var captionTask: Task<Void, Never>?
-    private var startupTimer: Timer?
-    private var stallTimer: Timer?
+    private var startupWork: DispatchWorkItem?
+    private var stallWork: DispatchWorkItem?
     private var exhausted = false
     var onExhausted: ((Int) -> Void)?
     var onPlaying: ((Int) -> Void)?
-    private var retryTimer: Timer?
+    private var retryWork: DispatchWorkItem?
     private var statusObserver: NSKeyValueObservation?
     private var timeObserver: NSKeyValueObservation?
     private var notifications: [NSObjectProtocol] = []
@@ -122,10 +134,11 @@ final class BatmanTileView: NSView, AVPlayerItemLegibleOutputPushDelegate {
             let status = p.timeControlStatus
             Task { @MainActor in
                 guard let self, !self.stopped, let item, self.player.currentItem === item else { return }
-                if status != .waitingToPlayAtSpecifiedRate { self.stallTimer?.invalidate(); self.stallTimer = nil }
+                if status != .waitingToPlayAtSpecifiedRate { self.stallWork?.cancel(); self.stallWork = nil }
                 if status == .playing {
                     let first = !self.hadPlayed
                     self.hadPlayed = true
+                    if self.playingSince == nil { self.playingSince = self.uptime() }
                     if first { self.onPlaying?(self.index) }
                     if self.firstPlayingMediaTime == nil {
                         let time = self.player.currentTime().seconds
@@ -134,8 +147,8 @@ final class BatmanTileView: NSView, AVPlayerItemLegibleOutputPushDelegate {
                             BatmanProof.event("tile \(self.index) first playing \(self.channel?.id ?? "")")
                         }
                     }
-                    self.startupTimer?.invalidate()
-                    self.startupTimer = nil
+                    self.startupWork?.cancel()
+                    self.startupWork = nil
                 } else if status == .waitingToPlayAtSpecifiedRate, self.hadPlayed { self.noteStall() }
             }
         }
@@ -229,18 +242,35 @@ final class BatmanTileView: NSView, AVPlayerItemLegibleOutputPushDelegate {
         hoverLabel.stringValue = [flag, channel.name].filter { !$0.isEmpty }.joined(separator: " ")
         streams = MPVEnginePolicy.streams(for: channel, mpvAvailable: false)
         streamIndex = 0
+        streamRetried = false
+        channelRetried = false
+        playingSince = nil
         updateHover()
         needsLayout = true
         loadStream()
     }
 
+    func reload() {
+        guard channel != nil else { return }
+        stopped = false
+        video.player = player
+        retryWork?.cancel(); retryWork = nil
+        retryLoadWork?.cancel(); retryLoadWork = nil
+        streamIndex = 0
+        streamRetried = false
+        channelRetried = false
+        playingSince = nil
+        loadStream()
+    }
+
     private func detachItem() {
-        stallTimer?.invalidate(); stallTimer = nil
+        stallWork?.cancel(); stallWork = nil
+        retryLoadWork?.cancel(); retryLoadWork = nil
         loadGeneration += 1
         routeTask?.cancel(); routeTask = nil
         routeCountry = nil
         onReleaseRoute?()
-        startupTimer?.invalidate(); startupTimer = nil
+        startupWork?.cancel(); startupWork = nil
         captionTask?.cancel(); captionTask = nil
         statusObserver = nil
         notifications.forEach { NotificationCenter.default.removeObserver($0) }
@@ -253,6 +283,7 @@ final class BatmanTileView: NSView, AVPlayerItemLegibleOutputPushDelegate {
         receivedBroadcastCaption = false
         captionsEnabledAt = captionsEnabled ? Date() : nil
         hadPlayed = false
+        playingSince = nil
         firstPlayingMediaTime = nil
         showCaption("")
         player.pause()
@@ -266,6 +297,7 @@ final class BatmanTileView: NSView, AVPlayerItemLegibleOutputPushDelegate {
         guard streams.indices.contains(streamIndex) else { exhaust(); return }
         unavailable = false
         unavailableLabel.isHidden = true
+        guard isNetworkAvailable() else { return }
         let stream = streams[streamIndex]
         let generation = loadGeneration
         routeTask = Task { [weak self] in
@@ -314,14 +346,14 @@ final class BatmanTileView: NSView, AVPlayerItemLegibleOutputPushDelegate {
         player.replaceCurrentItem(with: item)
         applyQuality()
         onCaptionAvailabilityChanged?(index) // invalidates any transcriber attached to the preceding item
-        let timeout = Timer(timeInterval: 20, repeats: false) { [weak self, weak item] _ in
+        let timeout = DispatchWorkItem { [weak self, weak item] in
             MainActor.assumeIsolated {
                 guard let self, let item, self.player.currentItem === item, !self.hadPlayed else { return }
                 self.fail("not playing within 20 s")
             }
         }
-        startupTimer = timeout
-        RunLoop.main.add(timeout, forMode: .common)
+        startupWork = timeout
+        runLater(Self.startTimeout, timeout)
         captionTask = Task { [weak self, weak item] in
             do {
                 let group = try await asset.loadMediaSelectionGroup(for: .legible)
@@ -344,48 +376,87 @@ final class BatmanTileView: NSView, AVPlayerItemLegibleOutputPushDelegate {
         guard !stopped else { return }
         BatmanProof.event("tile \(index) failed: \(message)")
         playbackErrors.append("\(channel?.id ?? ""): \(message)")
+        guard isNetworkAvailable() else { detachItem(); return }
+        if let since = playingSince, uptime() - since >= FeedRecoveryPolicy.healthyAfter {
+            streamRetried = false
+            channelRetried = false
+        }
+        if hadPlayed && !streamRetried {
+            streamRetried = true
+            if streams.count <= 1 { channelRetried = true }
+            loadStream()
+            return
+        }
+        streamRetried = false
         streamIndex += 1
-        loadStream()
+        if streams.indices.contains(streamIndex) {
+            loadStream()
+            return
+        }
+        if !streams.isEmpty && !channelRetried {
+            channelRetried = true
+            streamIndex = 0
+            detachItem()
+            let generation = loadGeneration
+            let work = DispatchWorkItem { [weak self] in
+                MainActor.assumeIsolated {
+                    guard let self, !self.stopped, generation == self.loadGeneration, self.isNetworkAvailable() else { return }
+                    self.loadStream()
+                }
+            }
+            retryLoadWork = work
+            runLater(Self.retryDelay, work)
+            return
+        }
+        exhaust()
     }
 
     private func exhaust() {
-        guard !stopped, !exhausted else { return }
+        guard !stopped, !exhausted, isNetworkAvailable() else { return }
         exhausted = true
         detachItem()
         onCaptionAvailabilityChanged?(index)
         if let onExhausted { onExhausted(index) } else { markUnavailable() }
     }
 
-    func markUnavailable() {
+    func markUnavailable(channelName: String? = nil) {
+        unavailableLabel.stringValue = channelName.map { "\($0) is not playing" } ?? "Unavailable"
         detachItem()
         unavailable = true
         unavailableLabel.isHidden = false
         onCaptionAvailabilityChanged?(index)
-        retryTimer?.invalidate()
+        retryWork?.cancel(); retryWork = nil
         guard !streams.isEmpty, !stopped else { return }
-        let timer = Timer(timeInterval: 120, repeats: false) { [weak self] _ in
+        let work = DispatchWorkItem { [weak self] in
             MainActor.assumeIsolated {
-                guard let self, !self.stopped else { return }
+                guard let self, !self.stopped, self.isNetworkAvailable() else { return }
                 self.streamIndex = 0
+                self.streamRetried = false
+                self.channelRetried = false
                 self.loadStream()
             }
         }
-        retryTimer = timer
-        RunLoop.main.add(timer, forMode: .common)
+        retryWork = work
+        runLater(Self.unavailableRetryDelay, work)
     }
 
     private func noteStall() {
-        if hadPlayed, player.timeControlStatus == .waitingToPlayAtSpecifiedRate, stallTimer == nil {
+        if let since = playingSince, uptime() - since >= FeedRecoveryPolicy.healthyAfter {
+            streamRetried = false
+            channelRetried = false
+        }
+        playingSince = nil
+        if hadPlayed, player.timeControlStatus == .waitingToPlayAtSpecifiedRate, stallWork == nil {
             let generation = loadGeneration
-            let timer = Timer(timeInterval: 30, repeats: false) { [weak self] _ in
+            let work = DispatchWorkItem { [weak self] in
                 MainActor.assumeIsolated {
                     guard let self, generation == self.loadGeneration, self.hadPlayed,
                           self.player.timeControlStatus == .waitingToPlayAtSpecifiedRate else { return }
-                    self.exhaust()
+                    self.fail("stalled for \(Int(Self.stallTimeout)) s")
                 }
             }
-            stallTimer = timer
-            RunLoop.main.add(timer, forMode: .common)
+            stallWork = work
+            runLater(Self.stallTimeout, work)
         }
         let now = Date()
         // AVFoundation commonly sends KVO and a notification for the same stall.
@@ -456,7 +527,8 @@ final class BatmanTileView: NSView, AVPlayerItemLegibleOutputPushDelegate {
 
     func stop() {
         stopped = true
-        retryTimer?.invalidate(); retryTimer = nil
+        retryWork?.cancel(); retryWork = nil
+        retryLoadWork?.cancel(); retryLoadWork = nil
         detachItem()
         video.player = nil
         player.isMuted = true

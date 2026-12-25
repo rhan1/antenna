@@ -1,9 +1,42 @@
 package io.github.rhan1.antenna.core
 
+import java.io.File
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 import org.junit.Assert.*
 import org.junit.Test
 
 class BatmanLineupTest {
+    @Serializable data class SharedCase(
+        val name: String,
+        val count: Int,
+        val overrides: Map<String, String> = emptyMap(),
+        val failed: List<String> = emptyList(),
+        val unplayable: List<String> = emptyList(),
+        val expectedIDs: List<String>,
+    )
+    @Serializable data class SharedCasesFixture(val cases: List<SharedCase>)
+
+    @Test fun sharedLineupReplacementCases() {
+        val direct = File("../../Tests/Fixtures/batman-lineup-cases.json")
+        val file = if (direct.isFile) direct else generateSequence(File(System.getProperty("user.dir")).absoluteFile) { it.parentFile }
+            .map { File(it, "Tests/Fixtures/batman-lineup-cases.json") }.first { it.isFile }
+        val fixture = Json.decodeFromString<SharedCasesFixture>(file.readText())
+        assertTrue(fixture.cases.isNotEmpty())
+        for (item in fixture.cases) {
+            val overrides = item.overrides.entries.mapNotNull { (k, v) -> k.toIntOrNull()?.let { it to v } }.toMap()
+            val unplayable = item.unplayable.toSet()
+            val resolved = BatmanLineup.resolve(count = item.count, overrides = overrides, isPlayable = { id ->
+                id !in unplayable && item.failed.none { BatmanLineup.sameChannel(it, id) }
+            })
+            assertEquals(item.name, item.expectedIDs, resolved.slots.map { it.id })
+            for (failed in item.failed) {
+                assertFalse("${item.name}: failed channel $failed returned",
+                    resolved.slots.any { BatmanLineup.sameChannel(it.id, failed) })
+            }
+        }
+    }
+
     @Test fun lineup() {
         val core = listOf("United States", "Mexico", "Brazil", "United Kingdom", "France", "Germany", "Russia", "Ukraine", "Qatar", "Saudi Arabia", "Israel", "Turkey", "Iran", "South Africa", "Egypt", "China", "Japan", "India", "Singapore", "Australia")
         val extras = listOf("South Korea", "Nigeria", "Indonesia", "Spain", "Kenya", "Italy")
@@ -25,8 +58,8 @@ class BatmanLineupTest {
         val overrides = BatmanLineup.resolve(20, overrides = mapOf(0 to "NHKWorldJapan.jp@HD"), isPlayable = { true }, regionFor = { "Japan" })
         assertEquals("NHKWorldJapan.jp@HD", overrides.slots[0].id); assertEquals("Japan", overrides.slots[0].region); assertEquals("en", overrides.slots[0].language); assertTrue(overrides.slots[0].isOverride)
         assertEquals(1, overrides.slots.count { BatmanLineup.sameChannel(it.id, "NHKWorldJapan.jp@SD") })
-        val rejected = BatmanLineup.resolve(1, overrides = mapOf(0 to "dead"), isPlayable = { it != "dead" })
-        assertEquals("CNNInternational.us@NorthAmerica", rejected.slots[0].id); assertEquals(listOf("dead"), rejected.skipped)
+        val kept = BatmanLineup.resolve(1, overrides = mapOf(0 to "dead"), isPlayable = { it != "dead" })
+        assertEquals("dead", kept.slots[0].id); assertTrue(kept.slots[0].isOverride); assertEquals(emptyList<String>(), kept.skipped)
         val full = BatmanLineup.resolve(25, isPlayable = { true }).slots
         assertEquals(25, full.size); assertEquals(full.size, full.map { it.id.substringBefore('@') }.toSet().size)
     }

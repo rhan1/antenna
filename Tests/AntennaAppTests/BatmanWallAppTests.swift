@@ -1,0 +1,533 @@
+import AVFoundation
+import AntennaCore
+import AppKit
+import Network
+import XCTest
+@testable import Antenna
+
+/// Local HLS server on 127.0.0.1 with controllable per-stream stalls, HTTP errors, and full line cuts.
+final class ControllableHLS: @unchecked Sendable {
+    private let listener: NWListener
+    private let media: [String: Data]
+    private let vodPlaylist: Data
+    private let livePlaylist: Data
+    private let queue = DispatchQueue(label: "antenna.test-controllable-hls")
+    private let lock = NSLock()
+    private var log: [String] = []
+    private var held: [NWConnection] = []
+    private var _offline = false
+    private var _holdAfterFirst = Set<String>()
+    private var _httpErrors: [String: Int] = [:]
+
+    var offline: Bool {
+        get { lock.withLock { _offline } }
+        set {
+            let toCancel: [NWConnection] = lock.withLock {
+                _offline = newValue
+                if newValue { let h = held; held = []; return h }
+                return []
+            }
+            toCancel.forEach { $0.cancel() }
+        }
+    }
+
+    func setHoldAfterFirst(_ name: String, _ hold: Bool) {
+        let toCancel: [NWConnection] = lock.withLock {
+            if hold { _holdAfterFirst.insert(name); return [] }
+            _holdAfterFirst.remove(name)
+            let h = held; held = []; return h
+        }
+        toCancel.forEach { $0.cancel() }
+    }
+
+    func setHTTPError(_ name: String, code: Int?) {
+        let toCancel: [NWConnection] = lock.withLock {
+            _httpErrors[name] = code
+            let h = held; held = []; return h
+        }
+        toCancel.forEach { $0.cancel() }
+    }
+
+    static func start(copying source: LoopbackHLS) async throws -> ControllableHLS {
+        let base = source.url("seed").deletingLastPathComponent()
+        var media: [String: Data] = [:]
+        for file in ["init.mp4", "s0.m4s", "s1.m4s", "s2.m4s", "s3.m4s", "s4.m4s", "s5.m4s"] {
+            let (data, _) = try await URLSession.shared.data(from: base.appendingPathComponent(file))
+            media[file] = data
+        }
+        var vod = "#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-TARGETDURATION:2\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXT-X-MAP:URI=\"init.mp4\"\n"
+        for i in 0..<30 { vod += "#EXTINF:2.0,\ns\(i % 6).m4s\n" }
+        vod += "#EXT-X-ENDLIST\n"
+        var live = "#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-TARGETDURATION:2\n#EXT-X-MEDIA-SEQUENCE:0\n#EXT-X-MAP:URI=\"init.mp4\"\n"
+        for i in 0..<3 { live += "#EXTINF:2.0,\ns\(i).m4s\n" }
+        let server = try ControllableHLS(media: media, vodPlaylist: Data(vod.utf8), livePlaylist: Data(live.utf8))
+        for _ in 0..<250 where (server.listener.port?.rawValue ?? 0) == 0 { try await Task.sleep(nanoseconds: 20_000_000) }
+        guard (server.listener.port?.rawValue ?? 0) != 0 else { throw URLError(.cannotConnectToHost) }
+        return server
+    }
+
+    private init(media: [String: Data], vodPlaylist: Data, livePlaylist: Data) throws {
+        self.media = media
+        self.vodPlaylist = vodPlaylist
+        self.livePlaylist = livePlaylist
+        let parameters = NWParameters.tcp
+        parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
+        listener = try NWListener(using: parameters)
+        listener.newConnectionHandler = { [weak self] connection in
+            guard let self else { connection.cancel(); return }
+            connection.start(queue: self.queue)
+            self.receive(connection, Data())
+        }
+        listener.start(queue: queue)
+    }
+
+    func url(_ name: String) -> URL { URL(string: "http://127.0.0.1:\(listener.port!.rawValue)/\(name)/index.m3u8")! }
+    func playlistRequests(_ name: String) -> Int { lock.withLock { log.filter { $0 == "/\(name)/index.m3u8" }.count } }
+
+    func stop() {
+        listener.cancel()
+        let toCancel: [NWConnection] = lock.withLock { let h = held; held = []; return h }
+        toCancel.forEach { $0.cancel() }
+    }
+
+    private func receive(_ connection: NWConnection, _ buffer: Data) {
+        if offline { connection.cancel(); return }
+        connection.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] data, _, done, error in
+            guard let self else { connection.cancel(); return }
+            if self.offline { connection.cancel(); return }
+            let all = buffer + (data ?? Data())
+            if let end = all.range(of: Data("\r\n\r\n".utf8)) {
+                self.answer(connection, String(decoding: all[..<end.lowerBound], as: UTF8.self))
+            } else if done || error != nil { connection.cancel() } else { self.receive(connection, all) }
+        }
+    }
+
+    private func answer(_ connection: NWConnection, _ request: String) {
+        let lines = request.components(separatedBy: "\r\n")
+        let path = lines[0].split(separator: " ").dropFirst().first.map(String.init) ?? "/"
+        let parts = path.split(separator: "/").map(String.init)
+        let streamName = parts.first ?? ""
+        let fileName = parts.last ?? ""
+        let state: (offline: Bool, hold: Bool, errorCode: Int?) = lock.withLock {
+            log.append(path)
+            return (_offline, _holdAfterFirst.contains(streamName), _httpErrors[streamName])
+        }
+        if state.offline { connection.cancel(); return }
+        if let code = state.errorCode {
+            let head = "HTTP/1.1 \(code) Error\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+            connection.send(content: Data(head.utf8), completion: .contentProcessed { _ in connection.cancel() })
+            return
+        }
+        var status = "404 Not Found", body = Data(), extra = ""
+        let file: Data?
+        if fileName == "index.m3u8" {
+            file = state.hold ? livePlaylist : vodPlaylist
+        } else {
+            file = media[fileName]
+        }
+        if let file {
+            (status, body) = ("200 OK", file)
+            if let range = lines.first(where: { $0.lowercased().hasPrefix("range: bytes=") }) {
+                let ends = range.dropFirst("range: bytes=".count).split(separator: "-", omittingEmptySubsequences: false)
+                if let from = ends.first.flatMap({ Int($0) }), from < file.count {
+                    let to = min(ends.last.flatMap { Int($0) } ?? file.count - 1, file.count - 1)
+                    if to >= from {
+                        (status, body) = ("206 Partial Content", file.subdata(in: from..<to + 1))
+                        extra = "Content-Range: bytes \(from)-\(to)/\(file.count)\r\n"
+                    }
+                }
+            }
+        }
+        let type = fileName.hasSuffix(".m3u8") ? "application/vnd.apple.mpegurl" : "video/mp4"
+        let head = "HTTP/1.1 \(status)\r\nContent-Type: \(type)\r\nContent-Length: \(body.count)\r\nAccept-Ranges: bytes\r\n\(extra)Connection: close\r\n\r\n"
+        connection.send(content: Data(head.utf8) + body, completion: .contentProcessed { _ in connection.cancel() })
+    }
+}
+
+@MainActor
+final class BatmanWallAppTests: XCTestCase {
+    private var sandbox: AppSandbox!
+    private var server: LoopbackHLS!
+    private var ctrlServer: ControllableHLS?
+    private var controller: BatmanController?
+    private var normalWindow: PlayerWindow?
+    private var switcher: QuickSwitchController?
+
+    override func setUp() async throws {
+        sandbox = try AppSandbox()
+        server = try await LoopbackHLS.start()
+        Offscreen.isOn = true
+        Offscreen.size = CGSize(width: 1800, height: 1169)
+    }
+
+    override func tearDown() async throws {
+        switcher?.close()
+        switcher = nil
+        controller?.exit("test teardown")
+        controller = nil
+        normalWindow?.orderOut(nil)
+        normalWindow = nil
+        ctrlServer?.stop()
+        ctrlServer = nil
+        sandbox?.close()
+        server?.stop()
+        sandbox = nil
+        server = nil
+    }
+
+    private func defaultCatalog(extra: [Channel] = [], urlFor: ((String) -> [URL])? = nil) -> [Channel] {
+        var channels = BatmanLineup.defaultEntries.map { entry in
+            let urls = urlFor?(entry.id) ?? [server.url(entry.id)]
+            return Channel(id: entry.id, name: entry.id, streams: urls.map { StreamSource(url: $0) })
+        }
+        channels.append(contentsOf: extra)
+        return channels
+    }
+
+    private func makeController(channels: [Channel], useFakeClock: Bool = false,
+                                monitor: NetworkPathMonitoring? = nil) -> (AppModel, BatmanController, QuickSwitchController) {
+        let model = sandbox.makeModel(channels: channels)
+        let window = PlayerWindow(frame: Offscreen.virtualScreen)
+        let root = PlayerRootView(model: model)
+        window.contentView = root
+        normalWindow = window
+        let qs = QuickSwitchController(model: model, nowTitle: { _ in nil }, flag: { _ in "" }, openGuide: {})
+        switcher = qs
+        var options = LaunchOptions()
+        options.offscreen = true
+        options.muted = true
+        options.selfTestSeconds = 1_000_000
+        let ctrl = BatmanController(model: model, window: window, root: root, options: options,
+            prepareEntry: {}, quickSwitch: { qs }, networkMonitor: monitor)
+        if useFakeClock {
+            ctrl.uptime = { [clock = sandbox.clock] in clock.now }
+            ctrl.runLater = { [clock = sandbox.clock] in clock.schedule(after: $0, $1) }
+        }
+        controller = ctrl
+        return (model, ctrl, qs)
+    }
+
+    func testReplacingTileKeepsNeighborsAndExcludesFailedChannels() async throws {
+        let custom = testChannel("CustomNews.xx@SD", server.url("CustomNews.xx@SD"))
+        let (_, ctrl, qs) = makeController(channels: defaultCatalog(extra: [custom]))
+        ctrl.enter()
+        let initialReady = await waitUntil(15) {
+            ctrl.tiles.count == 20 && ctrl.tiles.allSatisfy { $0.channel != nil }
+        }
+        XCTAssertTrue(initialReady, "initial 20 tiles did not load: \(ctrl.tiles.map { $0.channel?.id ?? "" })")
+        let shown = NSApp.windows.filter(\.isVisible).map(\.frame)
+        XCTAssertFalse(shown.contains { OffscreenGeometry.intersectsAny($0, screens: NSScreen.screens.map(\.frame)) })
+
+        let initialIDs = ctrl.tiles.map { $0.channel?.id ?? "" }
+        XCTAssertEqual(initialIDs[4], "France24.fr@English")
+        XCTAssertEqual(initialIDs[5], "tagesschau24.de@SD")
+        XCTAssertEqual(initialIDs[19], "ABCNews.au@Sydney")
+        let tile5Ready = await waitUntil(15) { ctrl.tiles[5].player.currentItem != nil }
+        XCTAssertTrue(tile5Ready)
+        let germanyItemBefore = try XCTUnwrap(ctrl.tiles[5].player.currentItem)
+
+        // Replace France (tile 4) with an off-wall channel through the real QuickSwitch pick handler.
+        ctrl.showQuickSwitch(for: 4)
+        qs.onPick?(custom)
+        qs.close()
+        let replaced = await waitUntil(15) { ctrl.tiles[4].channel?.id == custom.id }
+        XCTAssertTrue(replaced, "tile 4 did not switch to custom: \(ctrl.tiles[4].channel?.id ?? "")")
+        var expected = initialIDs
+        expected[4] = custom.id
+        XCTAssertEqual(ctrl.tiles.map { $0.channel?.id ?? "" }, expected,
+                       "replacing tile 4 must not shift neighbors or drop Australia")
+        XCTAssertTrue(ctrl.tiles[5].player.currentItem === germanyItemBefore,
+                      "neighbor tile 5 must not reload when tile 4 is replaced")
+
+        // Now test automatic session replacement followed by a second resolve pass.
+        ctrl.exit("reset for auto-replacement check")
+        let (model2, ctrl2, qs2) = makeController(channels: defaultCatalog(extra: [custom]))
+        model2.prefs.batmanOverrides = [:]
+        ctrl2.enter()
+        let ready2 = await waitUntil(15) {
+            ctrl2.tiles.count == 20 && ctrl2.tiles.allSatisfy { $0.channel != nil }
+        }
+        XCTAssertTrue(ready2)
+        // Simulate France 24 exhausting on tile 4 -> auto-replaced by Franceinfo.
+        ctrl2.tiles[4].onExhausted?(4)
+        let autoReplaced = await waitUntil(15) { ctrl2.tiles[4].channel?.id == "Franceinfo.fr@SD" }
+        XCTAssertTrue(autoReplaced, "tile 4 expected Franceinfo.fr@SD, got \(ctrl2.tiles[4].channel?.id ?? "")")
+
+        // Trigger a second resolveLineup pass by swapping tile 0.
+        ctrl2.showQuickSwitch(for: 0)
+        qs2.onPick?(custom)
+        qs2.close()
+        let swapped0 = await waitUntil(15) { ctrl2.tiles[0].channel?.id == custom.id }
+        XCTAssertTrue(swapped0)
+        let afterIDs = ctrl2.tiles.map { $0.channel?.id ?? "" }
+        XCTAssertEqual(afterIDs[4], "Franceinfo.fr@SD", "session replacement must stay at tile 4")
+        XCTAssertEqual(afterIDs[5], "tagesschau24.de@SD", "tile 5 must stay Germany")
+        XCTAssertEqual(afterIDs[19], "ABCNews.au@Sydney", "Australia must stay at tile 19")
+        XCTAssertFalse(afterIDs.contains { BatmanLineup.sameChannel($0, "France24.fr@English") },
+                       "failed channel France24.fr must not return on a later resolve pass")
+    }
+
+    func testStallRetriesSameChannelAndTriesOtherAddressesBeforeReplacing() async throws {
+        let hls = try await ControllableHLS.start(copying: server)
+        ctrlServer = hls
+        hls.setHoldAfterFirst("us-0", true)
+        hls.setHoldAfterFirst("mx-0", true)
+        Offscreen.size = CGSize(width: 600, height: 400) // 2x2 wall: US, MX, BR, UK
+
+        let channels = defaultCatalog { id in
+            switch id {
+            case "CNNInternational.us@NorthAmerica": return [hls.url("us-0"), hls.url("us-1")]
+            case "ImagenTV.mx@SD": return [hls.url("mx-0")]
+            default: return [hls.url(id)]
+            }
+        }
+        let (_, ctrl, _) = makeController(channels: channels, useFakeClock: true, monitor: sandbox.network)
+        ctrl.enter()
+        let started = await waitUntil(15) {
+            ctrl.tiles.count == 4
+                && ctrl.tiles[0].channel?.id == "CNNInternational.us@NorthAmerica"
+                && ctrl.tiles[1].channel?.id == "ImagenTV.mx@SD"
+                && ctrl.tiles[0].player.timeControlStatus == .playing
+                && ctrl.tiles[1].player.timeControlStatus == .playing
+        }
+        XCTAssertTrue(started, "tiles did not start playing")
+
+        // Both tiles finish segment 0 and stall on held segment 1.
+        let stalled = await waitUntil(15) {
+            ctrl.tiles[0].player.timeControlStatus == .waitingToPlayAtSpecifiedRate
+                && ctrl.tiles[1].player.timeControlStatus == .waitingToPlayAtSpecifiedRate
+        }
+        XCTAssertTrue(stalled, "tiles did not enter real AVPlayer stall")
+
+        // us-0 stays dead (503) while us-1 is healthy; mx-0 recovers from its brief hiccup.
+        let us0Before = hls.playlistRequests("us-0")
+        let mx0Before = hls.playlistRequests("mx-0")
+        hls.setHTTPError("us-0", code: 503)
+        hls.setHoldAfterFirst("mx-0", false)
+
+        // Force the 30-second stall timeout with the fake clock.
+        sandbox.clock.advance(by: BatmanTileView.stallTimeout)
+
+        let recovered = await waitUntil(10) {
+            hls.playlistRequests("us-1") > 0
+                && ctrl.tiles[0].player.timeControlStatus == .playing
+                && hls.playlistRequests("mx-0") > mx0Before
+                && ctrl.tiles[1].player.timeControlStatus == .playing
+        }
+        XCTAssertTrue(recovered, "tile0=\(ctrl.tiles[0].channel?.id ?? "") us0=\(hls.playlistRequests("us-0")) us1=\(hls.playlistRequests("us-1")) tile1=\(ctrl.tiles[1].channel?.id ?? "") mx0=\(hls.playlistRequests("mx-0"))")
+        XCTAssertEqual(ctrl.tiles[0].channel?.id, "CNNInternational.us@NorthAmerica",
+                       "multi-address channel must try its other address instead of replacing")
+        XCTAssertGreaterThan(hls.playlistRequests("us-0"), us0Before, "stalled stream must be retried before moving on")
+        XCTAssertGreaterThan(hls.playlistRequests("us-1"), 0, "channel's second address must be tried")
+        XCTAssertEqual(ctrl.tiles[1].channel?.id, "ImagenTV.mx@SD",
+                       "temporary stall must retry the same channel instead of replacing")
+    }
+
+    func testNetworkDropKeepsLineupAndReloadsOwnChannels() async throws {
+        let hls = try await ControllableHLS.start(copying: server)
+        ctrlServer = hls
+        // Use live playlists on US and France so cutting the server causes immediate AVPlayer failure/stall.
+        let channels = defaultCatalog { id in [hls.url(id)] }
+        let (_, ctrl, _) = makeController(channels: channels, useFakeClock: true, monitor: sandbox.network)
+        ctrl.enter()
+        let ready = await waitUntil(15) {
+            ctrl.tiles.count == 20
+                && ctrl.tiles.allSatisfy { $0.channel != nil }
+                && ctrl.tiles[0].player.timeControlStatus == .playing
+                && ctrl.tiles[4].player.timeControlStatus == .playing
+        }
+        XCTAssertTrue(ready, "20-tile wall did not start playing")
+        await sandbox.network.push(FakeNetworkPath.wifi)
+        let initialIDs = ctrl.tiles.map { $0.channel?.id ?? "" }
+
+        // Simulate a 60-second network drop: path goes down and server drops connections.
+        await sandbox.network.push(FakeNetworkPath.down)
+        hls.offline = true
+        // Force a mid-outage stream failure on tile 4 (as AVPlayer emits when sockets die).
+        NotificationCenter.default.post(name: AVPlayerItem.failedToPlayToEndTimeNotification,
+                                        object: ctrl.tiles[4].player.currentItem)
+        for _ in 0..<6 {
+            try await Task.sleep(nanoseconds: 100_000_000)
+            sandbox.clock.advance(by: 10)
+        }
+        try await Task.sleep(nanoseconds: 200_000_000)
+
+        XCTAssertEqual(ctrl.tiles.map { $0.channel?.id ?? "" }, initialIDs,
+                       "nothing may be replaced while the network is down")
+
+        // Network returns: server comes back and path becomes satisfied.
+        hls.offline = false
+        let before0 = hls.playlistRequests("CNNInternational.us@NorthAmerica")
+        let before4 = hls.playlistRequests("France24.fr@English")
+        await sandbox.network.push(FakeNetworkPath.wifi)
+        sandbox.clock.advance(by: FeedRecoveryPolicy.settleDelay)
+
+        let reloaded = await waitUntil(15) {
+            hls.playlistRequests("CNNInternational.us@NorthAmerica") > before0
+                && hls.playlistRequests("France24.fr@English") > before4
+                && ctrl.tiles[0].player.timeControlStatus == .playing
+                && ctrl.tiles[4].player.timeControlStatus == .playing
+        }
+        XCTAssertTrue(reloaded, "tiles did not reload own channels after network returned: tile0=\(ctrl.tiles[0].channel?.id ?? "") req0=\(hls.playlistRequests("CNNInternational.us@NorthAmerica"))/\(before0) tile4=\(ctrl.tiles[4].channel?.id ?? "") req4=\(hls.playlistRequests("France24.fr@English"))/\(before4)")
+        XCTAssertEqual(ctrl.tiles.map { $0.channel?.id ?? "" }, initialIDs,
+                       "wall must keep its original channels after network returns")
+    }
+
+    func testWakeReloadsOwnChannelsWithoutReplacing() async throws {
+        let hls = try await ControllableHLS.start(copying: server)
+        ctrlServer = hls
+        Offscreen.size = CGSize(width: 600, height: 400)
+        let (_, ctrl, _) = makeController(channels: defaultCatalog { [hls.url($0)] }, useFakeClock: true, monitor: sandbox.network)
+        ctrl.enter()
+        let ready = await waitUntil(15) {
+            ctrl.tiles.count == 4 && ctrl.tiles[0].player.timeControlStatus == .playing
+        }
+        XCTAssertTrue(ready)
+        let initialIDs = ctrl.tiles.map { $0.channel?.id ?? "" }
+
+        ctrl.handleSleep()
+        hls.offline = true
+        NotificationCenter.default.post(name: AVPlayerItem.failedToPlayToEndTimeNotification,
+                                        object: ctrl.tiles[0].player.currentItem)
+        sandbox.clock.advance(by: 60)
+        try await Task.sleep(nanoseconds: 150_000_000)
+        XCTAssertEqual(ctrl.tiles.map { $0.channel?.id ?? "" }, initialIDs, "nothing may be replaced during sleep")
+
+        hls.offline = false
+        let before0 = hls.playlistRequests("CNNInternational.us@NorthAmerica")
+        ctrl.handleWake()
+        sandbox.clock.advance(by: FeedRecoveryPolicy.settleDelay)
+        let reloaded = await waitUntil(15) {
+            hls.playlistRequests("CNNInternational.us@NorthAmerica") > before0
+                && ctrl.tiles[0].player.timeControlStatus == .playing
+        }
+        XCTAssertTrue(reloaded, "wake did not reload tile 0")
+        XCTAssertEqual(ctrl.tiles.map { $0.channel?.id ?? "" }, initialIDs)
+    }
+
+    func testWallOpenedWithoutInternetRecoversOnRetryAndNetworkReturn() async throws {
+        let hls = try await ControllableHLS.start(copying: server)
+        ctrlServer = hls
+        Offscreen.size = CGSize(width: 600, height: 400) // 4 tiles: US, MX, BR, UK
+        let channels = defaultCatalog { [hls.url($0)] }
+        let expected = ["CNNInternational.us@NorthAmerica", "ImagenTV.mx@SD", "RecordNews.br@SD", "BBCNews.uk@NorthAmerica"]
+
+        // Part A: wall opens while server drops connections (no answer); periodic retry brings tiles up.
+        hls.offline = true
+        let (_, ctrl, _) = makeController(channels: channels, useFakeClock: true, monitor: sandbox.network)
+        ctrl.enter()
+        let initiallyEmpty = await waitUntil(10) {
+            ctrl.tiles.count == 4 && ctrl.tiles.allSatisfy { $0.unavailable && $0.channel == nil }
+        }
+        XCTAssertTrue(initiallyEmpty, "tiles should start unavailable when opened offline")
+
+        hls.offline = false
+        sandbox.clock.advance(by: 5)
+        let recoveredByTimer = await waitUntil(10) {
+            ctrl.tiles.allSatisfy { !$0.unavailable && $0.channel != nil }
+                && ctrl.tiles[0].player.timeControlStatus == .playing
+        }
+        XCTAssertTrue(recoveredByTimer, "empty tiles did not re-check and recover when internet came back: \(ctrl.tiles.map { ($0.channel?.id ?? "nil", $0.unavailable) })")
+        XCTAssertEqual(ctrl.tiles.map { $0.channel?.id ?? "" }, expected)
+        ctrl.exit("end part A")
+
+        // Part B: network starts down at wall open, then returns -> tiles resolve and play.
+        hls.offline = true
+        let (_, ctrl2, _) = makeController(channels: channels, useFakeClock: true, monitor: sandbox.network)
+        await sandbox.network.push(FakeNetworkPath.down)
+        ctrl2.enter()
+        let emptyWhileDown = await waitUntil(10) {
+            ctrl2.tiles.count == 4 && ctrl2.tiles.allSatisfy { $0.unavailable && $0.channel == nil }
+        }
+        XCTAssertTrue(emptyWhileDown)
+
+        hls.offline = false
+        await sandbox.network.push(FakeNetworkPath.wifi)
+        sandbox.clock.advance(by: FeedRecoveryPolicy.settleDelay)
+        let recoveredByNetwork = await waitUntil(10) {
+            ctrl2.tiles.allSatisfy { !$0.unavailable && $0.channel != nil }
+                && ctrl2.tiles[0].player.timeControlStatus == .playing
+        }
+        XCTAssertTrue(recoveredByNetwork, "wall opened while network down did not recover when network returned")
+        XCTAssertEqual(ctrl2.tiles.map { $0.channel?.id ?? "" }, expected)
+        ctrl2.exit("end part B")
+
+        // Part C: Reset Lineup clears cached dead probe results so recovered channels come back.
+        hls.setHTTPError("CNNInternational.us@NorthAmerica", code: 503)
+        let (_, ctrl3, _) = makeController(channels: channels, useFakeClock: true, monitor: sandbox.network)
+        ctrl3.enter()
+        let fallbackLoaded = await waitUntil(10) {
+            ctrl3.tiles.count == 4 && ctrl3.tiles[0].channel?.id == "CNNInternational.us@Europe"
+        }
+        XCTAssertTrue(fallbackLoaded, "expected fallback US channel while primary returned 503, got \(ctrl3.tiles.first?.channel?.id ?? "nil")")
+
+        hls.setHTTPError("CNNInternational.us@NorthAmerica", code: nil)
+        let menu = try XCTUnwrap(ctrl3.tiles[0].contextMenu?())
+        let resetItem = try XCTUnwrap(menu.item(withTitle: "Reset Lineup"))
+        let action = try XCTUnwrap(resetItem.action)
+        _ = (resetItem.target as AnyObject?)?.perform(action, with: resetItem)
+        let resetRecovered = await waitUntil(10) {
+            ctrl3.tiles[0].channel?.id == "CNNInternational.us@NorthAmerica"
+        }
+        XCTAssertTrue(resetRecovered, "Reset Lineup did not clear cached dead probe status: got \(ctrl3.tiles[0].channel?.id ?? "nil")")
+    }
+
+    func testReplaceChannelLoadsPickDirectlyAndTriesAllAddresses() async throws {
+        let hls = try await ControllableHLS.start(copying: server)
+        ctrlServer = hls
+        Offscreen.size = CGSize(width: 600, height: 400) // 4 tiles: US, MX, BR, UK
+
+        hls.setHTTPError("pick-dead-0", code: 404)
+        hls.setHTTPError("all-dead-0", code: 404)
+        hls.setHTTPError("all-dead-1", code: 404)
+        let multiAddrPick = testChannel("MultiAddrPick.xx@SD", hls.url("pick-dead-0"), hls.url("pick-live-1"))
+        let allDeadPick = testChannel("AllDeadPick.xx@SD", hls.url("all-dead-0"), hls.url("all-dead-1"))
+        let channels = defaultCatalog(extra: [multiAddrPick, allDeadPick]) { [hls.url($0)] }
+
+        let (_, ctrl, qs) = makeController(channels: channels, useFakeClock: true, monitor: sandbox.network)
+        ctrl.enter()
+        let ready = await waitUntil(10) {
+            ctrl.tiles.count == 4 && ctrl.tiles.allSatisfy { $0.channel != nil }
+        }
+        XCTAssertTrue(ready)
+
+        // Part A: pick whose first address returns 404 must still load directly and play its second address.
+        ctrl.showQuickSwitch(for: 1)
+        qs.onPick?(multiAddrPick)
+        qs.close()
+        let playedBackup = await waitUntil(10) {
+            ctrl.tiles[1].channel?.id == multiAddrPick.id
+                && hls.playlistRequests("pick-live-1") > 0
+                && ctrl.tiles[1].player.timeControlStatus == .playing
+        }
+        XCTAssertTrue(playedBackup, "pick with dead first address did not play second address: tile1=\(ctrl.tiles[1].channel?.id ?? "nil") dead0=\(hls.playlistRequests("pick-dead-0")) live1=\(hls.playlistRequests("pick-live-1"))")
+        XCTAssertEqual(ctrl.tiles[0].channel?.id, "CNNInternational.us@NorthAmerica")
+        XCTAssertEqual(ctrl.tiles[2].channel?.id, "RecordNews.br@SD")
+        XCTAssertEqual(ctrl.tiles[3].channel?.id, "BBCNews.uk@NorthAmerica")
+
+        // Part B: pick whose addresses all fail must try every address and stay unavailable on that tile (never silently skipped or auto-replaced).
+        ctrl.showQuickSwitch(for: 2)
+        qs.onPick?(allDeadPick)
+        qs.close()
+        let markedUnavailable = await waitUntil(10) {
+            sandbox.clock.advance(by: BatmanTileView.retryDelay)
+            return ctrl.tiles[2].channel?.id == allDeadPick.id && ctrl.tiles[2].unavailable
+        }
+        XCTAssertTrue(markedUnavailable, "dead user pick did not stay unavailable on tile 2: tile2=\(ctrl.tiles[2].channel?.id ?? "nil") unavailable=\(ctrl.tiles[2].unavailable)")
+        XCTAssertEqual(ctrl.tiles[2].unavailableMessage, "\(allDeadPick.name) is not playing")
+        XCTAssertGreaterThan(hls.playlistRequests("all-dead-0"), 0, "first address must be tried")
+        XCTAssertGreaterThan(hls.playlistRequests("all-dead-1"), 0, "second address must be tried")
+
+        // Part C: picking that same channel again after its second address comes up retries it instead of sticking on a cached dead probe.
+        hls.setHTTPError("all-dead-1", code: nil)
+        ctrl.showQuickSwitch(for: 2)
+        qs.onPick?(allDeadPick)
+        qs.close()
+        let retriedAndPlayed = await waitUntil(10) {
+            ctrl.tiles[2].channel?.id == allDeadPick.id
+                && !ctrl.tiles[2].unavailable
+                && ctrl.tiles[2].player.timeControlStatus == .playing
+        }
+        XCTAssertTrue(retriedAndPlayed, "picking the channel again did not reload and play: tile2=\(ctrl.tiles[2].channel?.id ?? "nil") unavailable=\(ctrl.tiles[2].unavailable)")
+    }
+}

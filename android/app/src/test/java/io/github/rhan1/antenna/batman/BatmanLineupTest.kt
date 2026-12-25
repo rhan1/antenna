@@ -95,8 +95,9 @@ class BatmanLineupTest {
         assertTrue(overrides.slots[0].isOverride)
         assertEquals(1, overrides.slots.count { BatmanLineup.sameChannel(it.id, "NHKWorldJapan.jp@SD") })
 
-        val rejected = BatmanLineup.resolve(count = 1, overrides = mapOf(0 to "dead"), isPlayable = { it != "dead" })
-        assertEquals("CNNInternational.us@NorthAmerica", rejected.slots[0].id)
-        assertEquals(listOf("dead"), rejected.skipped)
+        val kept = BatmanLineup.resolve(count = 1, overrides = mapOf(0 to "dead"), isPlayable = { it != "dead" })
+        assertEquals("dead", kept.slots[0].id)
+        assertTrue(kept.slots[0].isOverride)
+        assertEquals(emptyList<String>(), kept.skipped)
     }
 }

@@ -88,9 +88,10 @@ final class BatmanTests: XCTestCase {
         XCTAssertEqual(overrides.slots[0].language, "en")
         XCTAssertTrue(overrides.slots[0].isOverride)
         XCTAssertEqual(overrides.slots.filter { BatmanLineup.sameChannel($0.id, "NHKWorldJapan.jp@SD") }.count, 1)
-        let rejected = BatmanLineup.resolve(count: 1, overrides: [0: "dead"], isPlayable: { $0 != "dead" })
-        XCTAssertEqual(rejected.slots[0].id, "CNNInternational.us@NorthAmerica")
-        XCTAssertEqual(rejected.skipped, ["dead"])
+        let kept = BatmanLineup.resolve(count: 1, overrides: [0: "dead"], isPlayable: { $0 != "dead" })
+        XCTAssertEqual(kept.slots[0].id, "dead")
+        XCTAssertTrue(kept.slots[0].isOverride)
+        XCTAssertEqual(kept.skipped, [])
         let full = BatmanLineup.resolve(count: 25, isPlayable: { _ in true }).slots
         XCTAssertEqual(full.count, 25)
         XCTAssertEqual(Set(full.map { $0.id.components(separatedBy: "@")[0] }).count, full.count)
