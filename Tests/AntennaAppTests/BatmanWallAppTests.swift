@@ -796,4 +796,38 @@ final class BatmanWallAppTests: XCTestCase {
         XCTAssertNil(ctrl.enlargedIndex)
         XCTAssertNil(ctrl.audibleIndex, "a double-click back turns the sound of a muted tile on")
     }
+
+    func testTilesBehindALargeOneDropToTheLowestQuality() async throws {
+        Offscreen.size = CGSize(width: 600, height: 400)
+        let custom = testChannel("CustomNews.xx@SD", server.url("CustomNews.xx@SD"))
+        let (_, ctrl, qs) = makeController(channels: defaultCatalog(extra: [custom]))
+        ctrl.enter()
+        let ready = await waitUntil(15) { ctrl.tiles.count == 4 && ctrl.tiles.allSatisfy(\.isPlaying) }
+        XCTAssertTrue(ready)
+        func limits() -> [Double] { ctrl.tiles.map { $0.player.currentItem?.preferredPeakBitRate ?? -1 } }
+        let lowest = try XCTUnwrap(BandwidthGovernor.ladder.last)
+        ctrl.tiles[2].onStall?(2)
+        let before = limits()
+        XCTAssertEqual(before, [0, 0, 3_000_000, 0])
+
+        ctrl.toggleEnlarge(1)
+        XCTAssertEqual(limits(), [lowest, 0, lowest, lowest], "hidden tiles keep loading at full quality")
+        XCTAssertEqual(ctrl.tiles[1].player.currentItem?.preferredMaximumResolution, .zero)
+        ctrl.showQuickSwitch(for: 0)
+        qs.onPick?(custom)
+        qs.close()
+        let swapped = await waitUntil(15) { ctrl.tiles[0].channel?.id == custom.id && ctrl.tiles[0].isPlaying }
+        XCTAssertTrue(swapped)
+        XCTAssertEqual(limits(), [lowest, 0, lowest, lowest], "a channel that starts behind the large one")
+        ctrl.toggleEnlarge(1)
+        XCTAssertEqual(limits(), before, "back on the wall every tile has its own limit again")
+
+        // The large tile goes away with a smaller screen: the others are on show again.
+        ctrl.toggleEnlarge(3)
+        Offscreen.size = CGSize(width: 600, height: 200)
+        NotificationCenter.default.post(name: NSApplication.didChangeScreenParametersNotification, object: nil)
+        XCTAssertLessThan(ctrl.tiles.count, 4)
+        XCTAssertNil(ctrl.enlargedIndex)
+        XCTAssertEqual(limits(), Array(before.prefix(ctrl.tiles.count)))
+    }
 }

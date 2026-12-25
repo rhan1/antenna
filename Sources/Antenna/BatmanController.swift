@@ -202,7 +202,7 @@ final class BatmanController: NSObject {
         replacementTasks.values.forEach { $0.cancel() }; replacementTasks = [:]
         for tile in tiles where tile.channel != nil {
             tile.reload()
-            tile.peakBitrate = governor.cap(for: tile.index)
+            tile.peakBitrate = cap(for: tile.index)
         }
         if tiles.contains(where: { $0.channel == nil }) {
             resolveLineup()
@@ -396,6 +396,7 @@ final class BatmanController: NSObject {
             tile.layoutSubtreeIfNeeded()
         }
         if let index = enlargedIndex { root.addSubview(tiles[index], positioned: .above, relativeTo: nil) }
+        applyCaps(Array(tiles.indices))
         applyAudio()
     }
 
@@ -482,7 +483,7 @@ final class BatmanController: NSObject {
                     tile.load(channel, language: slot.language, flag: flag, captions: model.prefs.batmanCaptions,
                               preferred: playableCache[channel.id]?.stream ?? lastPlayed[channel.id],
                               userPick: userOverrides[slot.index] == channel.id)
-                    tile.peakBitrate = governor.cap(for: slot.index)
+                    tile.peakBitrate = cap(for: slot.index)
                 }
             }
             for tile in tiles where !assigned.contains(tile.index) { tile.markUnavailable() }
@@ -632,7 +633,7 @@ final class BatmanController: NSObject {
                 let flag = model.catalog.countries.first { $0.code == channel.country }?.flag ?? ""
                 tiles[index].load(channel, language: entry.language, flag: flag, captions: model.prefs.batmanCaptions,
                                   preferred: live.stream)
-                tiles[index].peakBitrate = governor.cap(for: index)
+                tiles[index].peakBitrate = cap(for: index)
                 applyAudio(); updateTranscription()
                 return
             }
@@ -653,8 +654,14 @@ final class BatmanController: NSObject {
         replacements[row].seconds = Date().timeIntervalSince(replacements[row].failedAt)
     }
 
+    /// Tiles hidden behind a large one load at the lowest quality; their own limit counts again on the way back.
+    private func cap(for index: Int) -> Double {
+        if let enlargedIndex, enlargedIndex != index { return BandwidthGovernor.ladder.last ?? 0 }
+        return governor.cap(for: index)
+    }
+
     private func applyCaps(_ indices: [Int]) {
-        for index in indices where tiles.indices.contains(index) { tiles[index].peakBitrate = governor.cap(for: index) }
+        for index in indices where tiles.indices.contains(index) { tiles[index].peakBitrate = cap(for: index) }
     }
 
     func toggleAudible(_ index: Int) {
@@ -698,7 +705,6 @@ final class BatmanController: NSObject {
         else { focus(index); enlargedIndex = index }
         governor.exempt = enlargedIndex
         layoutGrid()
-        applyCaps(Array(tiles.indices))
     }
 
     private func handleKey(_ event: NSEvent) -> Bool {
@@ -837,7 +843,7 @@ final class BatmanController: NSObject {
             let flag = self.model.catalog.countries.first { $0.code == channel.country }?.flag ?? ""
             self.tiles[index].load(channel, language: language, flag: flag, captions: self.model.prefs.batmanCaptions,
                                    preferred: self.lastPlayed[channel.id], userPick: true)
-            self.tiles[index].peakBitrate = self.governor.cap(for: index)
+            self.tiles[index].peakBitrate = self.cap(for: index)
             self.applyAudio()
             self.updateTranscription()
             self.resolveLineup()
