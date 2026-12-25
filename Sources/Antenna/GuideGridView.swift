@@ -29,6 +29,7 @@ final class GuideGridView: NSView {
     /// The list as last laid out, to keep the first visible row in place when rows vanish.
     private var shownRows: [Channel] = []
     private var shownOrder = 0
+    private var shownFilter = 0
     private var shownFavorites: [String] = []
 
     /// Start of the time axis: the current half hour.
@@ -125,12 +126,14 @@ final class GuideGridView: NSView {
     private func noteShownList() {
         shownRows = rows
         shownOrder = guide.orderRevision
+        shownFilter = guide.filterRevision
         shownFavorites = app.favorites
     }
 
     /// A new order or a star moves rows on purpose; anything else must not move what is being read.
     private func holdPosition() {
         defer { noteShownList() }
+        if guide.filterRevision != shownFilter { offset.y = 0; return }
         guard offset.y > 0, guide.orderRevision == shownOrder, app.favorites == shownFavorites else { return }
         let first = Int(offset.y / Self.rowHeight)
         guard shownRows.indices.contains(first), !(rows.indices.contains(first) && rows[first].id == shownRows[first].id) else { return }

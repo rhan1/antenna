@@ -89,4 +89,23 @@ final class GuideListAppTests: XCTestCase {
         XCTAssertEqual(firstVisible(guide, grid), "ch20", "the list jumped under the reader")
         XCTAssertEqual(grid.offset.y, 10 * GuideGridView.rowHeight + 13)
     }
+
+    func testSearchAndFilterStartAtTheTop() async throws {
+        let model = sandbox.makeModel(channels: channels)
+        let (guide, controller) = await openGuide(model)
+        defer { controller.hideSilently() }
+        let grid = controller.grid
+        grid.scrollToRow(40)
+        await settle()
+        guide.filter.searchText = "test"
+        await settle()
+        XCTAssertEqual(grid.offset.y, 0, "search opened in the middle of its results")
+
+        grid.scrollToRow(40)
+        await settle()
+        guide.filter.hasGuideOnly = false
+        guide.filter.searchText = "test ch"
+        await settle()
+        XCTAssertEqual(grid.offset.y, 0)
+    }
 }

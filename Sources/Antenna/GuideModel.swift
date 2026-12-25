@@ -26,7 +26,7 @@ final class GuideModel: ObservableObject {
     @Published private(set) var snapshot: GuideSnapshot?
     /// Self-test only: setting it opens the country picker with this text typed.
     @Published var countryPickerTestQuery: String?
-    @Published var filter = DirectoryFilter() { didSet { if filter != oldValue { takeNewOrder(); recompute() } } }
+    @Published var filter = DirectoryFilter() { didSet { if filter != oldValue { filterRevision += 1; takeNewOrder(); recompute() } } }
     @Published private(set) var rows: [Channel] = []
     /// Selected row (channel id) and program in the grid; nil = nothing selected (header shows now playing).
     @Published var selectedRowID: String?
@@ -40,6 +40,7 @@ final class GuideModel: ObservableObject {
     private var rankedWatched: [String: PopularityWatchRecord] = [:]
     private var rankedAt = Date()
     private(set) var orderRevision = 0
+    private(set) var filterRevision = 0
     private var isClosed = false
     private var refreshTimer: Timer?
     private var programCache: [String: [GridProgram]] = [:]
