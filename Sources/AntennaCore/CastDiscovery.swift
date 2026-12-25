@@ -15,21 +15,40 @@ public struct CastDevice: Identifiable, Equatable, Sendable {
     }
 }
 
+/// What the Cast menu says while no TV is listed.
+public enum CastSearch: String, Sendable {
+    case searching = "Searching for TVs…"
+    case empty = "No TVs found"
+    case blocked = "Allow Local Network in System Settings"
+}
+
 @MainActor
 public final class CastDiscovery {
     public private(set) var devices: [CastDevice] = []
     public var onChange: (([CastDevice]) -> Void)?
+    public private(set) var search = CastSearch.searching { didSet { if search != oldValue { onSearchChange?(search) } } }
+    public var onSearchChange: ((CastSearch) -> Void)?
+    /// Delayed work; a test replaces it to drive time by hand.
+    public var runLater: (TimeInterval, DispatchWorkItem) -> Void = { DispatchQueue.main.asyncAfter(deadline: .now() + $0, execute: $1) }
+    private static let searchLimit: TimeInterval = 10
+    private var timeLimit: DispatchWorkItem?
 
-    private var browser: NWBrowser?
+    private(set) var browser: NWBrowser?
+    /// A test searches for a kind of service no TV offers.
+    var serviceType = "_googlecast._tcp"
     private var generation = UUID()
 
     public init() {}
 
     deinit { browser?.cancel() }
 
+    /// Starts to search, and again after a search that failed or was refused.
     public func start() {
+        if search == .blocked { stop() }
         guard browser == nil else { return }
-        let browser = NWBrowser(for: .bonjourWithTXTRecord(type: "_googlecast._tcp", domain: nil), using: .tcp)
+        search = .searching
+        waitForTVs()
+        let browser = NWBrowser(for: .bonjourWithTXTRecord(type: serviceType, domain: nil), using: .tcp)
         self.browser = browser
         let generation = self.generation
         browser.browseResultsChangedHandler = { [weak self] results, _ in
@@ -42,13 +61,46 @@ public final class CastDiscovery {
         browser.stateUpdateHandler = { [weak self] state in
             MainActor.assumeIsolated {
                 guard let self, self.generation == generation else { return }
-                if case .failed = state { self.stop() }
+                self.handle(state)
             }
         }
         browser.start(queue: .main)
     }
 
+    func handle(_ state: NWBrowser.State) {
+        switch state {
+        case .failed(let error):
+            stop()
+            search = Self.refused(error) ? .blocked : .empty
+        case .waiting(let error) where Self.refused(error):
+            search = .blocked
+        case .ready where search == .blocked:
+            search = .searching
+            waitForTVs()
+        default: break
+        }
+    }
+
+    /// kDNSServiceErr_PolicyDenied: Local Network is off for Antenna.
+    private static func refused(_ error: NWError) -> Bool {
+        if case .dns(let code) = error { return code == -65570 }
+        return false
+    }
+
+    private func waitForTVs() {
+        timeLimit?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.search == .searching else { return }
+                self.search = .empty
+            }
+        }
+        timeLimit = work
+        runLater(Self.searchLimit, work)
+    }
+
     public func stop() {
+        timeLimit?.cancel()
         generation = UUID()
         browser?.cancel()
         browser = nil

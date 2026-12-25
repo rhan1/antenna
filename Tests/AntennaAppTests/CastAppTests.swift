@@ -655,6 +655,57 @@ final class CastAppTests: XCTestCase {
         XCTAssertTrue(model.casting.isActive)
     }
 
+    /// What the Cast menu lists right now.
+    private func menuTitles(_ model: AppModel) -> [String] {
+        CastMenuController(session: model.casting).menu().items.map(\.title)
+    }
+
+    /// Starts the real search, for a kind of service no TV offers.
+    private func searchingModel() -> AppModel {
+        let model = sandbox.makeModel()
+        model.casting.discovery.serviceType = "_antennatest._tcp"
+        model.casting.discover()
+        return model
+    }
+
+    // cast-11
+    func testSearchForTVsEndsWithNoTVsFound() {
+        let model = searchingModel()
+        sandbox.clock.advance(by: 9)
+        XCTAssertTrue(menuTitles(model).contains("Searching for TVs…"), "\(menuTitles(model))")
+        sandbox.clock.advance(by: 2)
+        XCTAssertTrue(menuTitles(model).contains("No TVs found"), "\(menuTitles(model))")
+    }
+
+    // cast-11: -65570 is how macOS refuses the local network.
+    func testBlockedSearchSaysSoAndSearchesAgainWhenTheMenuOpens() throws {
+        let model = searchingModel()
+        let first = try XCTUnwrap(model.casting.discovery.browser)
+        model.casting.discovery.handle(.ready)
+        model.casting.discovery.handle(.waiting(.dns(-65570)))
+        XCTAssertTrue(menuTitles(model).contains("Allow Local Network in System Settings"), "\(menuTitles(model))")
+        sandbox.clock.advance(by: 11)
+        XCTAssertTrue(menuTitles(model).contains("Allow Local Network in System Settings"), "\(menuTitles(model))")
+
+        let controller = CastMenuController(session: model.casting)
+        let menu = controller.menu()
+        controller.menuNeedsUpdate(menu)
+        XCTAssertFalse(model.casting.discovery.browser === first, "no new search")
+        XCTAssertTrue(menu.items.map(\.title).contains("Searching for TVs…"), "\(menu.items.map(\.title))")
+    }
+
+    // cast-11
+    func testFailedSearchStartsAgainWhenTheMenuOpens() {
+        let model = searchingModel()
+        model.casting.discovery.handle(.failed(.dns(-65537)))
+        XCTAssertNil(model.casting.discovery.browser)
+        XCTAssertTrue(menuTitles(model).contains("No TVs found"), "\(menuTitles(model))")
+        let controller = CastMenuController(session: model.casting)
+        controller.menuNeedsUpdate(controller.menu())
+        XCTAssertNotNil(model.casting.discovery.browser, "the search does not start again")
+        XCTAssertTrue(menuTitles(model).contains("Searching for TVs…"), "\(menuTitles(model))")
+    }
+
     private func hasCastSleepAssertion() -> Bool {
         var ref: Unmanaged<CFDictionary>?
         guard IOPMCopyAssertionsByProcess(&ref) == kIOReturnSuccess,

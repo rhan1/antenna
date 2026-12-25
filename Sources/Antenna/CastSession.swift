@@ -17,13 +17,14 @@ final class CastSession: ObservableObject {
     /// The TV is connected and waits for another channel: nothing of the chosen one plays there.
     @Published private(set) var hasNoVersion = false
     @Published private(set) var devices: [CastDevice] = []
+    @Published private(set) var tvSearch = CastSearch.searching
     /// The Chromecast's own volume, once the TV has reported it.
     @Published private(set) var tvVolume: CastVolume?
     private(set) var loadedURLs: [String] = []
     private(set) var errors: [String] = []
     private unowned let model: AppModel
     let airPlay = CastAirPlayController()
-    private let discovery = CastDiscovery()
+    let discovery = CastDiscovery()
     private let client = CastClient()
     private var destination: Destination?
     private var loadTask: Task<Void, Never>?
@@ -49,13 +50,14 @@ final class CastSession: ObservableObject {
     private var reloadedHang = false
     private var smoothSince: TimeInterval?
     private var suppressCallbacks = false
-    private var browsing = false
     var isActive: Bool { destination != nil }
     var localPlaybackPaused: Bool { isActive && !model.playerController.isPlaying }
 
     init(model: AppModel) {
         self.model = model
         discovery.onChange = { [weak self] devices in self?.devices = devices }
+        discovery.onSearchChange = { [weak self] search in self?.tvSearch = search }
+        discovery.runLater = { [weak self] delay, work in self?.model.playerController.runLater(delay, work) }
         client.onVolume = { [weak self] volume in self?.tvVolume = volume }
         client.onLoaded = { [weak self] url in self?.loadedURLs.append(url.absoluteString) }
         client.onPlaying = { [weak self] url in
@@ -117,8 +119,6 @@ final class CastSession: ObservableObject {
     }
 
     func discover() {
-        guard !browsing else { return }
-        browsing = true
         discovery.start()
         // AVRouteDetector may initiate system discovery. Self-tests use only the fake Cast receiver.
         if !model.isSelfTest { airPlay.startDiscovery() }
@@ -420,7 +420,6 @@ final class CastSession: ObservableObject {
     func shutdown() {
         stop(resume: false)
         discovery.stop(); airPlay.stopDiscovery(); airPlay.stop()
-        browsing = false
         noticeTask?.cancel()
     }
 
