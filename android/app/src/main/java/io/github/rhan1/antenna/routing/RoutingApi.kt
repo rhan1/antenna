@@ -31,7 +31,7 @@ sealed interface Route {
 
 data class RouteDecision(val route: Route, val reason: String)
 
-/** What the player needs from region routing. Implemented by the routing lane; NoRouting until then. */
+/** What the player needs from region routing. */
 interface StreamRouter {
     /** Port of the Mac RegionRoutingPolicy.decide (mode/provider come from the router's own settings). */
     fun decide(channel: Channel, availability: List<StreamAvailability>, directFailureStatus: Int?): RouteDecision
@@ -41,11 +41,4 @@ interface StreamRouter {
     fun httpClientFor(proxy: ProxyConfig): OkHttpClient
     /** Call when a routed stream failed so the next proxyFor picks another server. */
     fun invalidate(countryCode: String) {}
-}
-
-object NoRouting : StreamRouter {
-    override fun decide(channel: Channel, availability: List<StreamAvailability>, directFailureStatus: Int?) =
-        RouteDecision(Route.Direct, "Region routing is off")
-    override suspend fun proxyFor(countryCode: String): ProxyConfig? = null
-    override fun httpClientFor(proxy: ProxyConfig): OkHttpClient = OkHttpClient()
 }

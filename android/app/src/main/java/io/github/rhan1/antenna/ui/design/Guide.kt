@@ -108,6 +108,7 @@ fun AntennaApp(model: AntennaViewModel, activity: Activity) {
     val routing by model.routingSettings.settings.collectAsState()
     val current by model.current.collectAsState()
     val showReload by model.showReload.collectAsState()
+    val showLoading by model.showLoading.collectAsState()
     val routingActive = routing.hasProvider && routing.routeBlocked
     var fullScreen by rememberSaveable { mutableStateOf(false) }
     var wallOpen by remember { mutableStateOf(false) }
@@ -121,8 +122,17 @@ fun AntennaApp(model: AntennaViewModel, activity: Activity) {
         menuFilter, favorites.takeIf { filter.favoritesOnly }, catalog, directory, index, availabilityKey / 30) {
         value = guideMenuOptions(repository, menuFilter)
     }
+    // The catalog the rows were last computed from: an empty list before that is not "no match".
+    var rowsCatalog by remember(repository) { mutableStateOf<Any?>(null) }
     val rows by produceState(emptyList<Channel>(), filter, favorites, catalog, directory, index, availabilityKey, routingActive, guideOpen) {
         value = withContext(Dispatchers.Default) { listState.computeRows(filter, favorites, routingActive, guideOpen) }
+        rowsCatalog = catalog
+    }
+    val noMatch = rows.isEmpty() && catalog.channels.isNotEmpty() && rowsCatalog === catalog
+    val hidden by produceState(0, noMatch, filter, favorites, directory, index, availabilityKey, routingActive) {
+        value = if (noMatch && filter.hideUnavailable) withContext(Dispatchers.Default) {
+            repository.filtered(filter.copy(hideUnavailable = false), favorites, routingActive).size
+        } else 0
     }
     LaunchedEffect(fullScreen) { listState.onFullScreen(fullScreen) }
     val enterWall = { model.enterWall(); wallOpen = true }
@@ -214,7 +224,7 @@ fun AntennaApp(model: AntennaViewModel, activity: Activity) {
         Player(spec, model.player, current, nowNextText, barChannels, current?.id in favorites, fullScreen, docked,
             onPlay = model::play, onGuide = { fullScreen = false }, onToggleFavorite = { current?.let { model.toggleFavorite(it.id) } },
             onToggleFullScreen = { fullScreen = !fullScreen }, onToggleMute = model::toggleMute,
-            onBatman = enterWall, showReload = showReload, onReload = model::reload,
+            onBatman = enterWall, showReload = showReload, onReload = model::reload, showLoading = showLoading,
             pinnedChannels = pinnedChannels, isPinned = current?.id in pinnedIds, onTogglePin = togglePin,
             onPrevious = { adjacent(-1) }, onNext = { adjacent(1) }, modifier = modifier, showSwipeHint = showSwipeHint)
     }
@@ -251,7 +261,10 @@ fun AntennaApp(model: AntennaViewModel, activity: Activity) {
                         Box(Modifier.weight(1f).fillMaxWidth().background(spec.gridColor), contentAlignment = Alignment.Center) {
                             Text(qualityEmptyText(QualityTier.fromLines(filter.minQualityLines), filter.category != null), Modifier.testTag("guide-empty"))
                         }
-                    } else GuideGrid(spec, rows, current?.id, favorites, repository, routingActive, programs, clock, list, model::play, model::toggleFavorite, Modifier.weight(1f))
+                    } else GuideGrid(spec, rows, current?.id, favorites, repository, routingActive, programs, clock, list, model::play, model::toggleFavorite, Modifier.weight(1f),
+                        empty = if (!noMatch) null else { modifier ->
+                            EmptyGuide(spec, filter.favoritesOnly && favorites.isEmpty(), hidden, modifier) { model.prefs.setFilter(GuideFilterState()) }
+                        })
                 }
             }
         }
@@ -523,8 +536,22 @@ internal fun guideOffset(offset: Float, slotPx: Float, viewportPx: Int): Float =
     offset.coerceIn(0f, (slotPx * (AXIS_SPAN / HALF_HOUR) - viewportPx).coerceAtLeast(0f))
 
 @Composable
+private fun EmptyGuide(spec: Spec, noFavorites: Boolean, hidden: Int, modifier: Modifier, onClear: () -> Unit) {
+    Box(modifier, contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(if (noFavorites) "No favorites yet" else "No channels match", color = spec.secondaryText, fontSize = spec.t(13f))
+                if (!noFavorites && hidden > 0) Text("$hidden hidden as unavailable", color = spec.secondaryText, fontSize = spec.t(13f))
+            }
+            NativeButton(spec, "Clear filters", false, surfaceHeight = UNIFORM_CONTROL_HEIGHT, onClick = onClear)
+        }
+    }
+}
+
+@Composable
 private fun GuideGrid(spec: Spec, rows: List<Channel>, playingId: String?, favorites: List<String>, repository: AntennaRepository, routingActive: Boolean,
-    programs: Map<String, List<GuideProgram>>, clock: Long, state: LazyListState, onPlay: (Channel) -> Unit, onFavorite: (String) -> Unit, modifier: Modifier) {
+    programs: Map<String, List<GuideProgram>>, clock: Long, state: LazyListState, onPlay: (Channel) -> Unit, onFavorite: (String) -> Unit, modifier: Modifier,
+    empty: (@Composable (Modifier) -> Unit)? = null) {
     val axisStart = clock / HALF_HOUR * HALF_HOUR
     val density = LocalDensity.current
     val slotPx = with(density) { spec.slotWidth.toPx() }
@@ -539,7 +566,8 @@ private fun GuideGrid(spec: Spec, rows: List<Channel>, playingId: String?, favor
         offsetX = guideOffset(offsetX, slotPx, viewportPx)
     }.scrollable(hScroll, Orientation.Horizontal)) {
         TimeAxis(spec, axisStart, clock, offsetX, slotPx, rows.size)
-        Box(Modifier.weight(1f)) {
+        if (empty != null) empty(Modifier.weight(1f).fillMaxWidth())
+        else Box(Modifier.weight(1f)) {
             LazyColumn(Modifier.fillMaxSize().testTag("guide-list"), state = state) {
                 itemsIndexed(rows, key = { _, c -> c.id }) { _, channel ->
                     val playing = channel.id == playingId

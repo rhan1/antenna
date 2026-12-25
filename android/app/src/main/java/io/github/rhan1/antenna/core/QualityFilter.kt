@@ -25,11 +25,11 @@ object PlaylistResolution {
         } }.maxByOrNull { it.second }
 }
 
-enum class QualityTier(val minLines: Int, val menuTitle: String, val pillTitle: String, val tierWord: String) {
-    ANY(0, "Any", "Quality", ""),
-    FOUR_K(2160, "4K (2160p)", "Quality: 4K", "4K"),
-    FULL_HD(1080, "Full HD (1080p and up)", "Quality: Full HD", "Full HD"),
-    HD(720, "HD (720p and up)", "Quality: HD", "HD");
+enum class QualityTier(val minLines: Int, val menuTitle: String, val tierWord: String) {
+    ANY(0, "Any", ""),
+    FOUR_K(2160, "4K (2160p)", "4K"),
+    FULL_HD(1080, "Full HD (1080p and up)", "Full HD"),
+    HD(720, "HD (720p and up)", "HD");
     companion object { fun fromLines(lines: Int?) = entries.firstOrNull { it.minLines == lines } ?: ANY }
 }
 

@@ -53,6 +53,7 @@ import androidx.media3.ui.PlayerView
 import io.github.rhan1.antenna.core.HoverBarSpace
 import io.github.rhan1.antenna.core.Channel
 import io.github.rhan1.antenna.player.AntennaPlayer
+import io.github.rhan1.antenna.player.PlaybackPolicy
 import io.github.rhan1.antenna.player.PlaybackStatus
 import kotlinx.coroutines.delay
 import kotlin.math.abs
@@ -67,7 +68,7 @@ internal fun Player(
     onToggleMute: () -> Unit, onPrevious: () -> Unit, onNext: () -> Unit, modifier: Modifier = Modifier,
     showSwipeHint: Boolean = false,
     onBatman: () -> Unit = {},
-    showReload: Boolean = false, onReload: () -> Unit = {},
+    showReload: Boolean = false, onReload: () -> Unit = {}, showLoading: Boolean = false,
     pinnedChannels: List<Channel> = emptyList(), isPinned: Boolean = false, onTogglePin: (String) -> Unit = {},
 ) {
     val state by player.state.collectAsState()
@@ -113,17 +114,24 @@ internal fun Player(
                     onDragEnd = { if (abs(distance) >= threshold) { if (distance < 0) onNext() else onPrevious() } })
             }
         })
-        when (val status = state.status) {
+        // The view model looks once a second: a picture that has just arrived wins over its "still loading".
+        val loading = showLoading && (state.status == PlaybackStatus.Loading || state.status is PlaybackStatus.Connecting)
+        val overlay = showReload || loading
+        if (!loading) when (val status = state.status) {
             PlaybackStatus.Loading -> CircularProgressIndicator(Modifier.align(Alignment.Center), color = AntennaColors.teal)
             is PlaybackStatus.Connecting -> Text("Connecting via ${status.countryName}…", Modifier.align(Alignment.Center), color = Color.White, fontSize = spec.t(12f))
             else -> Unit
         }
         // The one dead-feed overlay (Mac: a caption and a centered Reload button), visible without touching.
-        if (showReload) {
+        if (overlay) {
             val scale = if (fullScreen) 1.5f else 1f
-            Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(6.dp * scale)) {
-                Text("Stream stopped", color = Color.White, fontSize = spec.t(12f * scale), fontWeight = FontWeight.Medium)
+            val failure = state.status as? PlaybackStatus.Unavailable
+            Column(Modifier.align(Alignment.Center).background(Color.Black.copy(alpha = .56f), RoundedCornerShape(10.dp)).padding(12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp * scale)) {
+                if (loading) CircularProgressIndicator(color = AntennaColors.teal)
+                Text(if (loading) "Loading…" else if (failure != null) "Channel unavailable" else "Stream stopped",
+                    color = Color.White, fontSize = spec.t(12f * scale), fontWeight = FontWeight.Medium)
+                if (failure?.message == PlaybackPolicy.REGION) Text(PlaybackPolicy.REGION, color = Color.White.copy(alpha = .75f), fontSize = spec.t(11f * scale))
                 Box(Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                     .testTag("reload-button").semantics { contentDescription = "Reload channel" }
                     .clickable(onClick = onReload), contentAlignment = Alignment.Center) {
@@ -149,7 +157,7 @@ internal fun Player(
                     .then(if (fullScreen) Modifier.windowInsetsPadding(WindowInsets.safeDrawing) else Modifier)
                     .padding(10.dp))
         }
-        if (state.status != PlaybackStatus.Playing && !showReload) {
+        if (state.status != PlaybackStatus.Playing && !overlay) {
             Text(statusName, Modifier.align(Alignment.BottomStart).padding(10.dp)
                 .clip(RoundedCornerShape(8.dp)).background(AntennaColors.material).padding(6.dp),
                 color = AntennaColors.secondaryLabel, fontSize = spec.t(9f))
@@ -173,7 +181,7 @@ internal fun HoverBar(
         Text(current?.name.orEmpty(), Modifier.widthIn(max = if (fullScreen) 240.dp else 90.dp),
             color = Color.White, fontSize = spec.t(12f), fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
         HoverMiddle(spec, all.map { it to it.name }, pinned.size, nowNextText, fullScreen, onPlay, onTogglePin, onTouch, Modifier.weight(1f))
-        NativeButton(spec, "Guide", false, surfaceHeight = BAR_CONTROL_HEIGHT, onClick = onGuide)
+        if (fullScreen) NativeButton(spec, "Guide", false, surfaceHeight = BAR_CONTROL_HEIGHT, onClick = onGuide)
         BarIcon(contentDescription = "Batman mode", onClick = onBatman, modifier = Modifier.testTag("bat-button-bar")) {
             BatSymbol(Modifier.size(spec.d(16f)))
         }

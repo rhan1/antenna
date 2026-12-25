@@ -26,17 +26,18 @@ class ReloadButtonTest {
         val model = compose.runOnUiThread { ViewModelProvider(compose.activity)[AntennaViewModel::class.java] }
         val dead = Channel(id = "test-dead-feed", name = "Dead feed", streams = listOf(StreamSource(url = "http://127.0.0.1:9/dead.m3u8")))
         compose.runOnUiThread { model.play(dead) }
-        compose.waitUntil(60_000) { buttonShown() }
+        // While the address is retried the button stands under "Loading…"; the verdict comes after.
+        compose.waitUntil(60_000) { buttonShown() && status() == "Unavailable" }
         compose.onNodeWithTag("reload-button").assertIsDisplayed()
         compose.onNodeWithText("Reload").assertIsDisplayed()
-        compose.onAllNodesWithText("Channel unavailable").assertCountEquals(0)
+        compose.onNodeWithText("Channel unavailable").assertIsDisplayed()
         assertEquals("Unavailable", status())
         assertTrue(compose.runOnUiThread { model.showReload.value })
         compose.onNodeWithTag("reload-button").performClick()
         // The tap starts the same channel again: the button goes away while it loads, then returns (still dead).
         compose.waitUntil(10_000) { !buttonShown() || status() in listOf("Loading", "Connecting") }
         assertEquals(dead.id, compose.runOnUiThread { model.current.value?.id })
-        compose.waitUntil(60_000) { buttonShown() }
+        compose.waitUntil(60_000) { buttonShown() && status() == "Unavailable" }
         Log.i("ANTENNA_TEST", "reload_button OK status=${status()}")
     }
 }
