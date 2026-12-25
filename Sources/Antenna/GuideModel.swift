@@ -383,6 +383,12 @@ final class GuideModel: ObservableObject {
         return rows.first { $0.id == id } ?? app.channel(id: id)
     }
 
+    /// Second line of a grid row. Why it cannot play is said only when nothing, the region server included, can help.
+    func rowLine(_ c: Channel) -> String {
+        let why = app.isChannelUnavailable(c) ? app.availability.status(for: c).label : nil
+        return [flag(c.country), why ?? rowSubtitle(c)].filter { !$0.isEmpty }.joined(separator: " ")
+    }
+
     /// Facts line in the header: flag, country, category, languages, quality. Missing fields are omitted.
     func factsLine(_ c: Channel) -> String {
         var parts: [String] = []

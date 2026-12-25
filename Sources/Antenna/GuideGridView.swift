@@ -412,12 +412,9 @@ final class GuideGridView: NSView {
                 m.draw(at: NSPoint(x: logoRect.midX - s.width / 2, y: logoRect.midY - s.height / 2), withAttributes: Self.monoAttrs)
             }
             let textX: CGFloat = 80, textW = Self.channelColumnWidth - textX - 18
-            let unavailable = app.availability.status(for: c)
             let nameAttrs = app.isChannelUnavailable(c) ? Self.subAttrs : Self.titleAttrs
             (c.name as NSString).draw(in: NSRect(x: textX, y: top + 9, width: textW, height: 17), withAttributes: nameAttrs)
-            let flag = guide.flag(c.country)
-            let sub = [flag, unavailable.label ?? guide.rowSubtitle(c)].filter { !$0.isEmpty }.joined(separator: " ")
-            (sub as NSString).draw(in: NSRect(x: textX, y: top + 28, width: textW, height: 15), withAttributes: Self.subAttrs)
+            (guide.rowLine(c) as NSString).draw(in: NSRect(x: textX, y: top + 28, width: textW, height: 15), withAttributes: Self.subAttrs)
             Self.separator.setFill()
             NSRect(x: 0, y: top + Self.rowHeight - 1, width: Self.channelColumnWidth, height: 1).fill()
         }
