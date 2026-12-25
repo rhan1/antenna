@@ -89,6 +89,9 @@ final class GuideGridView: NSView {
         guide.objectWillChange.sink { [weak self] _ in
             DispatchQueue.main.async { self?.needsDisplay = true }
         }.store(in: &cancellables)
+        guide.app.$showsSavedList.removeDuplicates().sink { [weak self] _ in
+            DispatchQueue.main.async { self?.dataChanged() }
+        }.store(in: &cancellables)
         // Keep the axis anchored at the current half hour and the now line moving.
         Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
@@ -213,7 +216,7 @@ final class GuideGridView: NSView {
         let held = guide.selectedRowID ?? keyboardRow.flatMap { shownRows.indices.contains($0) ? shownRows[$0].id : nil }
         holdPosition()
         let hidden = guide.hiddenCount
-        headerTitle = Self.headerTitle(shown: guide.filteredRows.count - hidden, hidden: hidden)
+        headerTitle = Self.headerTitle(shown: guide.filteredRows.count - hidden, hidden: hidden, savedList: guide.app.showsSavedList)
         keyboardRow = held.flatMap { id in rows.firstIndex { $0.id == id } }
         updateEmptyState()
         clampOffset()
@@ -338,8 +341,8 @@ final class GuideGridView: NSView {
     /// The count lives here (not in the filter row); it is refreshed when the rows change, never per frame.
     private var headerTitle = "Today"
 
-    static func headerTitle(shown: Int, hidden: Int) -> String {
-        var title = "Today · \(shown.formatted()) channels"
+    static func headerTitle(shown: Int, hidden: Int, savedList: Bool) -> String {
+        var title = "\(savedList ? "Offline · saved list" : "Today") · \(shown.formatted()) channels"
         if hidden > 0 { title += " · \(hidden.formatted()) hidden" }
         return title
     }

@@ -62,6 +62,8 @@ final class AppModel: ObservableObject {
     @Published private(set) var pinned: [String]
     @Published private(set) var nowNext: (now: Program?, next: Program?) = (nil, nil)
     @Published var catalogStatus: String = ""
+    /// The last try to fetch the channel list failed, so the saved one is shown; it stays set while the next try runs.
+    @Published private(set) var showsSavedList = false
 
     /// Self-test `--muted` must not change the saved mute state.
     private let persistAudio: Bool
@@ -199,9 +201,11 @@ final class AppModel: ObservableObject {
                 let channels = self.catalog.channels, details = self.availabilityDetails
                 await self.availabilityStore.pruneResolutions(channels: channels, directory: details)
                 self.catalogStatus = ""
+                self.showsSavedList = false
                 self.updateAvailabilityPriorities()
             } catch {
                 self.catalogStatus = "Offline — showing saved channels"
+                self.showsSavedList = true
             }
         }
     }
