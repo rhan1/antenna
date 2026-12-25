@@ -264,13 +264,6 @@ final class PlayerController: ObservableObject {
         apply(machine.handle(.start(streamCount: channel.streams.count)))
     }
 
-    func retry() {
-        guard channel != nil else { return }
-        recovery.channelStarted()
-        routedAttempts.removeAll(); routedRecovery.removeAll(); unavailableReason = nil
-        apply(machine.handle(.retryTapped))
-    }
-
     /// Stops playback completely (no audio from a closed window).
     func stop() {
         pendingReload?.cancel(); pendingReload = nil

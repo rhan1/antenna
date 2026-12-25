@@ -60,7 +60,7 @@ enum MPVEngineError: LocalizedError {
 ///    decode/format problem. Consult MPVEnginePolicy before advancing streams.
 /// 2. Create this engine with the current mute/volume and self-test flag, insert
 ///    `view` underneath the existing overlays in VideoView, then call `load`.
-/// 3. Forward the shared mute/volume to `setAudio`; translate `onStateChange` to
+/// 3. Forward the shared mute/volume to `setAudio`; translate `onUpdate` to
 ///    the retry machine and `snapshot` to test metrics. Stop AVPlayer on handoff.
 /// 4. Reparent the SAME view when docking; do not load again. `loadCount` measures
 ///    continuity. The view consumes no input and draws no controls or OSD.
@@ -78,8 +78,6 @@ final class MPVEngine {
 
     private(set) var snapshot = MPVEngineSnapshot()
     var onUpdate: ((MPVEngineSnapshot) -> Void)?
-    /// State transitions only, so a failed item is forwarded to retries once.
-    var onStateChange: ((MPVEngineSnapshot) -> Void)?
     let view: MPVEngineView
     #if ANTENNA_MPV
     private let core: MPVEngineCore
@@ -100,7 +98,6 @@ final class MPVEngine {
         var lastProofSample = proofStart - 1
         core.start { [weak self] value in
             guard let self, !self.closed else { return }
-            let previous = self.snapshot.state
             var measured = value
             measured.numericStats.merge(self.view.timingStats) { _, renderer in renderer }
             self.snapshot = measured
@@ -127,7 +124,6 @@ final class MPVEngine {
                 }
             }
             self.onUpdate?(measured)
-            if previous != measured.state { self.onStateChange?(measured) }
         }
         #else
         throw MPVEngineError.unavailable
@@ -170,7 +166,6 @@ final class MPVEngine {
         if let playbackActivity { ProcessInfo.processInfo.endActivity(playbackActivity) }
         playbackActivity = nil
         onUpdate = nil
-        onStateChange = nil
         #if ANTENNA_MPV
         // Drain control work while the render queue can still service callbacks.
         core.shutdown(renderer: view)

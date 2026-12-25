@@ -181,7 +181,7 @@ final class AppCoreTests: XCTestCase {
         XCTAssertTrue(p.unavailableShown)
         XCTAssertTrue(p.stopped)
         XCTAssertEqual(p.machine.errors.count, 8)
-        p.send(.retryTapped)                      // Retry button starts over
+        p.send(.start(streamCount: 2))            // Reload starts over
         XCTAssertFalse(p.unavailableShown)
         XCTAssertEqual(p.loads.last, 0)
         XCTAssertEqual(p.machine.phase, .loading(stream: 0, attempt: 0))

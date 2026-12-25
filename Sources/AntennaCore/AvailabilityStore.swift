@@ -5,9 +5,8 @@ import Foundation
 ///    a temporary directory in self-tests), isSelfTest and the --check-availability flag.
 /// 2. Call updateChannels with ALL channels, directory details, favorites, visible row IDs and
 ///    the active filter's IDs BEFORE availability hiding. Call setGuideOpen on window transitions.
-/// 3. Observe updates() on the main actor. Use snapshot.visibleChannels/countText for the guide;
-///    dim unavailable rows and use status.label when hiding is off. Apply rankingUnavailableLast
-///    to quick-switch matches before taking its result limit. Bind the pill to setHideUnavailable.
+/// 3. Observe updates() on the main actor. Use snapshot.status/countText for the guide;
+///    dim unavailable rows and use status.label when hiding is off. Bind the pill to setHideUnavailable.
 /// 4. Call recordPlayback for the actual stream on first decoded playback or terminal failure.
 ///    Start once at launch and stop at shutdown. Self-tests require explicit opt-in to probing.
 public actor AvailabilityStore {
@@ -142,12 +141,6 @@ public actor AvailabilityStore {
         revisions[stream.id, default: 0] &+= 1
         disk.records[stream.id] = AvailabilityRecord(status: status, checkedAt: now())
         persistAndPublish()
-    }
-
-    /// Uses the effective headers and geo labels already supplied by updateChannels.
-    public func recordPlayback(channelID: String, streamIndex: Int, succeeded: Bool, httpStatus: Int? = nil) {
-        guard let streams = streamsByChannel[channelID], streams.indices.contains(streamIndex) else { return }
-        recordPlayback(streams[streamIndex], succeeded: succeeded, httpStatus: httpStatus)
     }
 
     /// Idempotent, low-priority background loop. No checker task exists until explicitly started.

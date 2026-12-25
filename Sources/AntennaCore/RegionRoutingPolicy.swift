@@ -13,7 +13,7 @@ public struct StreamAvailability: Equatable, Sendable {
 public enum Route: Equatable, Sendable {
     case direct
     case viaProxy(String)
-    /// The whole machine's tunnel must be switched (command-driven VPN); not executed yet.
+    /// The whole machine's tunnel must be switched (command-driven VPN).
     case viaSystemVPN(String)
 }
 
@@ -31,16 +31,14 @@ public struct RegionRoutingInput: Sendable {
     public var mode: RoutingMode
     /// A provider is configured and ready (credentials/table present).
     public var hasProvider: Bool
-    /// Countries the provider can exit in; nil/empty = unknown, do not filter.
-    public var supportedCountries: [String]?
     /// True when the provider switches a system tunnel instead of supplying a proxy.
     public var systemVPN: Bool
     /// HTTP status of a direct attempt that just failed (401/403/451 count as geo-blocks).
     public var directFailureStatus: Int?
     public init(channelCountry: String?, streams: [StreamAvailability], currentCountry: String?, mode: RoutingMode,
-                hasProvider: Bool, supportedCountries: [String]? = nil, systemVPN: Bool = false, directFailureStatus: Int? = nil) {
+                hasProvider: Bool, systemVPN: Bool = false, directFailureStatus: Int? = nil) {
         self.channelCountry = channelCountry; self.streams = streams; self.currentCountry = currentCountry
-        self.mode = mode; self.hasProvider = hasProvider; self.supportedCountries = supportedCountries
+        self.mode = mode; self.hasProvider = hasProvider
         self.systemVPN = systemVPN; self.directFailureStatus = directFailureStatus
     }
 }

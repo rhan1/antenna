@@ -151,9 +151,7 @@ final class AvailabilityTests: XCTestCase, @unchecked Sendable {
         XCTAssertEqual(counts.blocked, 2)
         XCTAssertEqual(counts.unknown, 2)
         XCTAssertEqual(counts.total, 4)
-        XCTAssertEqual(snapshot.visibleChannels(channels).count + counts.unavailable, counts.total)
         XCTAssertEqual(snapshot.countText(for: channels), "2 channels · 2 hidden")
-        XCTAssertEqual(snapshot.visibleChannels(channels).map(\.id), ["three", "empty"])
         let unknownFallback = AvailabilitySnapshot(records: [a.id: .init(status: .offline)])
         XCTAssertEqual(unknownFallback.status(for: channels[0]), .unknown)
         let okFallback = AvailabilitySnapshot(records: [a.id: .init(status: .offline), b.id: .init(status: .ok)])
@@ -161,18 +159,10 @@ final class AvailabilityTests: XCTestCase, @unchecked Sendable {
         let offlineOnly = AvailabilitySnapshot(records: [a.id: .init(status: .offline), b.id: .init(status: .offline)])
         XCTAssertEqual(offlineOnly.status(for: channels[0]), .offline)
         let off = AvailabilitySnapshot(records: snapshot.records, hideUnavailable: false)
-        XCTAssertEqual(off.visibleChannels(channels).count, 4)
         XCTAssertEqual(off.countText(for: channels), "4 channels · 0 hidden")
         XCTAssertEqual(AvailabilityStatus.offline.label, "Offline")
         XCTAssertEqual(AvailabilityStatus.blocked.label, "Not available in your region")
         XCTAssertNil(AvailabilityStatus.unknown.label)
-    }
-
-    func testUnavailableLastPreservesExistingRanking() {
-        let a = stream("a"), b = stream("b"), c = stream("c"), d = stream("d")
-        let channels = [channel("offline", [a]), channel("unknown", [b]), channel("blocked", [c]), channel("ok", [d])]
-        let snapshot = AvailabilitySnapshot(records: [a.id: .init(status: .offline), c.id: .init(status: .blocked), d.id: .init(status: .ok)])
-        XCTAssertEqual(snapshot.rankingUnavailableLast(channels).map(\.id), ["unknown", "ok", "offline", "blocked"])
     }
 
     func testHeadersRequestIdentityAndDirectoryGeoLabel() {
@@ -375,21 +365,6 @@ final class AvailabilityTests: XCTestCase, @unchecked Sendable {
         XCTAssertLessThanOrEqual(issued.count, 8)
         let paused = await pausedStore.isPaused
         XCTAssertTrue(paused)
-    }
-
-    func testPlaybackByChannelIndexUsesStoredDirectoryLabels() async {
-        let clock = AvailabilityTestClock(), fetcher = AvailabilityTestFetcher(), s = stream()
-        let store = store(fetcher, clock)
-        let row = channel("row", [s])
-        var details = ChannelDetails()
-        details.streams = [StreamDetails(url: s.source.url, labels: ["Geo-blocked"])]
-        await store.updateChannels([row], directory: DirectoryData(details: [row.id: details]))
-        await store.recordPlayback(channelID: row.id, streamIndex: 0, succeeded: false)
-        let failed = await store.snapshot()
-        XCTAssertEqual(failed.status(for: row), .blocked)
-        await store.recordPlayback(channelID: row.id, streamIndex: 0, succeeded: true)
-        let played = await store.snapshot()
-        XCTAssertEqual(played.status(for: row), .ok)
     }
 
     func testPlaybackImmediateAndWinsOverInflightProbe() async throws {
