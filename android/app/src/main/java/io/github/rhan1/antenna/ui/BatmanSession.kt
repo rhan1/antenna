@@ -233,15 +233,23 @@ internal class BatmanSession(context: Context, private val model: AntennaViewMod
         if (on) captionsSince = now()
         updateTranscription()
     }
+    /** The language for live captions of a tile; null while none is known: then it gets none instead of the tablet's own. */
+    internal fun captionLanguage(index: Int): String? {
+        val slot = slots[index] ?: return null
+        if (slot.language.isNotEmpty()) return slot.language
+        val code = model.repository.directory.value.details[slot.id]?.languages?.firstOrNull()?.code ?: return null
+        return twoLetterLanguages[code] ?: code
+    }
     /** Transcribes the audible tile only when captions are on and it showed no broadcast captions within the grace period. */
     private fun updateTranscription() {
         val engine = transcriber ?: return
         val index = audible
-        val should = index != null && players[index].state.value.isPlaying && BatmanCaptionPolicy.shouldTranscribe(
+        val language = index?.let(::captionLanguage)
+        val should = index != null && language != null && players[index].state.value.isPlaying && BatmanCaptionPolicy.shouldTranscribe(
             model.prefs.batmanCaptions, index, index, broadcastCues[index], now() - maxOf(captionsSince, audibleSince), onDeviceSpeech)
         if (should && index != null) {
             if (liveCaptionIndex != index) {
-                engine.start(players[index], slots[index]?.language?.takeIf { it.isNotEmpty() })
+                engine.start(players[index], language)
                 liveCaptionIndex = index
                 Log.i("ANTENNA_BATMAN", "transcribe tile=$index on-device")
             }
@@ -314,6 +322,9 @@ internal class BatmanSession(context: Context, private val model: AntennaViewMod
 /** Which tiles a smaller wall keeps: the audible one first, then playing ones, then any with a channel; returned in wall order. */
 internal fun carriedTiles(hasChannel: List<Boolean>, playing: List<Boolean>, audible: Int?, size: Int): List<Int> =
     hasChannel.indices.filter { hasChannel[it] }.sortedBy { if (it == audible) 0 else if (playing[it]) 1 else 2 }.take(size).sorted()
+
+/** The directory writes "eng" where the recognizer wants "en". */
+private val twoLetterLanguages by lazy { Locale.getISOLanguages().associateBy { Locale.forLanguageTag(it).isO3Language } }
 
 internal fun chooseBatmanReplacement(region: String, excluded: List<String>, failed: Set<String> = emptySet(), isPlayable: (String) -> Boolean): BatmanLineupEntry? =
     BatmanLineup.replacementEntries(region, excluded, failed).firstOrNull { isPlayable(it.id) }

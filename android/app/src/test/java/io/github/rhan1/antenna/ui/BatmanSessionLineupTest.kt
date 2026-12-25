@@ -46,7 +46,8 @@ class BatmanSessionLineupTest {
         val catalog = Catalog(ids.map { Channel(it, it, country = "US", streams = listOf(StreamSource("https://stream.test/$it"))) }, fetchedAtMillis = now)
         File(app.filesDir, "catalog").mkdirs()
         File(app.filesDir, "catalog/built-v2.bin").outputStream().buffered().use {
-            CatalogSnapshotCodec.write(CatalogStore.Snapshot(catalog, DirectoryData(fetchedAtMillis = now)), it)
+            CatalogSnapshotCodec.write(CatalogStore.Snapshot(catalog, DirectoryData(details = mapOf("CustomA.xx@SD" to ChannelDetails(languages = listOf(DirectoryNamedCode("fra", "French"), DirectoryNamedCode("eng", "English")))),
+                fetchedAtMillis = now)), it)
         }
         model = AntennaViewModel(app, Online, FakeEngine { clock.currentTime }.parts) { AppStreamRouter(app, it, countryUrl = "http://127.0.0.1:1/") }
         runBlocking { model.repository.start() }
@@ -76,6 +77,15 @@ class BatmanSessionLineupTest {
     private fun dies(index: Int) { engines[index].runsDry(); pass(25_000); engines[index].pictureArrives() }
 
     // tablet-26
+    // tablet half of batman-16
+    @Test fun aPickedChannelIsCaptionedInItsDirectoryLanguage() {
+        val wall = open()
+        wall.choose(0, "CustomA.xx@SD"); wall.choose(1, "CustomB.xx@SD"); clock.runCurrent()
+        assertEquals("fr", wall.captionLanguage(0))
+        assertNull("no listed language: no captions, never the tablet's own", wall.captionLanguage(1))
+        assertEquals(BatmanLineup.defaultEntries.first { it.id == wall.slots[2]?.id }.language, wall.captionLanguage(2))
+    }
+
     @Test fun pickingAChannelOfAnotherTileMovesIt() {
         val wall = open()
         assertEquals(defaults, wall.ids)
