@@ -181,7 +181,7 @@ internal fun HoverBar(
         Text(current?.name.orEmpty(), Modifier.widthIn(max = if (fullScreen) 240.dp else 90.dp),
             color = Color.White, fontSize = spec.t(12f), fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
         HoverMiddle(spec, all.map { it to it.name }, pinned.size, nowNextText, fullScreen, onPlay, onTogglePin, onTouch, Modifier.weight(1f))
-        NativeButton(spec, "Guide", false, surfaceHeight = BAR_CONTROL_HEIGHT, onClick = onGuide)
+        if (fullScreen) NativeButton(spec, "Guide", false, surfaceHeight = BAR_CONTROL_HEIGHT, onClick = onGuide)
         BarIcon(contentDescription = "Batman mode", onClick = onBatman, modifier = Modifier.testTag("bat-button-bar")) {
             BatSymbol(Modifier.size(spec.d(16f)))
         }

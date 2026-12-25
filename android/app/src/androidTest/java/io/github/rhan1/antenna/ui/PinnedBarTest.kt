@@ -59,8 +59,8 @@ class PinnedBarTest {
 
             compose.runOnUiThread { pins.set(four) }
             showBar()
-            // The first pin is too long for the docked picture; one that fits is shown instead.
-            compose.onNodeWithTag("pinned-pill-${four[1]}").assertIsDisplayed()
+            // Without a Guide button on the small picture even the long first pin fits.
+            compose.onNodeWithTag("pinned-pill-${four[0]}").assertIsDisplayed()
             capture("tablet-windowed-4pins")
             compose.onNodeWithTag("header-fullscreen").performClick()
             compose.waitUntil(10_000) { !shown("header-fullscreen") }
