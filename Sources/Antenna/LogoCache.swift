@@ -7,23 +7,33 @@ import Foundation
 final class LogoCache {
     private let directory: URL
     private var memory: [URL: NSImage] = [:]
-    private var failed: Set<URL> = []
+    private static let retryInterval: TimeInterval = 10 * 60
+    private var failed: [URL: Date] = [:]
+    /// Counts returns of the internet: a download begun before the last one says nothing about the logo.
+    private var connection = 0
+    private let now: () -> Date
     private var inFlight: [URL: Task<NSImage?, Never>] = [:]
     private let session: URLSession
 
-    init(directory: URL) {
+    init(directory: URL, configuration config: URLSessionConfiguration = .ephemeral, now: @escaping () -> Date = Date.init) {
         self.directory = directory
-        let config = URLSessionConfiguration.ephemeral
+        self.now = now
         config.timeoutIntervalForRequest = 20
         config.httpMaximumConnectionsPerHost = 4
         session = URLSession(configuration: config)
+    }
+
+    /// The internet returned: every missing logo may be tried again at once.
+    func retryFailed() {
+        connection += 1
+        failed.removeAll()
     }
 
     func cached(_ url: URL) -> NSImage? { memory[url] }
 
     func image(for url: URL) async -> NSImage? {
         if let m = memory[url] { return m }
-        if failed.contains(url) { return nil }
+        if let last = failed[url], now().timeIntervalSince(last) < Self.retryInterval { return nil }
         if let t = inFlight[url] { return await t.value }
         let file = directory.appendingPathComponent(Self.key(url))
         let session = self.session
@@ -38,9 +48,10 @@ final class LogoCache {
             return img
         }
         inFlight[url] = task
+        let startedIn = connection
         let img = await task.value
         inFlight[url] = nil
-        if let img { memory[url] = img } else { failed.insert(url) }
+        if let img { memory[url] = img; failed[url] = nil } else if startedIn == connection { failed[url] = now() }
         return img
     }
 

@@ -22,6 +22,26 @@ final class DirectoryTests: XCTestCase {
         XCTAssertEqual(index.countryCount("US"), 1); XCTAssertEqual(index.international.count, 1)
         for region in index.regions { XCTAssertEqual(region.count, region.countries.reduce(0) { $0 + $1.count }) }
     }
+    func testAgeOfTheSavedDirectoryComesFromTheFirstRead() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        struct NoFetch: CatalogFetcher { func fetch(_ name: String) async throws -> Data { throw URLError(.notConnectedToInternet) } }
+        final class Clock: @unchecked Sendable { var now = Date(timeIntervalSince1970: 1_800_000_000) }
+        let clock = Clock()
+        var (_, data, _) = try fixture()
+        data.fetchedAt = clock.now
+        let encoder = JSONEncoder(); encoder.dateEncodingStrategy = .iso8601
+        let file = folder.appendingPathComponent("directory.json")
+        try encoder.encode(data).write(to: file)
+        let store = DirectoryStore(cacheDirectory: folder, fetcher: NoFetch(), now: { clock.now })
+        XCTAssertNotNil(store.loadCached())
+        try FileManager.default.removeItem(at: file) // a second read of the file would find nothing
+        XCTAssertFalse(store.needsRefresh(), "asking for the age must not read the whole file again")
+        XCTAssertNotNil(store.loadCached()?.details["A.us@HD"])
+        clock.now += 25 * 3600
+        XCTAssertTrue(store.needsRefresh())
+    }
     func testFilters() throws {
         let (channels, data, index) = try fixture()
         func check(_ label: String, _ f: DirectoryFilter, excluded: String, kept: String, favorites: [String] = []) {

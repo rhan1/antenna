@@ -10,17 +10,28 @@ public protocol GuideFetcher: Sendable {
 
 /// Default `URLSession`-backed guide fetcher (60 s timeout, no API keys).
 public struct HTTPGuideFetcher: GuideFetcher {
-    public init() {}
+    private let resolver: GuideDirectoryResolver
+    public init(resolver: GuideDirectoryResolver = .shared) { self.resolver = resolver }
 
     public func fetch(_ url: URL) async throws -> Data {
-        let resolved = try await GuideDirectoryResolver.shared.resolve(url)
-        var request = URLRequest(url: resolved, timeoutInterval: 60)
+        let resolved = try await resolver.resolve(url)
+        let (data, status) = try await download(resolved)
+        if (200..<300).contains(status) { return data }
+        // The host does not know this address: the saved folder may have moved. A busy host or no answer says nothing about it.
+        guard resolved != url, (400..<500).contains(status), status != 429 else { throw URLError(.badServerResponse) }
+        let updated = try await resolver.resolve(url, afterFailureOf: resolved)
+        guard updated != resolved else { throw URLError(.badServerResponse) }
+        let (moved, movedStatus) = try await download(updated)
+        guard (200..<300).contains(movedStatus) else { throw URLError(.badServerResponse) }
+        return moved
+    }
+
+    private func download(_ url: URL) async throws -> (Data, Int) {
+        var request = URLRequest(url: url, timeoutInterval: 60)
         request.httpMethod = "GET"
         let (data, response) = try await URLSession.shared.data(for: request)
-        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
-            throw URLError(.badServerResponse)
-        }
-        return data
+        guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
+        return (data, http.statusCode)
     }
 }
 

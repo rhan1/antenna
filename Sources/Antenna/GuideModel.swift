@@ -44,10 +44,9 @@ final class GuideModel: ObservableObject {
     private var subdivisionNames: [String: String] = [:]
     private var catalogVersion = 0
 
-    init(app: AppModel, dataDir: URL, offline: Bool, guideStore: GuideSourcesStore?) {
+    init(app: AppModel, directoryStore: DirectoryStore, guideStore: GuideSourcesStore?) {
         self.app = app
-        let fetcher: CatalogFetcher = offline ? FailingFetcher() : HTTPCatalogFetcher()
-        directoryStore = DirectoryStore(cacheDirectory: dataDir, fetcher: fetcher)
+        self.directoryStore = directoryStore
         self.guideStore = guideStore
         directory = directoryStore.loadCached()
         rebuildLookups()
