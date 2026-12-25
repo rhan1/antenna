@@ -106,8 +106,8 @@ public enum BatmanLineup {
         func key(_ id: String) -> String { String(id.split(separator: "@", maxSplits: 1, omittingEmptySubsequences: false)[0]) }
         for index in overrides.keys.sorted() where index >= 0 && index < count {
             guard let id = overrides[index], !used.contains(key(id)) else { continue }
-            if isPlayable(id) { validOverrides[index] = id; used.insert(key(id)) }
-            else { skipped.append(id) }
+            validOverrides[index] = id
+            used.insert(key(id))
         }
         let grouped = regions.map { region in entries.filter { $0.region == region } }
         var positions = Array(repeating: 0, count: regions.count)

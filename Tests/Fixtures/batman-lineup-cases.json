@@ -217,6 +217,39 @@
         "CNAInternational.sg@SD",
         "ABCNews.au@Sydney"
       ]
+    },
+    {
+      "name": "user override is kept even when built-in playability filter rejects it",
+      "count": 20,
+      "overrides": {
+        "4": "UnprobedPick.xx@SD"
+      },
+      "failed": [],
+      "unplayable": [
+        "UnprobedPick.xx@SD"
+      ],
+      "expectedIDs": [
+        "CNNInternational.us@NorthAmerica",
+        "ImagenTV.mx@SD",
+        "RecordNews.br@SD",
+        "BBCNews.uk@NorthAmerica",
+        "UnprobedPick.xx@SD",
+        "tagesschau24.de@SD",
+        "RT.ru@HD",
+        "Channel24.ua@SD",
+        "AlJazeera.qa@Arabic",
+        "AlEkhbariya.sa@SD",
+        "i24NEWSEnglishWorld.il@SD",
+        "TRTHaber.tr@SD",
+        "PressTV.ir@SD",
+        "LN24SA.za@SD",
+        "AlGhadTV.eg@SD",
+        "CGTN.cn@SD",
+        "NHKWorldJapan.jp@HD",
+        "IndiaToday.in@SD",
+        "CNAInternational.sg@SD",
+        "ABCNews.au@Sydney"
+      ]
     }
   ]
 }

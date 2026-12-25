@@ -29,6 +29,7 @@ final class BatmanTileView: NSView, AVPlayerItemLegibleOutputPushDelegate {
     private(set) var channel: Channel?
     private(set) var language = ""
     private(set) var unavailable = false
+    var unavailableMessage: String { unavailableLabel.stringValue }
     private(set) var hasLegibleGroup = false
     private(set) var legibleResolved = false
     private(set) var receivedCaption = false
@@ -418,7 +419,8 @@ final class BatmanTileView: NSView, AVPlayerItemLegibleOutputPushDelegate {
         if let onExhausted { onExhausted(index) } else { markUnavailable() }
     }
 
-    func markUnavailable() {
+    func markUnavailable(channelName: String? = nil) {
+        unavailableLabel.stringValue = channelName.map { "\($0) is not playing" } ?? "Unavailable"
         detachItem()
         unavailable = true
         unavailableLabel.isHidden = false

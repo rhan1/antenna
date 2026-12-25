@@ -58,8 +58,8 @@ class BatmanLineupTest {
         val overrides = BatmanLineup.resolve(20, overrides = mapOf(0 to "NHKWorldJapan.jp@HD"), isPlayable = { true }, regionFor = { "Japan" })
         assertEquals("NHKWorldJapan.jp@HD", overrides.slots[0].id); assertEquals("Japan", overrides.slots[0].region); assertEquals("en", overrides.slots[0].language); assertTrue(overrides.slots[0].isOverride)
         assertEquals(1, overrides.slots.count { BatmanLineup.sameChannel(it.id, "NHKWorldJapan.jp@SD") })
-        val rejected = BatmanLineup.resolve(1, overrides = mapOf(0 to "dead"), isPlayable = { it != "dead" })
-        assertEquals("CNNInternational.us@NorthAmerica", rejected.slots[0].id); assertEquals(listOf("dead"), rejected.skipped)
+        val kept = BatmanLineup.resolve(1, overrides = mapOf(0 to "dead"), isPlayable = { it != "dead" })
+        assertEquals("dead", kept.slots[0].id); assertTrue(kept.slots[0].isOverride); assertEquals(emptyList<String>(), kept.skipped)
         val full = BatmanLineup.resolve(25, isPlayable = { true }).slots
         assertEquals(25, full.size); assertEquals(full.size, full.map { it.id.substringBefore('@') }.toSet().size)
     }

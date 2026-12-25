@@ -432,7 +432,7 @@ final class BatmanController: NSObject {
                 }
             }
             guard !Task.isCancelled, isActive, generation == resolutionGeneration else { return }
-            let ids = Set(BatmanLineup.defaultEntries.map(\.id) + Array(model.prefs.batmanOverrides.values))
+            let ids = Set(BatmanLineup.defaultEntries.map(\.id))
             if isNetworkAvailable {
                 var probes: [(String, StreamSource)] = []
                 for id in ids.sorted() where playableCache[id] == nil {
@@ -456,16 +456,19 @@ final class BatmanController: NSObject {
                 }
             }
             guard !Task.isCancelled, isActive, generation == resolutionGeneration else { return }
-            let overrides = model.prefs.batmanOverrides.merging(sessionOverrides) { _, session in session }
+            let userOverrides = model.prefs.batmanOverrides.filter { self.model.channel(id: $0.value) != nil }
+            let validSessionOverrides = sessionOverrides.filter { _, id in
+                !self.failedIDs.contains(where: { BatmanLineup.sameChannel($0, id) })
+                    && self.model.channel(id: id).map { self.isPlayable($0) } == true
+            }
+            let overrides = userOverrides.merging(validSessionOverrides) { _, session in session }
             let resolved = BatmanLineup.resolve(count: tiles.count, overrides: overrides,
                 isPlayable: { id in
                     guard !self.failedIDs.contains(where: { BatmanLineup.sameChannel($0, id) }),
                           let channel = self.model.channel(id: id), self.isPlayable(channel) else { return false }
                     return !MPVEnginePolicy.streams(for: channel, mpvAvailable: false).isEmpty
                 }, regionFor: { id in
-                    if let entry = BatmanLineup.defaultEntries.first(where: { $0.id == id }) { return entry.region }
-                    guard let country = self.model.channel(id: id)?.country else { return nil }
-                    return self.model.catalog.countries.first { $0.code == country }?.name
+                    self.region(for: id)
                 }, languageFor: { _ in nil })
             slots = Dictionary(uniqueKeysWithValues: resolved.slots.map { ($0.index, $0) })
             skipped = resolved.skipped
@@ -553,9 +556,21 @@ final class BatmanController: NSObject {
         }
     }
 
+    private func region(for id: String) -> String? {
+        if let entry = BatmanLineup.defaultEntries.first(where: { $0.id == id }) { return entry.region }
+        guard let country = model.channel(id: id)?.country else { return nil }
+        return model.catalog.countries.first { $0.code == country }?.name
+    }
+
     private func replaceExhausted(_ index: Int) {
         guard isActive, isNetworkAvailable, tiles.indices.contains(index), replacementTasks[index] == nil,
               let old = tiles[index].channel else { return }
+        let isUserPick = model.prefs.batmanOverrides[index] == old.id
+            && !(options.isSelfTest && options.batmanDeadTile == index)
+        if isUserPick {
+            tiles[index].markUnavailable(channelName: old.name)
+            return
+        }
         let failedAt = Date(), generation = sessionGeneration, resolution = resolutionGeneration
         routePool?.release("tile-\(index)")
         let region = slots[index]?.region ?? "Custom"
@@ -781,12 +796,21 @@ final class BatmanController: NSObject {
             guard let self, self.isActive, self.sessionGeneration == generation else { return }
             self.sessionOverrides.removeValue(forKey: index)
             self.failedIDs = self.failedIDs.filter { !BatmanLineup.sameChannel($0, channel.id) }
+            self.playableCache.removeValue(forKey: channel.id)
             var overrides = self.model.prefs.batmanOverrides
             for (other, id) in overrides where other != index && BatmanLineup.sameChannel(id, channel.id) {
                 overrides.removeValue(forKey: other)
             }
             overrides[index] = channel.id
             self.model.prefs.batmanOverrides = overrides
+            let language = BatmanLineup.defaultEntries.first(where: { $0.id == channel.id })?.language ?? ""
+            let region = self.region(for: channel.id) ?? "Custom"
+            self.slots[index] = BatmanSlot(index: index, id: channel.id, region: region, language: language, isOverride: true)
+            let flag = self.model.catalog.countries.first { $0.code == channel.country }?.flag ?? ""
+            self.tiles[index].load(channel, language: language, flag: flag, captions: self.model.prefs.batmanCaptions)
+            self.tiles[index].peakBitrate = self.governor.cap(for: index)
+            self.applyAudio()
+            self.updateTranscription()
             self.resolveLineup()
         }
         switcher.show(on: screen, level: NSWindow.Level(rawValue: NSWindow.Level.mainMenu.rawValue + 2))

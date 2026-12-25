@@ -471,4 +471,63 @@ final class BatmanWallAppTests: XCTestCase {
         }
         XCTAssertTrue(resetRecovered, "Reset Lineup did not clear cached dead probe status: got \(ctrl3.tiles[0].channel?.id ?? "nil")")
     }
+
+    func testReplaceChannelLoadsPickDirectlyAndTriesAllAddresses() async throws {
+        let hls = try await ControllableHLS.start(copying: server)
+        ctrlServer = hls
+        Offscreen.size = CGSize(width: 600, height: 400) // 4 tiles: US, MX, BR, UK
+
+        hls.setHTTPError("pick-dead-0", code: 404)
+        hls.setHTTPError("all-dead-0", code: 404)
+        hls.setHTTPError("all-dead-1", code: 404)
+        let multiAddrPick = testChannel("MultiAddrPick.xx@SD", hls.url("pick-dead-0"), hls.url("pick-live-1"))
+        let allDeadPick = testChannel("AllDeadPick.xx@SD", hls.url("all-dead-0"), hls.url("all-dead-1"))
+        let channels = defaultCatalog(extra: [multiAddrPick, allDeadPick]) { [hls.url($0)] }
+
+        let (_, ctrl, qs) = makeController(channels: channels, useFakeClock: true, monitor: sandbox.network)
+        ctrl.enter()
+        let ready = await waitUntil(10) {
+            ctrl.tiles.count == 4 && ctrl.tiles.allSatisfy { $0.channel != nil }
+        }
+        XCTAssertTrue(ready)
+
+        // Part A: pick whose first address returns 404 must still load directly and play its second address.
+        ctrl.showQuickSwitch(for: 1)
+        qs.onPick?(multiAddrPick)
+        qs.close()
+        let playedBackup = await waitUntil(10) {
+            ctrl.tiles[1].channel?.id == multiAddrPick.id
+                && hls.playlistRequests("pick-live-1") > 0
+                && ctrl.tiles[1].player.timeControlStatus == .playing
+        }
+        XCTAssertTrue(playedBackup, "pick with dead first address did not play second address: tile1=\(ctrl.tiles[1].channel?.id ?? "nil") dead0=\(hls.playlistRequests("pick-dead-0")) live1=\(hls.playlistRequests("pick-live-1"))")
+        XCTAssertEqual(ctrl.tiles[0].channel?.id, "CNNInternational.us@NorthAmerica")
+        XCTAssertEqual(ctrl.tiles[2].channel?.id, "RecordNews.br@SD")
+        XCTAssertEqual(ctrl.tiles[3].channel?.id, "BBCNews.uk@NorthAmerica")
+
+        // Part B: pick whose addresses all fail must try every address and stay unavailable on that tile (never silently skipped or auto-replaced).
+        ctrl.showQuickSwitch(for: 2)
+        qs.onPick?(allDeadPick)
+        qs.close()
+        let markedUnavailable = await waitUntil(10) {
+            sandbox.clock.advance(by: BatmanTileView.retryDelay)
+            return ctrl.tiles[2].channel?.id == allDeadPick.id && ctrl.tiles[2].unavailable
+        }
+        XCTAssertTrue(markedUnavailable, "dead user pick did not stay unavailable on tile 2: tile2=\(ctrl.tiles[2].channel?.id ?? "nil") unavailable=\(ctrl.tiles[2].unavailable)")
+        XCTAssertEqual(ctrl.tiles[2].unavailableMessage, "\(allDeadPick.name) is not playing")
+        XCTAssertGreaterThan(hls.playlistRequests("all-dead-0"), 0, "first address must be tried")
+        XCTAssertGreaterThan(hls.playlistRequests("all-dead-1"), 0, "second address must be tried")
+
+        // Part C: picking that same channel again after its second address comes up retries it instead of sticking on a cached dead probe.
+        hls.setHTTPError("all-dead-1", code: nil)
+        ctrl.showQuickSwitch(for: 2)
+        qs.onPick?(allDeadPick)
+        qs.close()
+        let retriedAndPlayed = await waitUntil(10) {
+            ctrl.tiles[2].channel?.id == allDeadPick.id
+                && !ctrl.tiles[2].unavailable
+                && ctrl.tiles[2].player.timeControlStatus == .playing
+        }
+        XCTAssertTrue(retriedAndPlayed, "picking the channel again did not reload and play: tile2=\(ctrl.tiles[2].channel?.id ?? "nil") unavailable=\(ctrl.tiles[2].unavailable)")
+    }
 }
