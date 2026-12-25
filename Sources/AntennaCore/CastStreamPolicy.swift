@@ -12,11 +12,21 @@ public enum CastStreamPolicy {
         ordered(for: channel).first
     }
 
-    /// Every stream a TV can play, best first.
-    public static func ordered(for channel: Channel) -> [StreamSource] {
-        channel.streams.filter(isCompatible).enumerated()
-            .sorted { ($1.element.qualityLines, $0.offset) < ($0.element.qualityLines, $1.offset) }
-            .map(\.element)
+    /// Every stream a TV can play: the one `playing` now, then by the last check (passed, unchecked, blocked,
+    /// offline), then the sharpest.
+    public static func ordered(for channel: Channel, playing: StreamSource? = nil,
+                               status: (StreamSource) -> [StreamStatus] = { _ in [] }) -> [StreamSource] {
+        func rank(_ stream: StreamSource) -> Int {
+            if stream == playing { return 0 }
+            let known = status(stream)
+            if known.contains(.ok) { return 1 }
+            if known.isEmpty || known.contains(.unknown) { return 2 }
+            return known.contains(.blocked) ? 3 : 4
+        }
+        return channel.streams.filter(isCompatible).enumerated()
+            .map { (rank: rank($0.element), offset: $0.offset, stream: $0.element) }
+            .sorted { ($0.rank, $1.stream.qualityLines, $0.offset) < ($1.rank, $0.stream.qualityLines, $1.offset) }
+            .map(\.stream)
     }
 
     private static func isCompatible(_ stream: StreamSource) -> Bool {

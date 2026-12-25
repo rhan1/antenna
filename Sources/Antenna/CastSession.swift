@@ -111,6 +111,14 @@ final class CastSession: ObservableObject {
         CastStreamPolicy.preferred(for: channel)
     }
 
+    /// The versions a TV can play, the one shown on the Mac and those that passed the last check first.
+    private func castableVersions(of channel: Channel) -> [StreamSource] {
+        let player = model.playerController
+        return CastStreamPolicy.ordered(for: channel, playing: player.channel?.id == channel.id ? player.shownStream : nil) {
+            model.streamAvailability(channel, stream: $0).map(\.status)
+        }
+    }
+
     func cast(to device: CastDevice) {
         guard !model.isSelfTest || device.name == "Antenna Test TV" else {
             failed("Self-tests can connect only to Antenna Test TV")
@@ -121,7 +129,7 @@ final class CastSession: ObservableObject {
 
     func chooseAirPlay(relativeTo view: NSView) {
         guard !model.isSelfTest, let channel = model.current,
-              let stream = Self.compatibleStream(for: channel) else { return }
+              let stream = castableVersions(of: channel).first else { return }
         if isActive { stop(resume: true) }
         else { airPlay.stop() }
         generation += 1
@@ -179,7 +187,7 @@ final class CastSession: ObservableObject {
     private func startOver(_ channel: Channel) {
         let player = model.playerController
         let alreadyRouted = player.channel?.id == channel.id && player.route == "proxy"
-        let streams = CastStreamPolicy.ordered(for: channel)
+        let streams = castableVersions(of: channel)
         versions = streams.map { ($0, alreadyRouted) }
         if !alreadyRouted, model.regionRouter.canRoute(channel) { versions += streams.map { ($0, true) } }
         triedHere.removeAll(); triedViaRegion.removeAll()

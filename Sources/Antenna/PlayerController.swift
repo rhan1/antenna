@@ -77,6 +77,8 @@ final class PlayerController: ObservableObject {
     private func rememberSecondPlayer(for stream: StreamSource) {
         if engineName == "mpv", mpvOnlyStreams.contains(currentStreamIndex) { knownEngines[stream.url] = .mpv }
     }
+    /// The version whose picture was last seen here; stopping for a cast keeps it.
+    var shownStream: StreamSource? { observedSuccess ? currentStream : nil }
     private var currentStream: StreamSource? {
         guard let channel, channel.streams.indices.contains(currentStreamIndex) else { return nil }
         return channel.streams[currentStreamIndex]

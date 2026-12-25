@@ -539,4 +539,47 @@ final class CastAppTests: XCTestCase {
         XCTAssertEqual(tv.received("STOP").count, 0)
         XCTAssertEqual(tv.loads, ["three"], "only the last choice reaches the TV")
     }
+
+    // cast-4
+    func testVersionKnownToBeDeadIsNotSentToTheTVFirst() async {
+        let versions = [("dead", "1080p"), ("blocked", "1080p"), ("unchecked", "720p"), ("works", "480p")]
+            .map { StreamSource(url: server.url($0.0), quality: $0.1) }
+        let channel = Channel(id: "tv", name: "Test tv", streams: versions)
+        let clock = AppAvailabilityClock()
+        let model = sandbox.makeModel(channels: [channel],
+            availabilityStore: AvailabilityStore(cacheDirectory: sandbox.folder, isSelfTest: true, now: { clock.now() }))
+        let links = versions.map { AvailabilityStream(source: $0) }
+        // A mark needs a second failure 30 seconds later.
+        for _ in 0..<2 {
+            await model.availabilityStore.recordPlayback(links[0], succeeded: false, httpStatus: 404)
+            await model.availabilityStore.recordPlayback(links[1], succeeded: false, httpStatus: 403)
+            clock.advance(30)
+        }
+        await model.availabilityStore.recordPlayback(links[3], succeeded: true)
+        let known = await waitUntil(5) {
+            links.map { model.availability.status(forStreamID: $0.id) } == [.offline, .blocked, .unknown, .ok]
+        }
+        XCTAssertTrue(known, "\(model.availability.records)")
+
+        for name in ["dead", "blocked", "unchecked", "works"] { server.setRefuse(name) }
+        model.play(channel)
+        model.casting.cast(to: tv.device)
+        let tried = await waitUntil(15) { tv.loads.count == 4 }
+        XCTAssertTrue(tried, "\(tv.loads) \(model.casting.errors)")
+        XCTAssertEqual(tv.loads, ["works", "unchecked", "blocked", "dead"])
+    }
+
+    // cast-4
+    func testVersionPlayingOnTheMacGoesToTheTV() async throws {
+        let channel = Channel(id: "tv", name: "Test tv", streams: [
+            StreamSource(url: server.url("here"), quality: "720p"), StreamSource(url: server.url("sharper"), quality: "1080p")])
+        let app = try sandbox.launchApp(channels: [channel, testChannel("other", server.url("other"))], start: "tv")
+        let model = app.model!
+        let watching = await waitUntil(15) { model.playerController.phase == .playing(stream: 0) && model.recents == ["tv"] }
+        XCTAssertTrue(watching, "\(model.playerController.phase) \(model.recents)")
+        model.casting.cast(to: tv.device)
+        let playing = await waitUntil(15) { model.casting.playsOnTV }
+        XCTAssertTrue(playing, "\(model.casting.state) \(model.casting.errors)")
+        XCTAssertEqual(tv.loads, ["here"])
+    }
 }
