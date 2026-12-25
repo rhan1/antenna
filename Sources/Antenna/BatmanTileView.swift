@@ -30,6 +30,8 @@ final class BatmanTileView: NSView, AVPlayerItemLegibleOutputPushDelegate {
     private(set) var language = ""
     private(set) var unavailable = false
     var unavailableMessage: String { unavailableLabel.stringValue }
+    var captionText: String { captionLabel.stringValue }
+    var captionVisible: Bool { !captionPill.isHidden }
     private(set) var hasLegibleGroup = false
     private(set) var legibleResolved = false
     /// Broadcast caption text (WebVTT / CEA-608) actually arrived for the current item. HLS items often expose a

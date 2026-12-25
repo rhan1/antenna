@@ -5,6 +5,7 @@ import Combine
 
 @MainActor protocol BatmanTranscribing: AnyObject {
     var onText: ((String) -> Void)? { get set }
+    var onStopped: ((String?) -> Void)? { get set }
     var transcript: [String] { get }
     var diagnostics: [String: Any] { get }
     func start(item: AVPlayerItem) async throws
@@ -83,6 +84,7 @@ final class BatmanController: NSObject {
     private var normalPlaybackObserver: AnyCancellable?
     private var transcriber: BatmanTranscribing?
     private var transcriptionTask: Task<Void, Never>?
+    private var captionClearWork: DispatchWorkItem?
     private var transcriptionGeneration = 0
     private var transcriptionKey: ObjectIdentifier?
     private(set) var transcribingIndex: Int?
@@ -799,6 +801,8 @@ final class BatmanController: NSObject {
 
     /// Seconds an audible tile may take to show broadcast captions before live transcription takes over.
     static let broadcastCaptionGrace: TimeInterval = 8
+    /// Seconds before live caption text clears when nothing new arrives.
+    static let captionClearDelay: TimeInterval = 6
 
     /// Reads the channel directory once a tile outside the built-in list needs captions.
     private func loadLanguagesIfNeeded() {
@@ -860,7 +864,26 @@ final class BatmanController: NSObject {
             service.onText = { [weak self, weak tile] text in
                 guard let self, self.transcriptionGeneration == generation, self.model.prefs.batmanCaptions,
                       self.audibleIndex == index, let tile, tile.player.currentItem === item else { return }
+                self.captionClearWork?.cancel()
+                self.captionClearWork = nil
                 tile.showCaption(text)
+                if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    let work = DispatchWorkItem { [weak self, weak tile] in
+                        MainActor.assumeIsolated {
+                            guard let self, self.isActive, self.transcriptionGeneration == generation,
+                                  self.audibleIndex == index, let tile, tile.player.currentItem === item else { return }
+                            self.captionClearWork = nil
+                            tile.showCaption("")
+                        }
+                    }
+                    self.captionClearWork = work
+                    self.runLater(Self.captionClearDelay, work)
+                }
+            }
+            service.onStopped = { [weak self] reason in
+                guard let self, self.transcriptionGeneration == generation else { return }
+                if let reason { self.proof.recordError("transcription \(language): \(reason)") }
+                self.stopTranscription()
             }
             applyAudio()
             do {
@@ -877,8 +900,10 @@ final class BatmanController: NSObject {
     private func stopTranscription() {
         transcriptionGeneration += 1
         transcriptionTask?.cancel(); transcriptionTask = nil
+        captionClearWork?.cancel(); captionClearWork = nil
         if let transcriber {
             transcriber.onText = nil
+            transcriber.onStopped = nil
             transcriber.stop()
             savedTranscript += transcriber.transcript
             savedDiagnostics = transcriber.diagnostics
