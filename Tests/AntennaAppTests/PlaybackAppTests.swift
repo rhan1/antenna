@@ -513,6 +513,26 @@ final class PlaybackAppTests: XCTestCase {
         XCTAssertTrue(released, "a stopped channel must let the screen sleep")
     }
 
+    // playback-22
+    func testSecondPlayerIsAsLoudAsAVPlayer() async throws {
+        try XCTSkipUnless(MPVEngine.isAvailable, "this build has no second player")
+        // Muted, and the test video has no sound; only the number mpv works with counts.
+        let engine = try MPVEngine(muted: true, volume: 0.5, selfTest: false)
+        defer { engine.shutdown() }
+        /// mpv's own gain is (volume / 100)³, AVPlayer's is the volume itself.
+        func gain() -> Double? { engine.snapshot.numericStats["volume"].map { pow($0 / 100, 3) } }
+        engine.load(StreamSource(url: server.fourKURL("tv"), quality: "2160p"))
+        let playing = await waitUntil(10) { gain() != nil }
+        XCTAssertTrue(playing, "\(engine.snapshot)")
+        XCTAssertEqual(try XCTUnwrap(gain()), 0.5, accuracy: 0.001)
+        for volume: Float in [0.1, 0, 1] {
+            engine.setAudio(muted: true, volume: volume)
+            let set = await waitUntil(3) { abs((gain() ?? -1) - Double(volume)) < 0.001 }
+            XCTAssertTrue(set, "volume \(volume) sounds like \(gain() ?? -1)")
+        }
+        XCTAssertEqual(engine.snapshot.volume, 1)
+    }
+
     // tests-5
     func test4KStreamNoPlayerDecodesMovesOnAtOnce() async throws {
         try XCTSkipUnless(MPVEngine.isAvailable, "this build has no second player")
