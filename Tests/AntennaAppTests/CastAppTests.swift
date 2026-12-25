@@ -1,3 +1,4 @@
+import AVFoundation
 import AntennaCore
 import Network
 import SwiftUI
@@ -356,5 +357,58 @@ final class CastAppTests: XCTestCase {
         try await Task.sleep(nanoseconds: 1_000_000_000)
         try checkCard(says: "Connecting to Antenna Test TV", model)
         XCTAssertTrue(model.casting.isActive)
+    }
+
+    // cast-12, cast-13: AirPlay follows the same rule. No real route; its player stands in for the TV.
+    func testAirPlayCountsAsPlayingOnlyOnceItPlays() async throws {
+        let model = sandbox.makeModel()
+        model.play(testChannel("air", server.url("air")))
+        model.casting.airPlay.onChange?(true, "AirPlay")
+        let sent = await waitUntil(10) { model.casting.airPlay.player.currentItem != nil && model.casting.state == "playing" }
+        XCTAssertTrue(sent, "\(model.casting.state) \(model.casting.errors)")
+        try checkCard(says: "Connecting to AirPlay", model)
+        XCTAssertEqual(model.recents, [])
+
+        let player = model.casting.airPlay.player
+        player.currentItem?.add(AVPlayerItemVideoOutput(pixelBufferAttributes: nil)) // nothing loads for a player without a screen
+        player.play()
+        let watched = await waitUntil(10) { model.recents == ["air"] }
+        XCTAssertTrue(watched, "\(model.recents)")
+        try checkCard(says: "Playing on AirPlay", model)
+    }
+
+    // cast-13
+    func testChannelsWatchedOnTheTVAreRemembered() async {
+        let channels = ["one", "two", "three", "four", "bad"].map { testChannel($0, server.url($0)) }
+        let model = sandbox.makeModel(channels: channels)
+        model.casting.cast(to: tv.device)
+        for (index, channel) in channels.prefix(3).enumerated() {
+            model.play(channel)
+            let playing = await waitUntil(15) { tv.count("load_succeeded") == index + 1 && model.casting.state == "playing" }
+            XCTAssertTrue(playing, "\(tv.loads) \(model.casting.state) \(model.casting.errors)")
+        }
+        let remembered = await waitUntil(5) { model.recents == ["three", "two", "one"] }
+        XCTAssertTrue(remembered, "\(model.recents)")
+        XCTAssertEqual(model.popularityHistory.snapshot().count, 3)
+
+        // Only what really played counts: not a channel the TV refuses, not one that is still dark.
+        server.setRefuse("bad")
+        model.play(channels[4])
+        let refused = await waitUntil(15) { model.casting.hasNoVersion }
+        XCTAssertTrue(refused, model.casting.state)
+        tv.tell("hold on")
+        model.play(channels[3])
+        let taken = await waitUntil(15) { tv.count("load_succeeded") == 4 && model.casting.state == "playing" }
+        XCTAssertTrue(taken, "\(tv.loads) \(model.casting.state)")
+        XCTAssertEqual(model.recents, ["three", "two", "one"])
+        tv.tell("hold off")
+        let shown = await waitUntil(5) { model.recents == ["four", "three", "two", "one"] }
+        XCTAssertTrue(shown, "\(model.recents)")
+
+        // He quits during the cast and opens Antenna again.
+        model.stopPlayback()
+        let next = sandbox.makeModel(channels: channels)
+        next.playLaunchChannel()
+        XCTAssertEqual(next.current?.id, "four")
     }
 }

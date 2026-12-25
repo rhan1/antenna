@@ -237,6 +237,7 @@ final class CastSession: ObservableObject {
     private func startedOnTV() {
         guard !playsOnTV else { return }
         playsOnTV = true
+        if let channel = model.current { model.noteWatched(channel.id) }
     }
 
     private func ranOutOfVersions(_ reason: String?) {

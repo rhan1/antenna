@@ -110,13 +110,7 @@ final class AppModel: ObservableObject {
         playerController.onPlaybackObservation = { [weak self] stream, succeeded, routed, httpStatus in
             guard let self else { return }
             if succeeded { self.startAvailabilityCheckingIfNeeded() }
-            if succeeded && !self.watchRecorded, let id = self.current?.id {
-                self.watchRecorded = true
-                self.prefs.noteWatched(id)
-                self.recents = self.prefs.recents
-                try? self.popularityHistory.noteWatched(id)
-                self.popularityRevision += 1
-            }
+            if succeeded, let id = self.current?.id { self.noteWatched(id) }
             // Play through the region server says nothing about the link from here.
             guard !routed, succeeded || self.isNetworkOnline else { return }
             let detail = self.availabilityDetails?.details[self.current?.id ?? ""]
@@ -235,6 +229,16 @@ final class AppModel: ObservableObject {
         else { playerController.play(original) }
         applyAudio()
         refreshNowNext()
+    }
+
+    /// The current channel really played, here or on the TV: counted once per choice.
+    func noteWatched(_ id: String) {
+        guard !watchRecorded else { return }
+        watchRecorded = true
+        prefs.noteWatched(id)
+        recents = prefs.recents
+        try? popularityHistory.noteWatched(id)
+        popularityRevision += 1
     }
 
     private func isRunning(_ id: String) -> Bool {
