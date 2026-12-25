@@ -155,6 +155,7 @@ final class PlayerController: ObservableObject {
     }
 
     func pathChanged(_ snapshot: NetworkPathSnapshot) {
+        regionRouter?.networkChanged()
         perform(recovery.pathChanged(snapshot, at: uptime()), restartChannel: true)
     }
 

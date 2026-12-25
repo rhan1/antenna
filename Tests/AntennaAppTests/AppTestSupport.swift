@@ -176,6 +176,7 @@ final class LoopbackHLS: @unchecked Sendable {
     private var short: Set<String> = []
     private var hung: Set<String> = []
     private var truncated: [String: @Sendable () -> Bool] = [:]
+    private var refused: [String: @Sendable () -> Bool] = [:]
     private var replaced: [String: Data] = [:]
     private var heldConnections: [NWConnection] = []
 
@@ -210,6 +211,13 @@ final class LoopbackHLS: @unchecked Sendable {
     func setHang(_ name: String, _ on: Bool) { lock.withLock { if on { hung.insert(name) } else { hung.remove(name) } } }
     /// Break off answers for `name` half way for as long as `condition` holds, simulating connections lost in transfer.
     func setTruncate(_ name: String, while condition: @escaping @Sendable () -> Bool) { lock.withLock { truncated[name] = condition } }
+    /// Answer "403 Forbidden" for `name` for as long as `condition` holds.
+    func setRefuse(_ name: String, while condition: @escaping @Sendable () -> Bool) { lock.withLock { refused[name] = condition } }
+    /// Serve `name` as a master playlist that offers the videos of `variants`, in this order.
+    func setVariants(_ name: String, _ variants: [String]) {
+        let lines = variants.map { "#EXT-X-STREAM-INF:BANDWIDTH=900000,RESOLUTION=320x180\n/\($0)/index.m3u8\n" }
+        lock.withLock { replaced["/\(name)/index.m3u8"] = Data(("#EXTM3U\n" + lines.joined()).utf8) }
+    }
     /// Serve `name` as a 4K master playlist whose only video AVPlayer declines, so the second player opens it.
     /// `localhost`, because the app never opens a rendition on a bare IP address.
     func fourKURL(_ name: String) -> URL {
@@ -287,6 +295,7 @@ final class LoopbackHLS: @unchecked Sendable {
                 }
             }
         }
+        if let refuses = lock.withLock({ refused[stream] }), refuses() { (status, body, extra) = ("403 Forbidden", Data(), "") }
         let type = name.hasSuffix(".m3u8") ? "application/vnd.apple.mpegurl" : "video/mp4"
         let head = "HTTP/1.1 \(status)\r\nContent-Type: \(type)\r\nContent-Length: \(body.count)\r\nAccept-Ranges: bytes\r\n\(extra)Connection: close\r\n\r\n"
         if let cut = lock.withLock({ truncated[stream] }), cut() { body = body.prefix(body.count / 2) }

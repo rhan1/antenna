@@ -8,6 +8,7 @@ public final class CurrentCountryProvider: @unchecked Sendable {
     private let now: @Sendable () -> Date
     private let lock = NSLock()
     private var cached: (at: Date, code: String)?
+    private var network = 0
 
     public static let live: Fetcher = {
         let configuration = URLSessionConfiguration.ephemeral
@@ -26,13 +27,17 @@ public final class CurrentCountryProvider: @unchecked Sendable {
         self.ttl = ttl; self.now = now; self.fetch = fetcher
     }
 
-    public func current() async -> String? {
-        let c = lock.withLock { cached }
-        if let c, now().timeIntervalSince(c.at) < ttl { return c.code }
+    /// - Parameter maxAge: looks an older remembered country up again.
+    public func current(maxAge: TimeInterval = .infinity) async -> String? {
+        let (c, asked) = lock.withLock { (cached, network) }
+        if let c, now().timeIntervalSince(c.at) < min(ttl, maxAge) { return c.code }
         guard let code = await fetch() else { return c?.code }
-        lock.withLock { cached = (now(), code) }
+        // An answer from before a network change says nothing about the new network.
+        lock.withLock { if network == asked { cached = (now(), code) } }
         return code
     }
+
+    public func forget() { lock.withLock { cached = nil; network += 1 } }
 }
 
 /// Ties policy + directory + relay: hands the player either the original URL or a relay URL through the right country's proxy.
@@ -83,8 +88,14 @@ public final class RegionRouter: @unchecked Sendable {
             if let leaveSystemRoute { await leaveSystemRoute() }
             return (stream.url, RouteDecision(route: .direct, reason: "Region routing is off"))
         }
+        var here = await country.current()
+        // A refusal in the channel's own country: the remembered country may be wrong.
+        if let directFailureStatus, RegionRoutingPolicy.refusals.contains(directFailureStatus),
+           let known = here, normalizedCountryCode(known) == normalizedCountryCode(rawCountry) {
+            here = await country.current(maxAge: 5)
+        }
         let input = RegionRoutingInput(channelCountry: rawCountry, streams: streams,
-            currentCountry: await country.current(), mode: mode, hasProvider: true,
+            currentCountry: here, mode: mode, hasProvider: true,
             systemVPN: prov is SystemVPNProvider, directFailureStatus: directFailureStatus)
         guard isCurrentRoute(generation) else { return canceled() }
         let decision = RegionRoutingPolicy.decide(input)
@@ -137,6 +148,11 @@ public final class RegionRouter: @unchecked Sendable {
             } else { failure = "Not available in your region" }
             return (stream.url, RouteDecision(route: decision.route, reason: decision.reason, failure: failure))
         }
+    }
+
+    /// Not for a command-driven VPN: there the app's own tunnel changes the network.
+    public func networkChanged() {
+        if !(provider is SystemVPNProvider) { country.forget() }
     }
 
     public func shutdown() async {
