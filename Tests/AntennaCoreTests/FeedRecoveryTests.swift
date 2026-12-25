@@ -103,6 +103,23 @@ final class FeedRecoveryTests: XCTestCase {
         XCTAssertTrue(p.showsButton(at: 0))
     }
 
+    func testUnavailableReloadsOnceWhenNetworkReturns() {
+        var p = FeedRecoveryPolicy()
+        playing(&p, at: 0)
+        _ = p.pathChanged(wifi, at: 1)
+        XCTAssertEqual(p.pathChanged(down, at: 2), [])
+        _ = p.observe(phase: .unavailable, advancing: false, at: 6)
+        XCTAssertEqual(p.pathChanged(wifi, at: 10), [.reload(after: 1.5)], "network return reloads a channel that gave up offline")
+        XCTAssertEqual(p.pathChanged(tunnel, at: 20), [], "interface switch while already online and unavailable does not reload")
+    }
+
+    func testUnavailableOpenedBeforeNetworkReadyReloadsWhenNetworkArrives() {
+        var p = FeedRecoveryPolicy()
+        XCTAssertEqual(p.pathChanged(down, at: 1), [])
+        _ = p.observe(phase: .unavailable, advancing: false, at: 5)
+        XCTAssertEqual(p.pathChanged(wifi, at: 10), [.reload(after: 1.5)])
+    }
+
     func testHealthyPlayTenSecondsEarnsAnotherAutoReload() {
         var p = FeedRecoveryPolicy()
         _ = p.observe(phase: .stalled(stream: 0), advancing: false, at: 0)

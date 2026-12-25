@@ -159,7 +159,7 @@ final class PlayerController: ObservableObject {
             guard case .reload(let delay) = action else { continue }
             pendingReload?.cancel()
             let work = DispatchWorkItem { [weak self] in
-                guard let self, self.requestedChannel != nil else { return }
+                guard let self, self.requestedChannel != nil, self.recovery.isNetworkSatisfied else { return }
                 self.reload(manual: false)
             }
             pendingReload = work
@@ -273,10 +273,14 @@ final class PlayerController: ObservableObject {
     private func send(_ event: PlaybackStateMachine.Event) {
         if case .timerFired = event, handleRegionFailure(status: nil, message: "Stream did not advance") { return }
         if case .unplayable = event, tryMPVFallback(.noDecodableVideo) { return }
-        switch event {
-        case .failed, .unplayable, .timerFired:
-            if let stream = currentStream { onPlaybackObservation?(stream, false, route != "direct", lastHTTPStatus) }
-        default: break
+        if recovery.isNetworkSatisfied, let stream = currentStream {
+            switch event {
+            case .unplayable:
+                onPlaybackObservation?(stream, false, route != "direct", lastHTTPStatus)
+            case .failed where lastHTTPStatus != nil:
+                onPlaybackObservation?(stream, false, route != "direct", lastHTTPStatus)
+            default: break
+            }
         }
         apply(machine.handle(event))
     }
@@ -293,16 +297,17 @@ final class PlayerController: ObservableObject {
     }
 
     private func handleAVFailure(_ error: Error?, message: String) {
-        let status = Self.blockedHTTPStatus(error) ?? player.currentItem?.errorLog()?.events.reversed().compactMap {
-            [401, 403, 451].contains($0.errorStatusCode) ? $0.errorStatusCode : Self.httpStatus(in: $0.errorComment ?? "")
+        let status = Self.httpErrorStatus(error) ?? player.currentItem?.errorLog()?.events.reversed().compactMap {
+            (400..<600).contains($0.errorStatusCode) ? $0.errorStatusCode : Self.httpStatus(in: $0.errorComment ?? "")
         }.first
+        if let status { lastHTTPStatus = status }
         if handleRegionFailure(status: status, message: message, error: error) { return }
         if let error, MPVEngine.isAVFormatError(error), tryMPVFallback(.unsupportedFormat) { return }
         send(.failed(message))
     }
 
     private func handleRegionFailure(status: Int?, message: String, error: Error? = nil) -> Bool {
-        guard let channel, let stream = currentStream else { return false }
+        guard recovery.isNetworkSatisfied, let channel, let stream = currentStream else { return false }
         let blocked = status.map { [401, 403, 451].contains($0) } == true ||
             routingAvailability?(channel, stream).contains(where: {
                 $0.status == .blocked || $0.labels.contains {
@@ -342,17 +347,17 @@ final class PlayerController: ObservableObject {
     }
 
     private static func httpStatus(in message: String) -> Int? {
-        guard let expression = try? NSRegularExpression(pattern: #"(?i)HTTP(?:/\d(?:\.\d)?)?[^0-9]{0,16}(401|403|451)\b"#),
+        guard let expression = try? NSRegularExpression(pattern: #"(?i)HTTP(?:/\d(?:\.\d)?)?[^0-9]{0,16}([45]\d\d)\b"#),
               let match = expression.firstMatch(in: message, range: NSRange(message.startIndex..., in: message)),
               let range = Range(match.range(at: 1), in: message) else { return nil }
         return Int(message[range])
     }
 
-    private static func blockedHTTPStatus(_ error: Error?) -> Int? {
+    private static func httpErrorStatus(_ error: Error?) -> Int? {
         guard let error = error as NSError? else { return nil }
-        if [401, 403, 451].contains(error.code) { return error.code }
-        if let status = error.userInfo["HTTPStatusCode"] as? Int, [401, 403, 451].contains(status) { return status }
-        if let nested = error.userInfo[NSUnderlyingErrorKey] as? Error, let status = blockedHTTPStatus(nested) { return status }
+        if error.domain != NSURLErrorDomain, (400..<600).contains(error.code) { return error.code }
+        if let status = error.userInfo["HTTPStatusCode"] as? Int, (400..<600).contains(status) { return status }
+        if let nested = error.userInfo[NSUnderlyingErrorKey] as? Error, let status = httpErrorStatus(nested) { return status }
         return httpStatus(in: error.localizedDescription)
     }
 
@@ -416,6 +421,7 @@ final class PlayerController: ObservableObject {
         currentStreamIndex = streamIndex
         resolvedFormatVariant = nil
         observedSuccess = false
+        lastHTTPStatus = directFailureStatus
         let stream = channel.streams[streamIndex]
         playableURL = nil
         let generation = routeGeneration
@@ -444,7 +450,7 @@ final class PlayerController: ObservableObject {
                 }
                 if let failure = result.route.failure {
                     self.unavailableReason = failure
-                    self.onPlaybackObservation?(stream, false, true, 403)
+                    if self.recovery.isNetworkSatisfied { self.onPlaybackObservation?(stream, false, true, 403) }
                     self.apply(self.machine.handle(.unplayable(failure)))
                     return
                 }

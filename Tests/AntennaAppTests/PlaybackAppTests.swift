@@ -110,4 +110,75 @@ final class PlaybackAppTests: XCTestCase {
         XCTAssertEqual(model.prefs.recents, ["news", "music"])
         XCTAssertEqual(model.prefs.lastChannelID, "news")
     }
+
+    // playback-2 / tablet-10 (Mac)
+    func testUnavailableChannelReloadsWhenInternetReturnsWithoutMarkingOffline() async {
+        let model = sandbox.makeModel()
+        let player = model.playerController
+        let channel = testChannel("solo", server.url("solo"))
+
+        server.setDrop("solo", true)
+        await sandbox.network.push(FakeNetworkPath.down)
+        model.play(channel)
+        let gaveUp = await waitUntil {
+            if player.phase == .unavailable { return true }
+            sandbox.clock.advance(by: PlaybackStateMachine.retryDelay)
+            return false
+        }
+        XCTAssertTrue(gaveUp, "phase \(player.phase), errors \(player.errors)")
+        XCTAssertTrue(player.showsReloadButton)
+
+        // Wait a tick for any observation task; losing internet must never mark the channel offline.
+        try? await Task.sleep(nanoseconds: 100_000_000)
+        let statusWhileOffline = await model.availabilityStore.snapshot().status(for: channel)
+        XCTAssertEqual(statusWhileOffline, .unknown, "losing internet must not mark a channel offline")
+
+        // Stays quiet while still offline.
+        sandbox.clock.advance(by: 30)
+        XCTAssertEqual(player.playSessionCount, 1)
+
+        // Internet returns: reloads once after settle and plays.
+        server.setDrop("solo", false)
+        await sandbox.network.push(FakeNetworkPath.wifi)
+        XCTAssertEqual(sandbox.clock.pending, 1, "network return should schedule one reload from unavailable")
+        sandbox.clock.advance(by: FeedRecoveryPolicy.settleDelay)
+        XCTAssertEqual(player.playSessionCount, 2)
+
+        let playing = await waitUntil { player.phase == .playing(stream: 0) }
+        XCTAssertTrue(playing, "phase \(player.phase), errors \(player.errors)")
+        XCTAssertFalse(player.showsReloadButton)
+    }
+
+    // playback-2: playing -> Wi-Fi drops until Channel unavailable -> Wi-Fi returns
+    func testPlayingChannelRecoversAfterWifiDropToUnavailable() async {
+        let model = sandbox.makeModel()
+        let player = model.playerController
+        let channel = testChannel("solo", server.url("solo"))
+
+        server.setShort("solo", true)
+        model.play(channel)
+        let started = await waitUntil { player.phase == .playing(stream: 0) }
+        XCTAssertTrue(started, "phase \(player.phase), errors \(player.errors)")
+        await sandbox.network.push(FakeNetworkPath.wifi)
+
+        // Wi-Fi drops; the buffered 2 s clip ends and all retries fail with no network.
+        server.setDrop("solo", true)
+        await sandbox.network.push(FakeNetworkPath.down)
+        let gaveUp = await waitUntil {
+            if player.phase == .unavailable { return true }
+            sandbox.clock.advance(by: PlaybackStateMachine.retryDelay)
+            return false
+        }
+        XCTAssertTrue(gaveUp, "phase \(player.phase), errors \(player.errors)")
+
+        // Wi-Fi returns: reloads once after settle and plays.
+        server.setDrop("solo", false)
+        server.setShort("solo", false)
+        await sandbox.network.push(FakeNetworkPath.wifi)
+        XCTAssertEqual(sandbox.clock.pending, 1)
+        sandbox.clock.advance(by: FeedRecoveryPolicy.settleDelay)
+        XCTAssertEqual(player.playSessionCount, 2)
+        let recovered = await waitUntil { player.phase == .playing(stream: 0) }
+        XCTAssertTrue(recovered, "phase \(player.phase), errors \(player.errors)")
+    }
 }

@@ -161,6 +161,8 @@ final class LoopbackHLS: @unchecked Sendable {
     private let queue = DispatchQueue(label: "antenna.test-hls")
     private let lock = NSLock()
     private var log: [String] = []
+    private var dropped: Set<String> = []
+    private var short: Set<String> = []
 
     static func start() async throws -> LoopbackHLS {
         let server = try LoopbackHLS(files: await TestVideo.files())
@@ -185,6 +187,10 @@ final class LoopbackHLS: @unchecked Sendable {
     func url(_ name: String) -> URL { URL(string: "http://127.0.0.1:\(listener.port!.rawValue)/\(name)/index.m3u8")! }
     /// How often the playlist of `name` was asked for.
     func playlistRequests(_ name: String) -> Int { lock.withLock { log.filter { $0 == "/\(name)/index.m3u8" }.count } }
+    /// Close connections for `name` with no HTTP response, simulating a lost network.
+    func setDrop(_ name: String, _ on: Bool) { lock.withLock { if on { dropped.insert(name) } else { dropped.remove(name) } } }
+    /// Serve a 1-segment (2 s) playlist for `name` so playback starts and ends shortly after.
+    func setShort(_ name: String, _ on: Bool) { lock.withLock { if on { short.insert(name) } else { short.remove(name) } } }
     func stop() { listener.cancel() }
 
     private func receive(_ connection: NWConnection, _ buffer: Data) {
@@ -200,10 +206,17 @@ final class LoopbackHLS: @unchecked Sendable {
     private func answer(_ connection: NWConnection, _ request: String) {
         let lines = request.components(separatedBy: "\r\n")
         let path = lines[0].split(separator: " ").dropFirst().first.map(String.init) ?? "/"
-        lock.withLock { log.append(path) }
-        let name = path.split(separator: "/").last.map(String.init) ?? ""
+        let parts = path.split(separator: "/").map(String.init)
+        let stream = parts.first ?? ""
+        let name = parts.last ?? ""
+        let (isDropped, isShort) = lock.withLock { () -> (Bool, Bool) in
+            log.append(path)
+            return (dropped.contains(stream), short.contains(stream))
+        }
+        if isDropped { connection.cancel(); return }
         var status = "404 Not Found", body = Data(), extra = ""
-        if let file = files[name] {
+        let file = (name == "index.m3u8" && isShort) ? files["short.m3u8"] : files[name]
+        if let file {
             (status, body) = ("200 OK", file)
             // AVPlayer may ask for parts of a file.
             if let range = lines.first(where: { $0.lowercased().hasPrefix("range: bytes=") }) {
@@ -280,6 +293,8 @@ private enum TestVideo {
             playlist += "#EXTINF:\(segment).0,\ns\(index).m4s\n"
         }
         files["index.m3u8"] = Data((playlist + "#EXT-X-ENDLIST\n").utf8)
+        let shortPlaylist = "#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-TARGETDURATION:\(segment)\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXT-X-MAP:URI=\"init.mp4\"\n#EXTINF:\(segment).0,\ns0.m4s\n#EXT-X-ENDLIST\n"
+        files["short.m3u8"] = Data(shortPlaylist.utf8)
         return files
     }
 }

@@ -70,6 +70,9 @@ public struct FeedRecoveryPolicy: Sendable {
     private var autoReloadUsed = false
     private var failedAfterAuto = false
 
+    /// False only after the network monitor has reported that no path is satisfied.
+    public var isNetworkSatisfied: Bool { lastSnapshot?.satisfied ?? true }
+
     public init() {}
 
     /// A new channel (or the user's own reload): every budget starts over.
@@ -132,7 +135,11 @@ public struct FeedRecoveryPolicy: Sendable {
         guard let previous = lastSnapshot, previous != snapshot, snapshot.satisfied else { return [] }
         switch phase {
         case .loading, .playing, .stalled: break
-        case .idle, .unavailable: return []
+        case .unavailable:
+            guard !previous.satisfied else { return [] }
+            lastPathReload = now
+            return [.reload(after: Self.settleDelay)]
+        case .idle: return []
         }
         if let last = lastPathReload, now - last < Self.debounce { return [] }
         lastPathReload = now
