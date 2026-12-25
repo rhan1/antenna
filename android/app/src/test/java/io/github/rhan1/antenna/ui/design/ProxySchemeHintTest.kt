@@ -5,21 +5,18 @@ import io.github.rhan1.antenna.routing.ProxyScheme
 import io.github.rhan1.antenna.routing.proxyClient
 import org.junit.Assert.*
 import org.junit.Test
+import java.io.File
 import java.net.Proxy
 
 class ProxySchemeHintTest {
-    @Test fun customProxyHintMatchesOfferedSchemesWhenApproved() {
-        assertTrue("approved custom proxy hint is active", APPROVED_CUSTOM_PROXY_TEXT)
-        val shown = customProxyHint()
-        assertEquals("One HTTP, HTTPS or SOCKS5 proxy per country.", shown)
+    @Test fun customProxyHintMatchesOfferedSchemes() {
+        val source = File("src/main/java/io/github/rhan1/antenna/ui/design/Settings.kt").readText()
+        val shown = "One HTTP, HTTPS or SOCKS5 proxy per country."
+        assertTrue("show the proxy hint unconditionally", source.contains("Text(\"$shown\","))
         SUPPORTED_PROXY_SCHEMES.forEach { scheme ->
             assertTrue("hint must list offered scheme ${scheme.name}", shown.contains(scheme.name))
         }
-        assertFalse("hint must not deny SOCKS when SOCKS5 is offered", shown.contains("not supported", ignoreCase = true))
-        assertEquals(
-            "One HTTP or HTTPS proxy per country. SOCKS proxies are not supported.",
-            customProxyHint(listOf(ProxyScheme.HTTP, ProxyScheme.HTTPS), approvedText = true),
-        )
+        assertFalse(source.contains("SOCKS proxies are not supported"))
     }
 
     @Test fun socks5StaysInMenuAndBuildsSocksProxyClient() {

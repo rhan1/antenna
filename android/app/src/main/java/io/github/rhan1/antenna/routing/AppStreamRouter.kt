@@ -16,6 +16,7 @@ import javax.net.SocketFactory
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.SSLSocketFactory
 
+private val REGION_REFUSALS = setOf(401, 403, 451)
 private const val COUNTRY_TTL_MS = 10 * 60 * 1000L
 
 private fun defaultCountryClient(): OkHttpClient = OkHttpClient.Builder()
@@ -34,9 +35,10 @@ class AppStreamRouter(
     private val countryDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : StreamRouter {
     @Volatile private var currentCountry: String? = null
-    @Volatile private var countryFetchedAt: Long? = null
+    private var countryFetchedAt: Long? = null
     private val countryLock = Any()
     private var countryJob: Job? = null
+    private var recheckingCountry: String? = null
     private val scope = CoroutineScope(SupervisorJob() + countryDispatcher)
 
     private fun isCountryFresh(now: Long = clock()): Boolean {
@@ -44,9 +46,20 @@ class AppStreamRouter(
         return now - fetchedAt in 0 until COUNTRY_TTL_MS
     }
 
-    private fun refreshCountryIfStale() {
+    internal fun forgetCountry() = synchronized(countryLock) {
+        countryJob?.cancel()
+        countryJob = null
+        currentCountry = null
+        countryFetchedAt = null
+        recheckingCountry = null
+    }
+
+    private fun refreshCountryIfStale(refusedCountry: String?) {
         val job = synchronized(countryLock) {
-            if (isCountryFresh() || countryJob?.let { !it.isCompleted } == true) return
+            val recheck = refusedCountry != null && refusedCountry == currentCountry
+            if (recheck) forgetCountry()
+            if (isCountryFresh() || countryJob?.isCompleted == false) return
+            recheckingCountry = if (recheck) refusedCountry else null
             scope.launch(start = CoroutineStart.LAZY) {
                 val code = runCatching {
                     directClient.newCall(Request.Builder().url(countryUrl).build()).execute().use {
@@ -54,7 +67,8 @@ class AppStreamRouter(
                         else null
                     }
                 }.getOrNull()
-                if (code != null) {
+                if (code != null) synchronized(countryLock) {
+                    if (countryJob !== coroutineContext.job) return@launch
                     currentCountry = code
                     countryFetchedAt = clock()
                 }
@@ -67,7 +81,7 @@ class AppStreamRouter(
         val settings = store.settings.value
         val withoutLocation = routingDecision(settings, channel.country, availability, directFailureStatus, null)
         if (withoutLocation.route !is Route.ViaProxy) return withoutLocation
-        refreshCountryIfStale()
+        refreshCountryIfStale(withoutLocation.route.country.takeIf { directFailureStatus in REGION_REFUSALS })
         return routingDecision(settings, channel.country, availability, directFailureStatus, currentCountry)
     }
 
@@ -77,7 +91,14 @@ class AppStreamRouter(
         ProviderKind.CUSTOM -> s.customRows.firstOrNull { validate(it) == null && normalizedCountryCode(it.country) == normalizedCountryCode(countryCode) }?.let { ProxyConfig(it.host, it.port, it.scheme, it.username, it.password) }
     }
 
-    override suspend fun proxyFor(countryCode: String): ProxyConfig? = proxyFor(countryCode, store.settings.value)
+    override suspend fun proxyFor(countryCode: String): ProxyConfig? {
+        val recheck = synchronized(countryLock) { countryJob.takeIf { recheckingCountry == countryCode } }
+        if (recheck != null) {
+            recheck.join()
+            if (currentCountry == countryCode) return null
+        }
+        return proxyFor(countryCode, store.settings.value)
+    }
     override fun invalidate(countryCode: String) = directory.invalidate(countryCode)
     override fun httpClientFor(proxy: ProxyConfig): OkHttpClient = proxyClient(proxy, tlsFactory)
     suspend fun test(countryCode: String, settings: RoutingSettings = store.settings.value): Result<String> = withContext(Dispatchers.IO) {
@@ -98,7 +119,7 @@ internal fun routingDecision(s: RoutingSettings, country: String?, availability:
     val name = Locale("", target).getDisplayCountry(Locale.US).ifEmpty { target }
     if (currentCountry?.let { normalizedCountryCode(it) } == target) return direct("Already in $name")
     fun via(reason: String) = RouteDecision(Route.ViaProxy(target), "$reason; playing via $name")
-    if (directFailureStatus in listOf(401, 403, 451)) return via("Blocked here (HTTP $directFailureStatus)")
+    if (directFailureStatus in REGION_REFUSALS) return via("Blocked here (HTTP $directFailureStatus)")
     if (availability.any { it.status == StreamStatus.OK }) return direct("Plays from here")
     if (availability.any { it.status == StreamStatus.BLOCKED }) return via("Blocked here")
     if (availability.any { a -> a.labels.any { it.contains("geo-blocked", true) || it.contains("geo blocked", true) } }) return via("Geo-blocked")

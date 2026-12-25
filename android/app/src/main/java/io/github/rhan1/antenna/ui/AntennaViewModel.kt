@@ -59,9 +59,6 @@ class AntennaViewModel @JvmOverloads constructor(application: Application, priva
 
     private fun startRecovery() {
         if (!started || released || wallOpen || recoveryJob != null) return
-        networkMonitor.start { snapshot ->
-            if (started && !released && !wallOpen) perform(recovery.pathChanged(snapshot, parts.now()))
-        }
         recoveryJob = viewModelScope.launch {
             while (true) {
                 observeRecovery()
@@ -71,7 +68,6 @@ class AntennaViewModel @JvmOverloads constructor(application: Application, priva
     }
 
     private fun stopRecovery() {
-        networkMonitor.stop()
         recoveryJob?.cancel(); recoveryJob = null
         pendingReload?.cancel(); pendingReload = null
         sampledPosition = null
@@ -145,6 +141,10 @@ class AntennaViewModel @JvmOverloads constructor(application: Application, priva
     fun start() {
         if (released) return
         started = true
+        networkMonitor.start { snapshot ->
+            router.forgetCountry()
+            if (started && !released && !wallOpen) perform(recovery.pathChanged(snapshot, parts.now()))
+        }
         val previous = mutableCurrent.value
         resolveLaunch()
         if (!wallOpen && previous != null && mutableCurrent.value === previous) player.play(previous)
@@ -153,6 +153,8 @@ class AntennaViewModel @JvmOverloads constructor(application: Application, priva
 
     fun stop() {
         started = false
+        networkMonitor.stop()
+        router.forgetCountry()
         stopRecovery()
         if (!released) player.stop()
     }
@@ -204,6 +206,7 @@ class AntennaViewModel @JvmOverloads constructor(application: Application, priva
     fun release() {
         if (!released) {
             released = true
+            networkMonitor.stop()
             stopRecovery()
             player.release()
         }

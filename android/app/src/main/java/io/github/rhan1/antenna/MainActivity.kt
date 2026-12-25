@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -33,9 +34,6 @@ import io.github.rhan1.antenna.ui.theme.AntennaTheme
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
-/** Approved floating-window picture-in-picture for tablet-35 (t-float). */
-internal const val PICTURE_IN_PICTURE_ENABLED = true
-
 class MainActivity : ComponentActivity() {
     private lateinit var model: AntennaViewModel
     val forceMuted: Boolean get() = intent.getBooleanExtra("muted", false)
@@ -51,7 +49,7 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch { observePictureInPicture(model) }
         setContent {
             AntennaTheme {
-                if (inPictureInPicture) PipVideoSurface(model) else AntennaApp(model, this)
+                PipContent(inPictureInPicture, { PipVideoSurface(model) }) { AntennaApp(model, this) }
             }
         }
     }
@@ -65,7 +63,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
-        if (shouldEnterPictureInPicture(model.player.state.value, PICTURE_IN_PICTURE_ENABLED, supportsPip(), isInPictureInPictureMode)) {
+        if (shouldEnterPictureInPicture(model.player.state.value, supportsPip(), isInPictureInPictureMode)) {
             enterPictureInPictureMode(pictureInPictureParams(autoEnter = true))
         }
     }
@@ -73,8 +71,8 @@ class MainActivity : ComponentActivity() {
     override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
         inPictureInPicture = isInPictureInPictureMode
-        if (PICTURE_IN_PICTURE_ENABLED && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && supportsPip()) {
-            val allow = shouldEnterPictureInPicture(model.player.state.value, PICTURE_IN_PICTURE_ENABLED, true, isInPictureInPictureMode)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && supportsPip()) {
+            val allow = shouldEnterPictureInPicture(model.player.state.value, true, isInPictureInPictureMode)
             setPictureInPictureParams(pictureInPictureParams(allow))
         }
     }
@@ -82,9 +80,9 @@ class MainActivity : ComponentActivity() {
     private fun supportsPip(): Boolean = packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
 
     private suspend fun observePictureInPicture(model: AntennaViewModel) {
-        if (!PICTURE_IN_PICTURE_ENABLED || Build.VERSION.SDK_INT < Build.VERSION_CODES.S || !supportsPip()) return
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || !supportsPip()) return
         model.player.state.collect { state ->
-            val allow = shouldEnterPictureInPicture(state, PICTURE_IN_PICTURE_ENABLED, true, isInPictureInPictureMode || inPictureInPicture)
+            val allow = shouldEnterPictureInPicture(state, true, isInPictureInPictureMode || inPictureInPicture)
             setPictureInPictureParams(pictureInPictureParams(allow))
         }
     }
@@ -99,6 +97,12 @@ class MainActivity : ComponentActivity() {
         }
         return builder.build()
     }
+}
+
+@Composable
+internal fun PipContent(inPip: Boolean, video: @Composable () -> Unit, app: @Composable () -> Unit) {
+    val screens = rememberSaveableStateHolder()
+    if (inPip) video() else screens.SaveableStateProvider("antenna", app)
 }
 
 @androidx.annotation.OptIn(UnstableApi::class)
@@ -127,11 +131,10 @@ private fun PipVideoSurface(model: AntennaViewModel) {
 
 internal fun shouldEnterPictureInPicture(
     state: PlayerState,
-    enabled: Boolean = PICTURE_IN_PICTURE_ENABLED,
     supported: Boolean = true,
     alreadyInPip: Boolean = false,
 ): Boolean =
-    enabled && supported && !alreadyInPip &&
+    supported && !alreadyInPip &&
         state.channel != null &&
         state.status == PlaybackStatus.Playing &&
         !state.pausedByOther
