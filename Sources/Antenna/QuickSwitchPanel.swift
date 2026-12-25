@@ -17,8 +17,8 @@ private final class QuickSwitchPanel: NSPanel {
 
 private final class QuickSwitchRow: NSView {
     var onWatch: (() -> Void)?
-    var regionMenu: NSMenu?
-    override func menu(for event: NSEvent) -> NSMenu? { regionMenu }
+    var regionMenu: (() -> NSMenu)?
+    override func menu(for event: NSEvent) -> NSMenu? { regionMenu?() }
     weak var star: NSButton?
 
     override func hitTest(_ point: NSPoint) -> NSView? {
@@ -44,6 +44,8 @@ final class QuickSwitchController: NSObject, NSWindowDelegate, NSTextFieldDelega
     private var results: [Channel] = []
     private var qualityMinimum: Int?
     private var selected = 0
+    /// What the rows on screen were built from.
+    private var rendered: [String] = []
     private var screen: NSScreen?
     private var cancellables: Set<AnyCancellable> = []
     /// Replaced by tests with a clock they move themselves.
@@ -129,7 +131,7 @@ final class QuickSwitchController: NSObject, NSWindowDelegate, NSTextFieldDelega
         results = []
         selected = 0
         loadSavedDirectory()
-        refresh()
+        refresh(reveal: true)
         panel.level = level
         if Offscreen.isOn { panel.orderFrontRegardless() } else { panel.makeKeyAndOrderFront(nil) }
         panel.makeFirstResponder(field)
@@ -147,11 +149,11 @@ final class QuickSwitchController: NSObject, NSWindowDelegate, NSTextFieldDelega
         field.stringValue = text
         results = []
         selected = 0
-        refresh()
+        refresh(reveal: true)
     }
 
     func windowDidResignKey(_ notification: Notification) { close() }
-    func controlTextDidChange(_ notification: Notification) { results = []; selected = 0; refresh() }
+    func controlTextDidChange(_ notification: Notification) { results = []; selected = 0; refresh(reveal: true) }
 
     /// Catalog, check, watch and favorite changes: an open panel takes them at most once a second, a closed one not at all.
     private func liveUpdate() {
@@ -191,7 +193,8 @@ final class QuickSwitchController: NSObject, NSWindowDelegate, NSTextFieldDelega
         return words
     }
 
-    private func refresh() {
+    /// `reveal`: after a key press or new text the list follows the highlighted row; a background update leaves it where it is.
+    private func refresh(reveal: Bool = false) {
         pendingRefresh?.cancel()
         pendingRefresh = nil
         lastRefresh = uptime()
@@ -205,11 +208,27 @@ final class QuickSwitchController: NSObject, NSWindowDelegate, NSTextFieldDelega
                                          additionalSearchFields: extraSearchWords(), limit: 50)
         if let previousID, let index = results.firstIndex(where: { $0.id == previousID }) { selected = index }
         else { selected = min(selected, max(0, results.count - 1)) }
-        render()
+        render(reveal: reveal)
     }
 
-    private func render() {
+    private func rowText(_ channel: Channel) -> (title: String, subtitle: String) {
+        var details: [String] = []
+        if let now = nowTitle(channel), !now.isEmpty { details.append("Now: \(now)") }
+        if let category = channel.categories.first, !category.isEmpty { details.append(category.capitalized) }
+        let lines = effectiveLines(channel, verified: model.availability.verifiedLines(for: channel))
+        if lines > 0 { details.append("\(lines)p") }
+        return (channel.name + (channel.country.map { "  " + flag($0) } ?? ""), details.joined(separator: " · "))
+    }
+
+    private func render(reveal: Bool) {
         guard let background = panel.contentView else { return }
+        let content = [String(selected)] + results.flatMap { channel in
+            let text = rowText(channel)
+            return [channel.id, text.title, text.subtitle, String(model.isFavorite(channel.id)), channel.logoURL?.absoluteString ?? ""]
+        }
+        if !reveal && content == rendered { return }
+        rendered = content
+        let scrolled = max(0, rowsView.frame.height - scroll.contentView.bounds.maxY)
         let height = headerHeight + CGFloat(min(results.count, 8)) * rowHeight + footerHeight
         let visible = (Offscreen.isOn ? Offscreen.virtualScreen : screen?.visibleFrame) ?? NSRect(x: 0, y: 0, width: width, height: height)
         panel.setFrame(NSRect(x: visible.midX - width / 2, y: visible.maxY - visible.height * 0.28 - height, width: width, height: height), display: true)
@@ -231,7 +250,10 @@ final class QuickSwitchController: NSObject, NSWindowDelegate, NSTextFieldDelega
             row.frame = NSRect(x: 0, y: CGFloat(results.count - index - 1) * rowHeight, width: width, height: rowHeight)
             rowsView.addSubview(row)
         }
-        if results.indices.contains(selected) {
+        let top = rowsView.frame.height - scroll.contentView.bounds.height
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: max(0, top - scrolled)))
+        scroll.reflectScrolledClipView(scroll.contentView)
+        if reveal && results.indices.contains(selected) {
             rowsView.scrollToVisible(NSRect(x: 0, y: CGFloat(results.count - selected - 1) * rowHeight, width: width, height: rowHeight))
         }
     }
@@ -269,19 +291,17 @@ final class QuickSwitchController: NSObject, NSWindowDelegate, NSTextFieldDelega
                 }
             }
         }
-        let title = label(channel.name + (channel.country.map { "  " + flag($0) } ?? ""), size: 14, weight: .semibold)
+        let text = rowText(channel)
+        let title = label(text.title, size: 14, weight: .semibold)
         title.frame = NSRect(x: 52, y: 25, width: width - 110, height: 18)
-        let menu = NSMenu()
-        menu.addItem(RegionMenu.item(channel: channel, model: model))
-        row.regionMenu = menu
+        row.regionMenu = { [model] in
+            let menu = NSMenu()
+            menu.addItem(RegionMenu.item(channel: channel, model: model))
+            return menu
+        }
         row.addSubview(title)
-        var details: [String] = []
-        if let now = nowTitle(channel), !now.isEmpty { details.append("Now: \(now)") }
-        if let category = channel.categories.first, !category.isEmpty { details.append(category.capitalized) }
-        let lines = effectiveLines(channel, verified: model.availability.verifiedLines(for: channel))
-        if lines > 0 { details.append("\(lines)p") }
-        if !details.isEmpty {
-            let subtitle = label(details.joined(separator: " · "), size: 11, color: .lightGray)
+        if !text.subtitle.isEmpty {
+            let subtitle = label(text.subtitle, size: 11, color: .lightGray)
             subtitle.frame = NSRect(x: 52, y: 7, width: width - 110, height: 16)
             row.addSubview(subtitle)
         }
@@ -318,14 +338,14 @@ final class QuickSwitchController: NSObject, NSWindowDelegate, NSTextFieldDelega
             close(); openGuide(); return true
         }
         if modifiers == .command, (event.keyCode == 36 || event.keyCode == 76) {
-            if results.indices.contains(selected) { model.toggleFavorite(results[selected].id); refresh() }
+            if results.indices.contains(selected) { model.toggleFavorite(results[selected].id); refresh(reveal: true) }
             return true
         }
         guard modifiers.isEmpty else { return false }
         switch event.keyCode {
         case 53: close(); return true
-        case 126: selected = max(0, selected - 1); render(); return true
-        case 125: selected = min(max(0, results.count - 1), selected + 1); render(); return true
+        case 126: selected = max(0, selected - 1); render(reveal: true); return true
+        case 125: selected = min(max(0, results.count - 1), selected + 1); render(reveal: true); return true
         case 36, 76:
             if results.indices.contains(selected) { watch(selected) }
             return true

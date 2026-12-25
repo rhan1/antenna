@@ -132,4 +132,66 @@ final class QuickSwitchAppTests: XCTestCase {
             XCTAssertEqual(switcher.resultNames, ["Station \(code)"], query)
         }
     }
+
+    private var list_: NSScrollView? { switcher.panelWindow?.contentView?.subviews.compactMap { $0 as? NSScrollView }.first }
+
+    /// How far the list is scrolled down from its first row.
+    private var scrolled: CGFloat {
+        guard let scroll = list_, let rows = scroll.documentView else { return -1 }
+        return rows.frame.height - scroll.contentView.bounds.maxY
+    }
+
+    private func scroll(to fromTop: CGFloat) {
+        guard let scroll = list_, let rows = scroll.documentView else { return }
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: rows.frame.height - scroll.contentView.bounds.height - fromTop))
+        scroll.reflectScrolledClipView(scroll.contentView)
+    }
+
+    private func press(_ keyCode: UInt16) throws {
+        let window = try XCTUnwrap(switcher.panelWindow)
+        window.sendEvent(try XCTUnwrap(NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber,
+            context: nil, characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: keyCode)))
+    }
+
+    private var stars: [String] {
+        (list_?.documentView?.subviews ?? []).flatMap(\.subviews).compactMap { ($0 as? NSButton)?.title }.filter { $0 == "★" }
+    }
+
+    func testLiveUpdatesLeaveTheListWhereItWasScrolled() async throws {
+        let names = (10..<40).map { "News \($0)" }
+        let model = sandbox.makeModel()
+        model.setCatalogForTesting(list(names))
+        makeSwitcher(model)
+        switcher.show(on: nil)
+        switcher.setQueryForTesting("news")
+        await settle()
+        XCTAssertEqual(scrolled, 0, "a new search starts at its first result")
+
+        scroll(to: 600)
+        let rows = list_?.documentView?.subviews
+        clock.advance(by: 2)
+        model.setCatalogForTesting(list(names))
+        await settle()
+        XCTAssertEqual(scrolled, 600, "an update with the same results moved the list")
+        XCTAssertEqual(list_?.documentView?.subviews, rows, "the same results were rebuilt")
+
+        clock.advance(by: 2)
+        model.setCatalogForTesting(list(names + ["News 40", "News 41"]))
+        await settle()
+        XCTAssertEqual(switcher.resultNames.count, 32)
+        XCTAssertEqual(scrolled, 600, "an update with new results moved the list")
+
+        clock.advance(by: 2)
+        model.toggleFavorite(switcher.resultNames[0])
+        await settle()
+        XCTAssertEqual(stars.count, 1, "the new favorite's star did not show")
+        XCTAssertEqual(scrolled, 600, "a favorite change from outside moved the list")
+
+        try press(125)
+        XCTAssertLessThan(scrolled, 600, "an arrow key did not bring the highlighted row into view")
+        scroll(to: 600)
+        switcher.setQueryForTesting("news 1")
+        XCTAssertEqual(scrolled, 0, "new text did not return to the first result")
+    }
 }
