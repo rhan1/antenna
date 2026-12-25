@@ -1,0 +1,162 @@
+package io.github.rhan1.antenna.ui
+
+import io.github.rhan1.antenna.core.Catalog
+import io.github.rhan1.antenna.core.CatalogCountry
+import io.github.rhan1.antenna.core.Channel
+import io.github.rhan1.antenna.core.DirectoryData
+import io.github.rhan1.antenna.core.GuideFilterState
+import io.github.rhan1.antenna.core.StreamSource
+import io.github.rhan1.antenna.data.AntennaRepository
+import io.github.rhan1.antenna.data.CatalogSnapshotCodec
+import io.github.rhan1.antenna.data.CatalogStore
+import io.github.rhan1.antenna.player.TestApplication
+import io.github.rhan1.antenna.ui.design.GuideListState
+import io.github.rhan1.antenna.ui.design.guideVisibility
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import java.io.File
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+/** Tests the real GuideListState, AntennaRepository, AppPrefs history and PopularityRanking together. */
+class GuideSwipeOrderTest {
+    @get:Rule val folder = TemporaryFolder()
+
+    private fun repositoryWithChannels(count: Int = 20): AntennaRepository = runBlocking {
+        val app = TestApplication(folder.root)
+        val now = System.currentTimeMillis()
+        val channels = (0 until count).map { i ->
+            val name = "Channel %02d".format(i)
+            Channel("ch-$i", name, country = if (i % 2 == 0) "US" else "GB", streams = listOf(StreamSource("https://example.org/$i.m3u8")))
+        }
+        val catalog = Catalog(
+            channels = channels,
+            countries = listOf(CatalogCountry("US", "United States", ""), CatalogCountry("GB", "United Kingdom", "")),
+            fetchedAtMillis = now,
+        )
+        val directory = DirectoryData(fetchedAtMillis = now)
+        val snapshot = CatalogStore.Snapshot(catalog, directory)
+        val snapshotFile = File(app.filesDir, "catalog/built-v2.bin").apply { parentFile?.mkdirs() }
+        snapshotFile.outputStream().buffered().use { CatalogSnapshotCodec.write(snapshot, it) }
+
+        val repo = AntennaRepository(app)
+        repo.prefs.setFavorites(emptyList())
+        repo.start()
+        assertEquals(count, repo.catalog.value.channels.size)
+        repo
+    }
+
+    @Test fun foregroundChecksCatalogAgainAtTheDailyBoundary() = runBlocking {
+        val repo = repositoryWithChannels()
+        val original = repo.catalog.value
+        val fetched = original.fetchedAtMillis!!
+        val visible = original.copy(channels = original.channels.take(1))
+        (repo.catalog as MutableStateFlow).value = visible
+        coroutineScope { repo.guideVisibility(true, this, fetched + CatalogStore.REFRESH_MILLIS - 1) }
+        assertEquals(visible, repo.catalog.value)
+        coroutineScope { repo.guideVisibility(true, this, fetched + CatalogStore.REFRESH_MILLIS) }
+        assertEquals(original.channels.size, repo.catalog.value.channels.size)
+    }
+
+    // tablet-8
+    @Test fun fullScreenSwipeWalksDownListWithoutBouncingBackAndForth() {
+        val repo = repositoryWithChannels(20)
+        val state = GuideListState(repo)
+        val filter = GuideFilterState()
+
+        val initial = state.computeRows(filter, emptyList(), routingActive = false, guideOpen = true)
+        assertEquals(20, initial.size)
+
+        // Start on the sixth channel (non-favorite) and open full screen.
+        var current = initial[5]
+        state.onFullScreen(true)
+        state.computeRows(filter, emptyList(), routingActive = false, guideOpen = false)
+
+        val visited = mutableListOf<String>()
+        repeat(10) {
+            val next = requireNotNull(state.adjacent(current.id, +1))
+            visited += next.id
+            current = next
+            // Playback succeeds: channel counts as watched and triggers availability update.
+            repo.prefs.noteWatched(current.id)
+            repo.availability.recordPlayback(current.id, true, null)
+            state.computeRows(filter, emptyList(), routingActive = false, guideOpen = false)
+        }
+
+        val expected = initial.subList(6, 16).map { it.id }
+        assertEquals("swiping up 10 times must walk down the list", expected, visited)
+    }
+
+    // tablet-8
+    @Test fun tappedRowStaysInPlaceUntilGuideReopensOrFilterChanges() {
+        val repo = repositoryWithChannels(20)
+        val state = GuideListState(repo)
+        val filter = GuideFilterState(hideUnavailable = true)
+
+        val initial = state.computeRows(filter, emptyList(), routingActive = false, guideOpen = true)
+        val tapped = initial[5]
+
+        // Tap row 6 in the guide: playback succeeds, watch history and availability update.
+        repo.prefs.noteWatched(tapped.id)
+        repo.availability.recordPlayback(tapped.id, true, null)
+        val whileOpen = state.computeRows(filter, emptyList(), routingActive = false, guideOpen = true)
+        assertEquals("tapped row must not jump away while the guide stays open", tapped.id, whileOpen[5].id)
+
+        // Leave guide (full screen) and return to guide: now it re-sorts with the new watch history.
+        state.onFullScreen(true)
+        state.computeRows(filter, emptyList(), routingActive = false, guideOpen = false)
+        state.onFullScreen(false)
+        val afterReopen = state.computeRows(filter, emptyList(), routingActive = false, guideOpen = true)
+        assertEquals("reopening the guide must sort with updated watch history", tapped.id, afterReopen[0].id)
+
+        // Tap another US channel, then change filter to US: changing the filter re-sorts too.
+        val anotherUS = afterReopen.first { it.country == "US" && it.id != tapped.id && afterReopen.indexOf(it) > 2 }
+        repo.prefs.noteWatched(anotherUS.id)
+        repo.prefs.noteWatched(anotherUS.id)
+        val filtered = state.computeRows(filter.copy(country = "US"), emptyList(), routingActive = false, guideOpen = true)
+        assertEquals("filtering the guide must sort with updated watch history", anotherUS.id, filtered[0].id)
+    }
+
+    // tablet-8
+    @Test fun fullScreenSwipeStepsBackwardAndWraps() {
+        val repo = repositoryWithChannels(6)
+        val state = GuideListState(repo)
+        val filter = GuideFilterState()
+
+        val initial = state.computeRows(filter, emptyList(), routingActive = false, guideOpen = true)
+        state.onFullScreen(true)
+
+        val prev = requireNotNull(state.adjacent(initial[0].id, -1))
+        assertEquals(initial.last().id, prev.id)
+        repo.prefs.noteWatched(prev.id)
+        state.computeRows(filter, emptyList(), routingActive = false, guideOpen = false)
+
+        val back = requireNotNull(state.adjacent(prev.id, +1))
+        assertEquals(initial[0].id, back.id)
+    }
+
+    // tablet-8
+    @Test fun fullScreenSwipeContinuesPastChannelThatBecomesUnavailable() {
+        val repo = repositoryWithChannels(8)
+        val state = GuideListState(repo)
+        val filter = GuideFilterState(hideUnavailable = true)
+
+        val initial = state.computeRows(filter, emptyList(), routingActive = false, guideOpen = true)
+        state.onFullScreen(true)
+        state.computeRows(filter, emptyList(), routingActive = false, guideOpen = false)
+
+        val current = initial[2]
+        val next = requireNotNull(state.adjacent(current.id, +1))
+        assertEquals(initial[3].id, next.id)
+
+        // The swiped channel fails playback and becomes unavailable while hideUnavailable is on.
+        repo.availability.recordPlayback(next.id, false, 404)
+        state.computeRows(filter, emptyList(), routingActive = false, guideOpen = false)
+
+        val afterDead = requireNotNull(state.adjacent(next.id, +1))
+        assertEquals("frozen full-screen list must step to the next channel instead of resetting to row 0", initial[4].id, afterDead.id)
+    }
+}

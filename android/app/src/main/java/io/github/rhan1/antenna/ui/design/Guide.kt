@@ -39,6 +39,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -58,23 +59,29 @@ import androidx.compose.ui.window.PopupProperties
 import androidx.lifecycle.compose.LifecycleStartEffect
 import coil3.compose.AsyncImage
 import io.github.rhan1.antenna.core.Channel
+import io.github.rhan1.antenna.core.DirectoryFilter
 import io.github.rhan1.antenna.core.GuideFilterState
+import io.github.rhan1.antenna.core.naturalNameComparator
+import io.github.rhan1.antenna.core.PopularityWatchRecord
 import io.github.rhan1.antenna.core.QualityTier
 import io.github.rhan1.antenna.core.effectiveLines
 import io.github.rhan1.antenna.core.qualityEmptyText
 import io.github.rhan1.antenna.core.guide.GuideProgram
 import io.github.rhan1.antenna.core.guide.GuideSchedule
 import io.github.rhan1.antenna.data.AntennaRepository
+import io.github.rhan1.antenna.data.CatalogStore
 import io.github.rhan1.antenna.data.FilterOption
 import io.github.rhan1.antenna.player.setImmersive
 import io.github.rhan1.antenna.ui.channelCountry
 import io.github.rhan1.antenna.ui.AntennaViewModel
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.text.NumberFormat
 import java.text.SimpleDateFormat
@@ -102,11 +109,21 @@ fun AntennaApp(model: AntennaViewModel, activity: Activity) {
     val current by model.current.collectAsState()
     val showReload by model.showReload.collectAsState()
     val routingActive = routing.hasProvider && routing.routeBlocked
-    val rows by produceState(emptyList<Channel>(), filter, favorites, catalog, directory, index, availabilityRevision, routingActive) {
-        value = withContext(Dispatchers.Default) { repository.filtered(filter, favorites, routingActive) }
-    }
     var fullScreen by rememberSaveable { mutableStateOf(false) }
     var wallOpen by remember { mutableStateOf(false) }
+    var settingsOpen by rememberSaveable { mutableStateOf(false) }
+    val guideOpen = !fullScreen && !wallOpen && !settingsOpen
+    val listState = remember(repository) { GuideListState(repository) }
+    val availabilityKey = if (filter.hideUnavailable || (filter.minQualityLines ?: 0) > 0) availabilityRevision else 0L
+    val menuFilter = filter.copy(searchText = "")
+    val menuOptions by produceState(emptyList<FilterOption>() to emptyList<FilterOption>(),
+        menuFilter, favorites.takeIf { filter.favoritesOnly }, catalog, directory, index, availabilityKey) {
+        value = guideMenuOptions(repository, menuFilter)
+    }
+    val rows by produceState(emptyList<Channel>(), filter, favorites, catalog, directory, index, availabilityKey, routingActive, guideOpen) {
+        value = withContext(Dispatchers.Default) { listState.computeRows(filter, favorites, routingActive, guideOpen) }
+    }
+    LaunchedEffect(fullScreen) { listState.onFullScreen(fullScreen) }
     val enterWall = { model.enterWall(); wallOpen = true }
     val exitWall = { wallOpen = false; model.exitWall() }
     // Only when the whole screen leaves composition with the wall up; keyed on Unit so opening the wall never re-runs it.
@@ -117,7 +134,11 @@ fun AntennaApp(model: AntennaViewModel, activity: Activity) {
         repository.availability.setGuideShown(!fullScreen && !wallOpen)
         onStopOrDispose { repository.availability.setGuideShown(false) }
     }
-    LifecycleStartEffect(repository) { onStopOrDispose { repository.availability.flush() } }
+    val scope = rememberCoroutineScope()
+    LifecycleStartEffect(repository) {
+        repository.guideVisibility(true, scope)
+        onStopOrDispose { repository.guideVisibility(false, scope) }
+    }
     var showSwipeHint by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(fullScreen) {
         showSwipeHint = fullScreen && !model.prefs.fullScreenSwipeHintShown
@@ -127,7 +148,6 @@ fun AntennaApp(model: AntennaViewModel, activity: Activity) {
             showSwipeHint = false
         }
     }
-    var settingsOpen by rememberSaveable { mutableStateOf(false) }
     val recents by model.prefs.recents.recents.collectAsState()
     val list = rememberLazyListState()
     var visibleRows by remember { mutableStateOf(emptyList<Channel>()) }
@@ -163,10 +183,13 @@ fun AntennaApp(model: AntennaViewModel, activity: Activity) {
         val requested = (listOfNotNull(current) + visibleRows).distinctBy { it.id }
         for (channel in requested) {
             if (!repository.hasGuide(channel) || clock - (loadedAt[channel.id] ?: 0) < 60_000) continue
-            try {
-                programs[channel.id] = repository.programs(channel, clock - HALF_HOUR, clock + AXIS_SPAN)
-                loadedAt[channel.id] = clock
-            } catch (e: CancellationException) { throw e } catch (_: Exception) { }
+            launch {
+                try {
+                    val loaded = repository.programs(channel, clock - HALF_HOUR, clock + AXIS_SPAN)
+                    programs[channel.id] = loaded
+                    if (loaded.isNotEmpty()) loadedAt[channel.id] = clock
+                } catch (e: CancellationException) { throw e } catch (_: Exception) { }
+            }
         }
     }
     DisposableEffect(activity, fullScreen, wallOpen) {
@@ -184,10 +207,7 @@ fun AntennaApp(model: AntennaViewModel, activity: Activity) {
     val togglePin: (String) -> Unit = { id -> model.prefs.pins.toggle(pinned.firstOrNull { it == id || repository.channel(it)?.id == id } ?: id) }
     val barChannels = barItems(recents, favorites, current?.id, 30, pinnedIds).mapNotNull { id -> repository.channel(id) }
     val adjacent: (Int) -> Unit = { delta ->
-        if (rows.isNotEmpty()) {
-            val i = rows.indexOfFirst { it.id == current?.id }
-            model.play(rows[if (i < 0) 0 else Math.floorMod(i + delta, rows.size)])
-        }
+        listState.adjacent(current?.id, delta)?.let(model::play)
     }
     val picture: @Composable (Modifier, Boolean) -> Unit = { modifier, docked ->
         Player(spec, model.player, current, nowNextText, barChannels, current?.id in favorites, fullScreen, docked,
@@ -224,7 +244,7 @@ fun AntennaApp(model: AntennaViewModel, activity: Activity) {
                         }
                     }
                     Spacer(Modifier.height(12.dp))
-                    FilterBar(spec, repository, filter, model.prefs::setFilter) { settingsOpen = true }
+                    FilterBar(spec, repository, filter, menuOptions, model.prefs::setFilter) { settingsOpen = true }
                     Spacer(Modifier.height(8.dp))
                     if (rows.isEmpty() && QualityTier.fromLines(filter.minQualityLines) != QualityTier.ANY) {
                         Box(Modifier.weight(1f).fillMaxWidth().background(spec.gridColor), contentAlignment = Alignment.Center) {
@@ -331,8 +351,51 @@ private fun HeaderButton(
     }
 }
 
+internal fun AntennaRepository.guideVisibility(started: Boolean, scope: CoroutineScope, now: Long = System.currentTimeMillis()) {
+    if (!started) {
+        availability.flush()
+    } else if (!loading.value && now - (catalog.value.fetchedAtMillis ?: 0L) >= CatalogStore.REFRESH_MILLIS) {
+        scope.launch { start() }
+    }
+}
+
+internal suspend fun guideMenuOptions(repository: AntennaRepository, filter: GuideFilterState) =
+    withContext(Dispatchers.Default) {
+        val catalog = repository.catalog.value
+        val directory = repository.directory.value
+        val channels = if (filter.favoritesOnly) repository.prefs.favorites.value.toSet().let { ids ->
+            catalog.channels.filter { it.id in ids }
+        } else catalog.channels
+        val rows = DirectoryFilter.apply(channels,
+            filter.copy(searchText = "", favoritesOnly = false, category = null, language = null),
+            directory, repository.index.value, emptyList(), repository.availability::verifiedLines, repository::hasGuide)
+        val categoryNames = catalog.categories.associate { it.id to it.name }
+        val languageNames = mutableMapOf<String, String>()
+        val categories = mutableMapOf<String, Int>()
+        val languages = mutableMapOf<String, Int>()
+        for (row in rows) {
+            if (filter.hideUnavailable && repository.availability.isUnavailable(row, false)) continue
+            val detail = directory.details[row.id]
+            val codes = detail?.categories ?: row.categories
+            val spoken = detail?.languages.orEmpty()
+            if (filter.language == null || spoken.any { it.code == filter.language }) {
+                for (code in codes) categories[code] = (categories[code] ?: 0) + 1
+            }
+            if (filter.category == null || filter.category in codes) {
+                for (language in spoken.distinctBy { it.code }) {
+                    languageNames[language.code] = language.name
+                    languages[language.code] = (languages[language.code] ?: 0) + 1
+                }
+            }
+        }
+        fun options(counts: Map<String, Int>, names: Map<String, String>) = counts.map { (code, count) ->
+            FilterOption(names[code] ?: code, code, count)
+        }.sortedWith(compareBy(naturalNameComparator) { it.name })
+        options(categories, categoryNames) to options(languages, languageNames)
+    }
+
 @Composable
-private fun FilterBar(spec: Spec, repository: AntennaRepository, filter: GuideFilterState, onChange: (GuideFilterState) -> Unit, onSettings: () -> Unit) {
+private fun FilterBar(spec: Spec, repository: AntennaRepository, filter: GuideFilterState, menuOptions: Pair<List<FilterOption>, List<FilterOption>>, onChange: (GuideFilterState) -> Unit, onSettings: () -> Unit) {
     var countryOpen by remember { mutableStateOf(false) }
     val catalog by repository.catalog.collectAsState()
     val index by repository.index.collectAsState()
@@ -356,10 +419,10 @@ private fun FilterBar(spec: Spec, repository: AntennaRepository, filter: GuideFi
                 onChange(filter.copy(country = it, subdivision = null)); countryOpen = false
             }, onDismiss = { countryOpen = false })
         }
-        MenuPill(spec, "Category", filter.category, catalog.categories.firstOrNull { it.id == filter.category }?.name, "All Categories", { repository.categoryOptions(filter) }, uniform) {
+        MenuPill(spec, "Category", filter.category, catalog.categories.firstOrNull { it.id == filter.category }?.name, "All Categories", { menuOptions.first }, uniform) {
             onChange(filter.copy(category = it))
         }
-        MenuPill(spec, "Language", filter.language, directory.languages.firstOrNull { it.code == filter.language }?.name, "All Languages", { repository.languageOptions(filter) }, uniform) {
+        MenuPill(spec, "Language", filter.language, directory.languages.firstOrNull { it.code == filter.language }?.name, "All Languages", { menuOptions.second }, uniform) {
             onChange(filter.copy(language = it))
         }
         val tier = QualityTier.fromLines(filter.minQualityLines)
@@ -455,18 +518,25 @@ private fun UniformSearchField(spec: Spec, text: String, modifier: Modifier, onC
     }
 }
 
+internal fun guideOffset(offset: Float, slotPx: Float, viewportPx: Int): Float =
+    offset.coerceIn(0f, (slotPx * (AXIS_SPAN / HALF_HOUR) - viewportPx).coerceAtLeast(0f))
+
 @Composable
 private fun GuideGrid(spec: Spec, rows: List<Channel>, playingId: String?, favorites: List<String>, repository: AntennaRepository, routingActive: Boolean,
     programs: Map<String, List<GuideProgram>>, clock: Long, state: LazyListState, onPlay: (Channel) -> Unit, onFavorite: (String) -> Unit, modifier: Modifier) {
     val axisStart = clock / HALF_HOUR * HALF_HOUR
     val density = LocalDensity.current
     val slotPx = with(density) { spec.slotWidth.toPx() }
+    val columnPx = with(density) { spec.channelColumnWidth.roundToPx() }
+    var viewportPx by remember { mutableIntStateOf(0) }
     var offsetX by remember { mutableFloatStateOf(0f) }
-    val maxOffset = slotPx * (AXIS_SPAN / HALF_HOUR)
-    val hScroll = rememberScrollableState { delta -> val old = offsetX; offsetX = (offsetX - delta).coerceIn(0f, maxOffset); old - offsetX }
+    val hScroll = rememberScrollableState { delta -> val old = offsetX; offsetX = guideOffset(offsetX - delta, slotPx, viewportPx); old - offsetX }
     val catalog by repository.catalog.collectAsState()
     val directory by repository.directory.collectAsState()
-    Column(modifier.fillMaxWidth().background(spec.gridColor).scrollable(hScroll, Orientation.Horizontal)) {
+    Column(modifier.fillMaxWidth().background(spec.gridColor).onSizeChanged {
+        viewportPx = (it.width - columnPx).coerceAtLeast(0)
+        offsetX = guideOffset(offsetX, slotPx, viewportPx)
+    }.scrollable(hScroll, Orientation.Horizontal)) {
         TimeAxis(spec, axisStart, clock, offsetX, slotPx, rows.size)
         Box(Modifier.weight(1f)) {
             LazyColumn(Modifier.fillMaxSize().testTag("guide-list"), state = state) {
@@ -616,3 +686,49 @@ private fun isNoonOrMidnight(t: Long): Boolean {
 
 internal fun timeLabel(millis: Long): String = SimpleDateFormat("h:mm a", Locale.US).format(Date(millis))
 private fun shortTime(millis: Long): String = SimpleDateFormat("h:mm", Locale.US).format(Date(millis))
+
+internal class GuideListState(private val repository: AntennaRepository) {
+    private var watched: Map<String, PopularityWatchRecord> = repository.prefs.history.snapshot()
+    private var lastFilter: GuideFilterState? = null
+    private var wasGuideOpen = false
+    private var fullScreen = false
+    private var fullScreenOrder: List<Channel> = emptyList()
+    var rows: List<Channel> = emptyList()
+        private set
+
+    fun computeRows(
+        filter: GuideFilterState,
+        favorites: List<String>,
+        routingActive: Boolean,
+        guideOpen: Boolean,
+    ): List<Channel> {
+        val snapshot = synchronized(this) {
+            if ((guideOpen && !wasGuideOpen) || lastFilter != filter) {
+                watched = repository.prefs.history.snapshot()
+                lastFilter = filter
+            }
+            wasGuideOpen = guideOpen
+            watched
+        }
+        val next = repository.filtered(filter, favorites, routingActive, snapshot)
+        synchronized(this) {
+            rows = next
+            if (fullScreen && fullScreenOrder.isEmpty() && next.isNotEmpty()) {
+                fullScreenOrder = next
+            }
+        }
+        return next
+    }
+
+    fun onFullScreen(active: Boolean) = synchronized(this) {
+        fullScreen = active
+        fullScreenOrder = if (active) rows else emptyList()
+    }
+
+    fun adjacent(currentId: String?, delta: Int): Channel? {
+        val list = synchronized(this) { if (fullScreen && fullScreenOrder.isNotEmpty()) fullScreenOrder else rows }
+        if (list.isEmpty()) return null
+        val i = list.indexOfFirst { it.id == currentId }
+        return list[if (i < 0) 0 else Math.floorMod(i + delta, list.size)]
+    }
+}

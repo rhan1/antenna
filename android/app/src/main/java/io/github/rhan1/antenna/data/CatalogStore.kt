@@ -66,7 +66,7 @@ class CatalogStore internal constructor(private val dir: File, private val clien
             if (!force && (!needsRefresh() || (hasCache && attemptFile.isFile && System.currentTimeMillis() - attemptFile.lastModified() < REFRESH_MILLIS))) return@withContext checkNotNull(existing)
             dir.mkdirs()
             attemptFile.writeText("")
-            val names = listOf("channels", "feeds", "streams", "logos", "categories", "countries", "regions", "subdivisions", "languages", "timezones", "guides")
+            val names = listOf("channels", "feeds", "streams", "logos", "categories", "countries", "regions", "subdivisions", "languages", "timezones")
             val files = names.associateWith { name ->
                 File(dir, "$name.source.json").also {
                     downloadFile(client, "https://iptv-org.github.io/api/$name.json", it)

@@ -18,8 +18,10 @@ class AppPrefs(context: Context) {
     private val json = Json { ignoreUnknownKeys = true }
     private val mutableFavorites = MutableStateFlow(prefs.getString("favorites", null)?.let { runCatching { json.decodeFromString<List<String>>(it) }.getOrNull() } ?: Seed.favoriteIDs)
     val favorites: StateFlow<List<String>> = mutableFavorites
-    private val mutableFilter = MutableStateFlow(prefs.getString("filter", null)?.let { runCatching { json.decodeFromString<GuideFilterState>(it) }.getOrNull() } ?: GuideFilterState())
+    private val savedFilter = prefs.getString("filter", null)?.let { runCatching { json.decodeFromString<GuideFilterState>(it) }.getOrNull() }
+    private val mutableFilter = MutableStateFlow(savedFilter?.copy(searchText = "") ?: GuideFilterState())
     val filter: StateFlow<GuideFilterState> = mutableFilter
+    private var persistedFilter: GuideFilterState? = savedFilter
     var lastChannelId: String?
         get() = prefs.getString("lastChannelId", null)
         set(value) { prefs.edit().putString("lastChannelId", value).apply() }
@@ -55,7 +57,14 @@ class AppPrefs(context: Context) {
     val pins = PinnedChannelsStore(keyValue)
     val recents = RecentChannelsStore(keyValue, history)
     fun setFavorites(value: List<String>) { mutableFavorites.value = value; prefs.edit().putString("favorites", json.encodeToString(value)).apply() }
-    fun setFilter(value: GuideFilterState) { mutableFilter.value = value; prefs.edit().putString("filter", json.encodeToString(value)).apply() }
+    fun setFilter(value: GuideFilterState) {
+        mutableFilter.value = value
+        val persisted = value.copy(searchText = "")
+        if (persisted != persistedFilter) {
+            persistedFilter = persisted
+            prefs.edit().putString("filter", json.encodeToString(persisted)).apply()
+        }
+    }
     /** Only a channel that really played, never the stand-in shown while the catalog loads. */
     fun noteWatched(id: String) { history.noteWatched(id); recents.noteWatched(id) }
 }

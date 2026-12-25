@@ -17,8 +17,9 @@ class AntennaRepository(context: Context, online: () -> Boolean = { true }) {
     val prefs = AppPrefs(appContext)
     val availability = AvailabilityStore(appContext.filesDir, online = online)
     private val store = CatalogStore(appContext)
-    private val guides = GuideStore(appContext)
+    private val guides = GuideStore(appContext, online = online, wantedChannels = { code -> wantedBySource[code] })
     private var guideMap = GuideMap()
+    @Volatile private var wantedBySource: Map<String, Set<String>> = emptyMap()
     private var popular = PopularityCatalog()
     private val mutableCatalog = MutableStateFlow(Catalog(Seed.channels))
     val catalog: StateFlow<Catalog> = mutableCatalog
@@ -49,6 +50,7 @@ class AntennaRepository(context: Context, online: () -> Boolean = { true }) {
         try {
             withContext(Dispatchers.IO) {
                 guideMap = runCatching { GuideMap.parse(appContext.assets.open("guide-map.json").bufferedReader().use { it.readText() }) }.getOrDefault(GuideMap())
+                wantedBySource = guideMap.rows.groupBy({ it.source }, { it.sourceChannel }).mapValues { it.value.toSet() }
                 popular = runCatching { PopularityCatalog.parse(appContext.assets.open("popular.json").bufferedReader().use { it.readText() }) }.getOrDefault(PopularityCatalog())
             }
             val cached = withContext(Dispatchers.IO) { store.loadCached() }
@@ -86,11 +88,16 @@ class AntennaRepository(context: Context, online: () -> Boolean = { true }) {
         }
         return emptyList()
     }
-    fun filtered(filter: GuideFilterState, favorites: List<String>, routingActive: Boolean): List<Channel> {
+    fun filtered(
+        filter: GuideFilterState,
+        favorites: List<String>,
+        routingActive: Boolean,
+        watched: Map<String, PopularityWatchRecord> = prefs.history.snapshot(),
+    ): List<Channel> {
         val channels = DirectoryFilter.apply(catalog.value.channels, filter, directory.value, index.value, favorites, availability::verifiedLines, ::hasGuide)
         val countryNames = catalog.value.countries.associate { it.code to it.name }
         val fields = channels.associate { row -> val detail = directory.value.details[row.id]; row.id to (listOf(countryNames[row.country].orEmpty(), detail?.network.orEmpty(), detail?.city.orEmpty()) + detail?.languages.orEmpty().map { it.name }) }
-        val context = PopularityContext(favorites, prefs.history.snapshot(), popular, channels.filter(::hasGuide).map { it.id }.toSet())
+        val context = PopularityContext(favorites, watched, popular, channels.filter(::hasGuide).map { it.id }.toSet())
         val ranked = PopularityRanking.rank(channels, filter.searchText, context, fields)
         return if (filter.hideUnavailable) ranked.filterNot { availability.isUnavailable(it, routingActive) } else ranked
     }
