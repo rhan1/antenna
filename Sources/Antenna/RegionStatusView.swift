@@ -1,19 +1,37 @@
+import AntennaCore
 import SwiftUI
 
-/// The one picture overlay that is not the hover bar: "Connecting via <country>…" while a route is prepared, and the
-/// dead-feed overlay (a caption and a centered Reload button) while the feed is stopped. Neither shows during normal playback.
+/// Apply to the intrinsic status stack, before expanding it to the overlay bounds.
+struct PictureStatusPanel: ViewModifier {
+    let overPicture: Bool
+
+    @ViewBuilder func body(content: Content) -> some View {
+        if overPicture {
+            content.padding(12)
+                .background(.black.opacity(MuteButtonGeometry.backgroundOpacity),
+                            in: RoundedRectangle(cornerRadius: 10))
+        } else {
+            content
+        }
+    }
+}
+
+/// The one picture overlay that is not the hover bar: "Connecting via <country>…" while a route is prepared, "Loading…"
+/// once that or the start takes 3 s, and the dead-feed overlay while the feed is stopped (both a caption and a centered
+/// Reload button). None shows during normal playback.
 struct RegionStatusView: View {
     @ObservedObject var controller: PlayerController
     var scale: CGFloat = 1
+    var overPicture = false
     var reload: () -> Void
     var body: some View {
         VStack(spacing: 6 * scale) {
-            if let country = controller.connectingCountry {
+            if !controller.showsLoading, let country = controller.connectingCountry {
                 Text("Connecting via \(country)…")
                     .font(.system(size: 12 * scale, weight: .medium))
                     .foregroundStyle(.white.opacity(0.9))
             } else {
-                Text(controller.isUnavailable ? "Channel unavailable" : "Stream stopped")
+                Text(controller.showsLoading ? "Loading…" : (controller.isUnavailable ? "Channel unavailable" : "Stream stopped"))
                     .font(.system(size: 12 * scale, weight: .medium))
                     .foregroundStyle(.white.opacity(0.9))
                 if controller.isUnavailable, let reason = controller.unavailableReason {
@@ -34,6 +52,7 @@ struct RegionStatusView: View {
                 .accessibilityLabel("Reload channel")
             }
         }
+        .modifier(PictureStatusPanel(overPicture: overPicture))
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }

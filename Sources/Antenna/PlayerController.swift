@@ -86,6 +86,8 @@ final class PlayerController: ObservableObject {
     }
     /// True while the feed is dead (stalled 3 s or more, unavailable, or an automatic reload failed): the one Reload overlay.
     @Published private(set) var showsReloadButton = false
+    /// True once a channel has been loading for 3 s without a picture: "Loading…" with the Reload button.
+    @Published private(set) var showsLoading = false
     private var recovery = FeedRecoveryPolicy()
     private var recoveryTimer: Timer?
     private var pathMonitor: NetworkPathMonitoring?
@@ -158,6 +160,8 @@ final class PlayerController: ObservableObject {
             else if advancing, playingSince == nil { playingSince = now }
         }
         if shows != showsReloadButton { showsReloadButton = shows }
+        let loading = recovery.showsLoading(at: now)
+        if loading != showsLoading { showsLoading = loading }
     }
 
     /// Media position of the engine in use; -1 when there is none.
@@ -229,6 +233,7 @@ final class PlayerController: ObservableObject {
         pendingReload?.cancel(); pendingReload = nil
         recovery.channelStarted()
         begin(channel)
+        recoveryObserve()
     }
 
     private func begin(_ original: Channel) {

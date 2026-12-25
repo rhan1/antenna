@@ -153,4 +153,39 @@ final class FeedRecoveryTests: XCTestCase {
         XCTAssertEqual(box.values, [wifi, tunnel])
     }
     final class Box: @unchecked Sendable { var values: [NetworkPathSnapshot] = [] }
+
+    // playback-16
+    func testLoadingShowsAfterThreeSecondsWithoutAPicture() {
+        var p = FeedRecoveryPolicy()
+        _ = p.observe(phase: .loading(stream: 0, attempt: 0), advancing: false, at: 10)
+        XCTAssertFalse(p.showsLoading(at: 12.9))
+        XCTAssertTrue(p.showsLoading(at: 13))
+        // Retries and the next link keep counting; the reload a network change causes does too.
+        _ = p.observe(phase: .loading(stream: 1, attempt: 0), advancing: false, at: 14)
+        p.automaticReloadRan()
+        XCTAssertTrue(p.showsLoading(at: 14))
+        XCTAssertFalse(p.showsButton(at: 14))
+        // A new channel, or the user's own reload, starts over.
+        p.channelStarted()
+        _ = p.observe(phase: .loading(stream: 0, attempt: 0), advancing: false, at: 15)
+        XCTAssertFalse(p.showsLoading(at: 17.9))
+        XCTAssertTrue(p.showsLoading(at: 18))
+        playing(&p, at: 19)
+        XCTAssertFalse(p.showsLoading(at: 100))
+        _ = p.observe(phase: .unavailable, advancing: false, at: 101)
+        XCTAssertFalse(p.showsLoading(at: 200))
+        XCTAssertTrue(p.showsButton(at: 200))
+    }
+
+    func testStoppedFeedKeepsItsWordsWhileItRetries() {
+        var p = FeedRecoveryPolicy()
+        _ = p.observe(phase: .stalled(stream: 0), advancing: false, at: 0)
+        _ = p.observe(phase: .stalled(stream: 0), advancing: false, at: 8)
+        p.automaticReloadRan()
+        _ = p.observe(phase: .stalled(stream: 0), advancing: false, at: 10)
+        _ = p.observe(phase: .stalled(stream: 0), advancing: false, at: 18)
+        _ = p.observe(phase: .loading(stream: 0, attempt: 1), advancing: false, at: 25)
+        XCTAssertTrue(p.showsButton(at: 30))
+        XCTAssertFalse(p.showsLoading(at: 30))
+    }
 }

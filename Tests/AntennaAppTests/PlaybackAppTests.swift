@@ -8,6 +8,7 @@ import XCTest
 final class PlaybackAppTests: XCTestCase {
     private var sandbox: AppSandbox!
     private var server: LoopbackHLS!
+    private var window: PlayerWindow?
 
     override func setUp() async throws {
         sandbox = try AppSandbox()
@@ -16,6 +17,7 @@ final class PlaybackAppTests: XCTestCase {
 
     override func tearDown() async throws {
         sandbox?.close()
+        window = nil
         server?.stop()
         sandbox = nil
         server = nil
@@ -336,5 +338,88 @@ final class PlaybackAppTests: XCTestCase {
         guard player.playSessionCount == 3 else { return }
         let recovered = await waitUntil(10) { player.phase == .playing(stream: 0) }
         XCTAssertTrue(recovered, "phase \(player.phase), errors \(player.errors)")
+    }
+
+    // playback-16: the real player view in an off-screen window, as the app builds it.
+    private func showPlayer(_ model: AppModel) -> PlayerRootView {
+        let root = PlayerRootView(model: model)
+        let screens = NSScreen.screens.map(\.frame)
+        let window = PlayerWindow(frame: NSRect(x: (screens.map(\.maxX).max() ?? 0) + 5000, y: 0, width: 668, height: 376))
+        window.contentView = root
+        self.window = window
+        root.layoutSubtreeIfNeeded()
+        return root
+    }
+
+    /// Darkness of the overlay's own background just above its caption (the picture itself is not part of it).
+    private func panelAlpha(_ root: PlayerRootView) throws -> CGFloat {
+        let host = try XCTUnwrap(root.subviews.first { $0 is PassThroughHostingView<RegionStatusView> })
+        host.layoutSubtreeIfNeeded()
+        let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+        host.cacheDisplay(in: host.bounds, to: bitmap)
+        let scale = CGFloat(bitmap.pixelsWide) / host.bounds.width
+        return try XCTUnwrap(bitmap.colorAt(x: Int(host.bounds.midX * scale), y: Int((host.bounds.midY - 29) * scale))).alphaComponent
+    }
+
+    func testChannelThatNeverAnswersShowsLoadingAfterThreeSeconds() async throws {
+        let model = sandbox.makeModel()
+        let player = model.playerController
+        let root = showPlayer(model)
+        model.play(testChannel("news", server.url("news")))
+        let started = await waitUntil(10) { player.phase == .playing(stream: 0) && player.lastPixelBuffer != nil }
+        XCTAssertTrue(started, "phase \(player.phase), errors \(player.errors)")
+
+        server.setHang("silent", true)
+        model.play(testChannel("silent", server.url("silent")))
+        sandbox.clock.advance(by: 2.9)
+        try await Task.sleep(nanoseconds: 1_300_000_000)
+        XCTAssertFalse(root.unavailableVisible, "nothing shows before three seconds")
+
+        sandbox.clock.advance(by: 0.1)
+        let shown = await waitUntil(5) { root.unavailableVisible }
+        XCTAssertTrue(shown, "a channel that loads for three seconds must say so (phase \(player.phase))")
+
+        // Another click starts the three seconds again; the overlay goes away at once and when the picture comes.
+        model.play(testChannel("news", server.url("news")))
+        let hidden = await waitUntil(0.5) { !root.unavailableVisible }
+        XCTAssertTrue(hidden, "a new channel gets its own three seconds")
+        let playing = await waitUntil { player.phase == .playing(stream: 0) }
+        XCTAssertTrue(playing, "phase \(player.phase), errors \(player.errors)")
+        sandbox.clock.advance(by: 0.5)
+        try await Task.sleep(nanoseconds: 1_300_000_000)
+        XCTAssertFalse(root.unavailableVisible, "no overlay during normal playback")
+    }
+
+    func testStoppedPictureGetsADarkPanelBehindTheWords() async throws {
+        let model = sandbox.makeModel()
+        let player = model.playerController
+        let root = showPlayer(model)
+        model.play(testChannel("news", server.url("news")))
+        let started = await waitUntil(10) { player.phase == .playing(stream: 0) && player.lastPixelBuffer != nil }
+        XCTAssertTrue(started, "phase \(player.phase), errors \(player.errors)")
+
+        // Freeze the picture: the position no longer moves, the last frame stays on screen.
+        player.player.pause()
+        let stopped = await waitUntil(15) {
+            if root.unavailableVisible { return true }
+            sandbox.clock.advance(by: 0.05)
+            return false
+        }
+        XCTAssertTrue(stopped, "phase \(player.phase)")
+        try await Task.sleep(nanoseconds: 100_000_000)
+        XCTAssertEqual(try panelAlpha(root), MuteButtonGeometry.backgroundOpacity, accuracy: 0.03, "words over a picture need the panel")
+
+        // Once the picture is gone, so is the panel.
+        model.stopPlayback()
+        model.play(testChannel("dead", deadURL))
+        let gaveUp = await waitUntil {
+            if player.phase == .unavailable { return true }
+            sandbox.clock.advance(by: PlaybackStateMachine.retryDelay)
+            return false
+        }
+        XCTAssertTrue(gaveUp)
+        try await Task.sleep(nanoseconds: 200_000_000)
+        XCTAssertTrue(root.unavailableVisible)
+        XCTAssertEqual(try panelAlpha(root), 0, accuracy: 0.01, "no panel on black")
     }
 }

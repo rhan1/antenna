@@ -50,6 +50,7 @@ public final class SystemNetworkPathMonitor: NetworkPathMonitoring, @unchecked S
 /// - A feed that stays stalled (or "playing" without time advancing) for `stallReloadAfter` reloads once. If it dies
 ///   again before it has played healthily, no second automatic reload: the button stays up.
 /// - The button shows for a stall of `buttonAfter`, for `.unavailable`, and after a failed automatic reload.
+/// - "Loading…" shows once a channel has been loading, retries included, for `loadingAfter`.
 public struct FeedRecoveryPolicy: Sendable {
     public enum Action: Equatable, Sendable {
         case reload(after: TimeInterval)
@@ -59,6 +60,7 @@ public struct FeedRecoveryPolicy: Sendable {
     public static let debounce: TimeInterval = 5
     public static let stallReloadAfter: TimeInterval = 8
     public static let buttonAfter: TimeInterval = 3
+    public static let loadingAfter: TimeInterval = 3
     /// Healthy playing time that earns the next automatic reload back.
     public static let healthyAfter: TimeInterval = 10
 
@@ -67,6 +69,7 @@ public struct FeedRecoveryPolicy: Sendable {
     private var lastPathReload: TimeInterval?
     private var scheduledPathReload: TimeInterval?
     private var deadSince: TimeInterval?
+    private var loadingSince: TimeInterval?
     private var healthySince: TimeInterval?
     private var autoReloadUsed = false
     private var failedAfterAuto = false
@@ -79,6 +82,7 @@ public struct FeedRecoveryPolicy: Sendable {
     /// A new channel (or the user's own reload): every budget starts over.
     public mutating func channelStarted() {
         clearDead()
+        loadingSince = nil
         scheduledPathReload = nil
         autoReloadUsed = false
         failedAfterAuto = false
@@ -99,6 +103,7 @@ public struct FeedRecoveryPolicy: Sendable {
     /// Call on every phase change and about once a second. `advancing` is whether playback time moved since the last call.
     public mutating func observe(phase: PlaybackStateMachine.Phase, advancing: Bool, at now: TimeInterval) -> [Action] {
         self.phase = phase
+        if case .loading = phase { loadingSince = loadingSince ?? now } else { loadingSince = nil }
         switch phase {
         case .playing:
             if advancing {
@@ -160,6 +165,12 @@ public struct FeedRecoveryPolicy: Sendable {
         lastPathReload = now
         scheduledPathReload = now + Self.settleDelay
         return [.reload(after: Self.settleDelay)]
+    }
+
+    /// The stopped feed's own words win while a failed automatic reload is still being reported.
+    public func showsLoading(at now: TimeInterval) -> Bool {
+        guard let since = loadingSince, !showsButton(at: now) else { return false }
+        return now - since >= Self.loadingAfter
     }
 
     public func showsButton(at now: TimeInterval) -> Bool {
