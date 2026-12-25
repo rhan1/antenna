@@ -370,7 +370,7 @@ final class AppModel: ObservableObject {
     func isPinned(_ id: String) -> Bool { pinned.contains(id) }
 
     func togglePinned(_ id: String) {
-        prefs.togglePinned(id)
+        prefs.pinned = PinnedChannels.toggled(id, in: prefs.pinned) { channel(id: $0) != nil }
         pinned = prefs.pinned
     }
 
