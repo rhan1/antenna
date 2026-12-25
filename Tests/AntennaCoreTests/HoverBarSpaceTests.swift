@@ -31,4 +31,14 @@ final class HoverBarSpaceTests: XCTestCase {
         XCTAssertEqual(r.pillCount, 3)
         XCTAssertEqual(r.textWidth, 0)
     }
+
+    // bar-19
+    func testAShortProgramNameShowsWhenItFits() {
+        for nowNextFirst in [false, true] {
+            let r = HoverBarSpace.plan(width: 330, pillWidths: [90], textIdeal: 60, nowNextFirst: nowNextFirst, spacing: 4, gap: 10)
+            XCTAssertEqual(r.textWidth, 60)
+        }
+        let tight = HoverBarSpace.plan(width: 140, pillWidths: [90], textIdeal: 60, nowNextFirst: false, spacing: 4, gap: 10)
+        XCTAssertEqual(tight.textWidth, 0)   // 140 - 90 - 10 = 40: does not fit
+    }
 }
