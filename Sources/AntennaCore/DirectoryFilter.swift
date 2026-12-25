@@ -26,8 +26,11 @@ public struct DirectoryFilter: Hashable, Sendable {
             for (offset, id) in favorites.enumerated() where favoriteOrder[id] == nil { favoriteOrder[id] = offset }
         }
         var tokens: [String] = []
+        var tokenShortcuts: [String?] = []
         for part in searchText.split(whereSeparator: { $0.isWhitespace }) {
-            tokens.append(String(part).folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current))
+            let token = String(part).folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current)
+            tokens.append(token)
+            tokenShortcuts.append(CountryMatcher.shortcutCode(token))
         }
         var countryNames: [String: String] = [:]
         if !tokens.isEmpty || sort == .country {
@@ -61,7 +64,9 @@ public struct DirectoryFilter: Hashable, Sendable {
                     for field in fields { folded.append(field.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current)) }
                     return folded.joined(separator: "\u{1}")
                 }
-                if !tokens.allSatisfy({ haystack.contains($0) }) { continue }
+                if !zip(tokens, tokenShortcuts).allSatisfy({ token, code in
+                    haystack.contains(token) || (code != nil && rowCountry == code)
+                }) { continue }
             }
             results.append((row, guide))
         }

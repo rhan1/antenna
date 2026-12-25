@@ -114,4 +114,22 @@ final class QuickSwitchAppTests: XCTestCase {
             XCTAssertEqual(switcher.resultNames, ["Arirang"], query)
         }
     }
+
+    func testSearchUsesCountryShortcuts() {
+        let listed: [(code: String, name: String)] = [
+            ("UK", "United Kingdom"), ("US", "United States"), ("TR", "Turkiye"), ("MO", "Macao"), ("MM", "Myanmar"),
+        ]
+        let catalog = Catalog(
+            channels: listed.map { Channel(id: $0.code, name: "Station \($0.code)", country: $0.code, categories: ["news"], streams: [StreamSource(url: deadURL)]) },
+            countries: listed.map { CatalogCountry(code: $0.code, name: $0.name, flag: "") }
+        )
+        let model = sandbox.makeModel()
+        model.setCatalogForTesting(catalog)
+        makeSwitcher(model)
+        switcher.show(on: nil)
+        for (query, code) in [("britain", "UK"), ("england", "UK"), ("gb", "UK"), ("turkey", "TR"), ("usa", "US"), ("macau", "MO"), ("burma", "MM"), ("usa news", "US")] {
+            switcher.setQueryForTesting(query)
+            XCTAssertEqual(switcher.resultNames, ["Station \(code)"], query)
+        }
+    }
 }
