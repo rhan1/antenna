@@ -58,6 +58,10 @@ import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import androidx.lifecycle.compose.LifecycleStartEffect
 import coil3.compose.AsyncImage
+import java.util.concurrent.ConcurrentHashMap
+import io.github.rhan1.antenna.core.LogoContrast
+import coil3.toBitmap
+import android.graphics.Bitmap
 import io.github.rhan1.antenna.core.Channel
 import io.github.rhan1.antenna.core.DirectoryFilter
 import io.github.rhan1.antenna.core.GuideFilterState
@@ -618,13 +622,38 @@ private fun ChannelCell(spec: Spec, channel: Channel, playing: Boolean, favorite
     }
 }
 
+/** Which logos would vanish on the light square, by address; judged once, when the picture first loads. */
+private val logosLostOnLight = ConcurrentHashMap<String, Boolean>()
+
+private fun lostOnLight(image: coil3.Image): Boolean {
+    var bitmap = image.toBitmap()
+    if (bitmap.config == Bitmap.Config.HARDWARE) bitmap = bitmap.copy(Bitmap.Config.ARGB_8888, false) ?: return false
+    val scale = minOf(1f, 64f / maxOf(bitmap.width, bitmap.height))
+    val small = Bitmap.createScaledBitmap(bitmap, maxOf(1, (bitmap.width * scale).toInt()), maxOf(1, (bitmap.height * scale).toInt()), true)
+    val pixels = IntArray(small.width * small.height)
+    small.getPixels(pixels, 0, small.width, 0, 0, small.width, small.height)
+    return LogoContrast.isLost(pixels, LogoContrast.LIGHT_SQUARE)
+}
+
 @Composable
 private fun ChannelLogo(spec: Spec, channel: Channel) {
     var loaded by remember(channel.logoUrl) { mutableStateOf(false) }
-    Box(Modifier.size(spec.logoSize).clip(RoundedCornerShape(spec.d(9f))).background(if (loaded) Color.White.copy(alpha = .92f) else Color.White.copy(alpha = .16f)),
+    var picture by remember(channel.logoUrl) { mutableStateOf<coil3.Image?>(null) }
+    var dark by remember(channel.logoUrl) { mutableStateOf(channel.logoUrl?.let { logosLostOnLight[it] } == true) }
+    LaunchedEffect(picture) {
+        val image = picture ?: return@LaunchedEffect
+        val url = channel.logoUrl ?: return@LaunchedEffect
+        dark = logosLostOnLight[url] ?: withContext(Dispatchers.Default) { lostOnLight(image) }.also { logosLostOnLight[url] = it }
+    }
+    val backing = when {
+        !loaded -> Color.White.copy(alpha = .16f)
+        dark -> AntennaColors.secondaryBackground
+        else -> Color.White.copy(alpha = .92f)
+    }
+    Box(Modifier.size(spec.logoSize).clip(RoundedCornerShape(spec.d(9f))).background(backing),
         contentAlignment = Alignment.Center) {
         if (!loaded) Text(channel.name.firstOrNull()?.uppercaseChar()?.toString().orEmpty(), color = Color.White, fontSize = spec.t(15f), fontWeight = FontWeight.Bold)
-        AsyncImage(channel.logoUrl, null, Modifier.fillMaxSize().padding(spec.d(3f)), contentScale = ContentScale.Fit, onSuccess = { loaded = true }, onError = { loaded = false })
+        AsyncImage(channel.logoUrl, null, Modifier.fillMaxSize().padding(spec.d(3f)), contentScale = ContentScale.Fit, onSuccess = { loaded = true; picture = it.result.image }, onError = { loaded = false })
     }
 }
 
