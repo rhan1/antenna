@@ -620,4 +620,30 @@ final class BatmanWallAppTests: XCTestCase {
         }
         XCTAssertTrue(retriedAndPlayed, "picking the channel again did not reload and play: tile2=\(ctrl.tiles[2].channel?.id ?? "nil") unavailable=\(ctrl.tiles[2].unavailable)")
     }
+
+    // MARK: Leaving the wall and menu shortcuts on it
+
+    func testLeavingTheWallAlwaysStartsTheCurrentChannelAgain() async throws {
+        Offscreen.size = CGSize(width: 600, height: 400)
+        server.setHang("slow", true)
+        let slow = testChannel("slow", server.url("slow")), dead = testChannel("dead")
+        let (model, ctrl, _) = makeController(channels: [slow, dead])
+        let player = model.playerController
+
+        model.play(slow)
+        guard case .loading = player.phase else { return XCTFail("\(player.phase)") }
+        ctrl.enter()
+        XCTAssertEqual(player.phase, .idle)
+        ctrl.exit()
+        guard case .loading = player.phase else { return XCTFail("a channel that was loading stays \(player.phase) after the wall") }
+
+        model.play(dead)
+        XCTAssertEqual(player.phase, .unavailable)
+        _ = await ctrl.finishProof()
+        ctrl.enter()
+        XCTAssertEqual(player.phase, .idle)
+        ctrl.exit()
+        XCTAssertEqual(player.phase, .unavailable, "a dead channel shows its Reload button again")
+        XCTAssertTrue(player.showsReloadButton)
+    }
 }
