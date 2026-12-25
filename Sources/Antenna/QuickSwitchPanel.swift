@@ -46,6 +46,11 @@ final class QuickSwitchController: NSObject, NSWindowDelegate, NSTextFieldDelega
     private var selected = 0
     private var screen: NSScreen?
     private var cancellables: Set<AnyCancellable> = []
+    /// Replaced by tests with a clock they move themselves.
+    var uptime: () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
+    var runLater: (TimeInterval, DispatchWorkItem) -> Void = { DispatchQueue.main.asyncAfter(deadline: .now() + $0, execute: $1) }
+    private var lastRefresh: TimeInterval?
+    private var pendingRefresh: DispatchWorkItem?
     private let width: CGFloat = 520
     private let headerHeight: CGFloat = 50
     private let rowHeight: CGFloat = 48
@@ -93,16 +98,16 @@ final class QuickSwitchController: NSObject, NSWindowDelegate, NSTextFieldDelega
         scroll.documentView = rowsView
         background.addSubview(scroll)
         model.$catalog.dropFirst().sink { [weak self] _ in
-            DispatchQueue.main.async { self?.refresh() }
+            DispatchQueue.main.async { self?.liveUpdate() }
         }.store(in: &cancellables)
         model.$availability.dropFirst().sink { [weak self] _ in
-            DispatchQueue.main.async { self?.refresh() }
+            DispatchQueue.main.async { self?.liveUpdate() }
         }.store(in: &cancellables)
         model.$popularityRevision.dropFirst().sink { [weak self] _ in
-            DispatchQueue.main.async { self?.refresh() }
+            DispatchQueue.main.async { self?.liveUpdate() }
         }.store(in: &cancellables)
         model.$favorites.dropFirst().sink { [weak self] _ in
-            DispatchQueue.main.async { self?.refresh() }
+            DispatchQueue.main.async { self?.liveUpdate() }
         }.store(in: &cancellables)
     }
 
@@ -124,6 +129,8 @@ final class QuickSwitchController: NSObject, NSWindowDelegate, NSTextFieldDelega
     }
 
     func close() {
+        pendingRefresh?.cancel()
+        pendingRefresh = nil
         onPick = nil
         panel.orderOut(nil)
         panel.level = .normal
@@ -139,7 +146,23 @@ final class QuickSwitchController: NSObject, NSWindowDelegate, NSTextFieldDelega
     func windowDidResignKey(_ notification: Notification) { close() }
     func controlTextDidChange(_ notification: Notification) { results = []; selected = 0; refresh() }
 
+    /// Catalog, check, watch and favorite changes: an open panel takes them at most once a second, a closed one not at all.
+    private func liveUpdate() {
+        guard isOpen else { return }
+        let wait = lastRefresh.map { $0 + 1 - uptime() } ?? 0
+        if wait <= 0 { refresh(); return }
+        guard pendingRefresh == nil else { return }
+        let work = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated { self?.refresh() }
+        }
+        pendingRefresh = work
+        runLater(wait, work)
+    }
+
     private func refresh() {
+        pendingRefresh?.cancel()
+        pendingRefresh = nil
+        lastRefresh = uptime()
         let previousID = results.indices.contains(selected) ? results[selected].id : nil
         // DECISION v8: Quick Switch applies the guide's Quality filter only when opened from the guide.
         let candidates = model.catalog.channels.filter { channel in
