@@ -34,7 +34,8 @@ import io.github.rhan1.antenna.routing.normalizedCountryCode
 import io.github.rhan1.antenna.routing.validate
 import kotlinx.coroutines.launch
 
-internal const val APPROVED_SETTINGS_LOGIN_TEXT = false
+internal const val APPROVED_SETTINGS_LOGIN_TEXT = true
+internal const val INCOMPLETE_LOGIN = "Enter both the username and the password."
 internal const val APPROVED_CUSTOM_PROXY_TEXT = false
 internal val SUPPORTED_PROXY_SCHEMES: List<ProxyScheme> = ProxyScheme.entries
 
@@ -153,10 +154,7 @@ internal class RoutingSettingsController(private val router: AppStreamRouter) {
 
     private fun validationError(): String? {
         if (provider == ProviderKind.NORD) {
-            val userBlank = nordUsername.isBlank()
-            val passBlank = nordPassword.isBlank()
-            if (userBlank && passBlank) return "Enter service credentials before saving NordVPN."
-            if (userBlank != passBlank) return "Enter both the service username and password."
+            if (nordUsername.isBlank() || nordPassword.isBlank()) return INCOMPLETE_LOGIN
         }
         if (provider == ProviderKind.CUSTOM) {
             val seenCountries = HashSet<String>(customRows.size)

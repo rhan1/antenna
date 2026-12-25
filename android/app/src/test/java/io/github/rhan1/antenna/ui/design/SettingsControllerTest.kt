@@ -64,22 +64,15 @@ class SettingsControllerTest {
         controller.selectProvider(ProviderKind.NORD)
 
         assertFalse("empty login must not save", controller.save())
-        assertEquals("status stays empty until approved words ship", "", controller.status)
+        assertEquals(INCOMPLETE_LOGIN, controller.status)
         assertEquals(ProviderKind.NONE, s.settings.value.provider)
         assertEquals(0, box.writes)
 
         controller.nordUsername = "user-example"
         assertFalse("half-filled login must not save", controller.save())
-        assertEquals("", controller.status)
+        assertEquals(INCOMPLETE_LOGIN, controller.status)
         assertEquals(ProviderKind.NONE, s.settings.value.provider)
         assertEquals(0, box.writes)
-
-        assertFalse(controller.save(showApprovedMessages = true))
-        assertEquals("Enter both the service username and password.", controller.status)
-
-        controller.nordUsername = ""
-        assertFalse(controller.save(showApprovedMessages = true))
-        assertEquals("Enter service credentials before saving NordVPN.", controller.status)
 
         controller.nordUsername = "user-example"
         controller.nordPassword = "pass-example"
@@ -113,14 +106,14 @@ class SettingsControllerTest {
         assertEquals("editing does not write on every keystroke", 0, box.writes)
 
         assertFalse("port 0 is invalid", controller.save())
-        assertEquals("", controller.status)
+        assertEquals("Port must be between 1 and 65535", controller.status)
         assertEquals(0, box.writes)
 
         controller.updateCustomRow(0, CustomProxyRow("US", "proxy.example.com", 1080, ProxyScheme.SOCKS5))
         controller.addCustomRow()
         controller.updateCustomRow(1, CustomProxyRow("us", "other.example.com", 1080, ProxyScheme.HTTP))
         assertFalse("duplicate country is invalid", controller.save())
-        assertEquals("", controller.status)
+        assertEquals("Use a unique two-letter country for each proxy.", controller.status)
         assertEquals(0, box.writes)
 
         controller.deleteCustomRow(1)
