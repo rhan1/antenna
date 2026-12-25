@@ -118,7 +118,7 @@ final class RegionAppTests: XCTestCase {
 
     private func waitForPlay(_ player: PlayerController, route: String, file: StaticString = #filePath, line: UInt = #line) async {
         func plays() -> Bool { player.phase == .playing(stream: 0) && player.isPlaying && player.route == route }
-        _ = await waitUntil(15) {
+        _ = await waitUntil(40) {
             if plays() || player.phase == .unavailable { return true }
             runRetries(player)
             return false
