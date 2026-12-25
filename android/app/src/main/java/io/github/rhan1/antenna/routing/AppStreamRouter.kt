@@ -16,12 +16,59 @@ import javax.net.SocketFactory
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.SSLSocketFactory
 
-class AppStreamRouter(context: Context, val store: RoutingSettingsStore, private val directory: NordProxyDirectory = NordProxyDirectory(context.cacheDir), private val directClient: OkHttpClient = OkHttpClient(), private val countryUrl: String = "https://ipinfo.io/country", private val tlsFactory: SSLSocketFactory = SSLSocketFactory.getDefault() as SSLSocketFactory) : StreamRouter {
+private const val COUNTRY_TTL_MS = 10 * 60 * 1000L
+
+private fun defaultCountryClient(): OkHttpClient = OkHttpClient.Builder()
+    .connectTimeout(5, TimeUnit.SECONDS)
+    .readTimeout(5, TimeUnit.SECONDS)
+    .build()
+
+class AppStreamRouter(
+    context: Context,
+    val store: RoutingSettingsStore,
+    private val directory: NordProxyDirectory = NordProxyDirectory(context.cacheDir),
+    private val directClient: OkHttpClient = defaultCountryClient(),
+    private val countryUrl: String = "https://ipinfo.io/country",
+    private val tlsFactory: SSLSocketFactory = SSLSocketFactory.getDefault() as SSLSocketFactory,
+    private val clock: () -> Long = System::currentTimeMillis,
+    private val countryDispatcher: CoroutineDispatcher = Dispatchers.IO,
+) : StreamRouter {
     @Volatile private var currentCountry: String? = null
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    init { scope.launch { while (isActive) { runCatching { directClient.newCall(Request.Builder().url(countryUrl).build()).execute().use { if (it.isSuccessful) currentCountry = it.body.string().trim().takeIf { c -> c.matches(Regex("[A-Za-z]{2}")) } } }; delay(10 * 60 * 1000L) } } }
+    @Volatile private var countryFetchedAt: Long? = null
+    private val countryLock = Any()
+    private var countryJob: Job? = null
+    private val scope = CoroutineScope(SupervisorJob() + countryDispatcher)
+
+    private fun isCountryFresh(now: Long = clock()): Boolean {
+        val fetchedAt = countryFetchedAt ?: return false
+        return now - fetchedAt in 0 until COUNTRY_TTL_MS
+    }
+
+    private fun refreshCountryIfStale() {
+        val job = synchronized(countryLock) {
+            if (isCountryFresh() || countryJob?.let { !it.isCompleted } == true) return
+            scope.launch(start = CoroutineStart.LAZY) {
+                val code = runCatching {
+                    directClient.newCall(Request.Builder().url(countryUrl).build()).execute().use {
+                        if (it.isSuccessful) it.body.string().trim().takeIf { c -> c.matches(Regex("[A-Za-z]{2}")) }?.let(::normalizedCountryCode)
+                        else null
+                    }
+                }.getOrNull()
+                if (code != null) {
+                    currentCountry = code
+                    countryFetchedAt = clock()
+                }
+            }.also { countryJob = it }
+        }
+        job.start()
+    }
+
     override fun decide(channel: Channel, availability: List<StreamAvailability>, directFailureStatus: Int?): RouteDecision {
-        return routingDecision(store.settings.value, channel.country, availability, directFailureStatus, currentCountry)
+        val settings = store.settings.value
+        val withoutLocation = routingDecision(settings, channel.country, availability, directFailureStatus, null)
+        if (withoutLocation.route !is Route.ViaProxy) return withoutLocation
+        refreshCountryIfStale()
+        return routingDecision(settings, channel.country, availability, directFailureStatus, currentCountry)
     }
 
     private suspend fun proxyFor(countryCode: String, s: RoutingSettings): ProxyConfig? = when (s.provider) {
