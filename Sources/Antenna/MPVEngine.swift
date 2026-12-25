@@ -139,7 +139,7 @@ final class MPVEngine {
         #if ANTENNA_MPV
         if playbackActivity == nil {
             playbackActivity = ProcessInfo.processInfo.beginActivity(
-                options: .userInitiatedAllowingIdleSystemSleep, reason: "Live video playback")
+                options: [.userInitiatedAllowingIdleSystemSleep, .idleDisplaySleepDisabled], reason: "Live video playback")
         }
         core.load(source, resolvedURL: resolvedURL)
         #endif

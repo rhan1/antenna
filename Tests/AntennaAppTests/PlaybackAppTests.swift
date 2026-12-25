@@ -1,5 +1,6 @@
 import AntennaCore
 import AppKit
+import IOKit.pwr_mgt
 import XCTest
 @testable import Antenna
 
@@ -483,6 +484,33 @@ final class PlaybackAppTests: XCTestCase {
         XCTAssertEqual(player.engineName, "mpv")
         XCTAssertEqual(player.errors, [])
         XCTAssertEqual(server.playlistRequests("tv-1080"), 0)
+    }
+
+    /// Whether this process asks macOS to keep the screen on, as `pmset -g assertions` lists it.
+    private func keepsScreenOn() -> Bool {
+        var list: Unmanaged<CFDictionary>?
+        guard IOPMCopyAssertionsByProcess(&list) == kIOReturnSuccess,
+              let all = list?.takeRetainedValue() as? [NSNumber: [[String: Any]]] else { return false }
+        return (all[NSNumber(value: getpid())] ?? []).contains {
+            ["PreventUserIdleDisplaySleep", "NoDisplaySleepAssertion"].contains($0[kIOPMAssertionTypeKey] as? String)
+                && ($0[kIOPMAssertionLevelKey] as? Int) != 0
+        }
+    }
+
+    // playback-8
+    func test4KChannelKeepsTheScreenOnUntilItStops() async throws {
+        try XCTSkipUnless(MPVEngine.isAvailable, "this build has no second player")
+        let player = sandbox.makeModel().playerController
+        let idle = await waitUntil(5) { !keepsScreenOn() }
+        XCTAssertTrue(idle, "nothing plays yet")
+        player.play(twoQualities("tv"))
+        let playing = await waitUntil(10) { player.phase == .playing(stream: 0) && player.engineName == "mpv" }
+        XCTAssertTrue(playing, "phase \(player.phase), errors \(player.errors)")
+        let on = await waitUntil(5) { keepsScreenOn() }
+        XCTAssertTrue(on, "the screen may go dark during a 4K channel")
+        player.stop()
+        let released = await waitUntil(5) { !keepsScreenOn() }
+        XCTAssertTrue(released, "a stopped channel must let the screen sleep")
     }
 
     // tests-5
