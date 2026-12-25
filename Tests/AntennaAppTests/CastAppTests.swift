@@ -116,4 +116,56 @@ final class CastAppTests: XCTestCase {
         XCTAssertEqual(model.volume, macVolume, "the Mac keeps its own volume for later")
         XCTAssertEqual(model.muted, macMuted)
     }
+
+    // cast-2
+    func testBrokenConnectionIsPickedUpAgain() async {
+        let model = sandbox.makeModel()
+        await cast(testChannel("one", server.url("one")), model: model)
+        tv.tell("vanish")
+        let back = await waitUntil(10) { tv.count("client_connected") == 2 && tv.received("GET_STATUS").count >= 4 }
+        XCTAssertTrue(back, "connections \(tv.count("client_connected")), errors \(model.casting.errors)")
+        XCTAssertTrue(model.casting.isActive, "\(model.casting.errors)")
+        XCTAssertEqual(model.casting.state, "playing")
+        XCTAssertTrue(macIsQuiet(model), "the TV still plays, so the Mac must not: \(model.playerController.phase)")
+        XCTAssertEqual(tv.loads, ["one"], "the picture on the TV is not started over")
+        XCTAssertEqual(tv.received("LAUNCH").count, 1)
+
+        // The remote control works again.
+        model.play(testChannel("two", server.url("two")))
+        let switched = await waitUntil(15) { tv.loads == ["one", "two"] && model.casting.state == "playing" }
+        XCTAssertTrue(switched, "\(tv.loads) \(model.casting.state) \(model.casting.errors)")
+        XCTAssertEqual(tv.count("client_connected"), 2)
+    }
+
+    // cast-2
+    func testLostTVLeavesTheMacQuiet() async {
+        let model = sandbox.makeModel()
+        await cast(testChannel("one", server.url("one")), model: model)
+        // While the connection is gone somebody leaves the app on the TV.
+        tv.tell("vanish")
+        tv.tell("home")
+        let ended = await waitUntil(10) { !model.casting.isActive }
+        XCTAssertTrue(ended)
+        XCTAssertEqual(model.casting.notice, "Stopped on the TV")
+        XCTAssertTrue(macIsQuiet(model), "\(model.playerController.phase)")
+        // Opening the guide or the Dock icon does not start the sound either.
+        model.resumeIfStopped()
+        XCTAssertTrue(macIsQuiet(model), "\(model.playerController.phase)")
+
+        model.casting.playHere()
+        XCTAssertNil(model.casting.notice)
+        let plays = await waitUntil(10) { model.playerController.phase == .playing(stream: 0) }
+        XCTAssertTrue(plays, "\(model.playerController.phase)")
+    }
+
+    // cast-2: the relay of a routed channel sleeps with the Mac, so the TV has given up by the time the Mac is back.
+    func testPictureThatDiedMeanwhileIsLoadedAgain() async {
+        let model = sandbox.makeModel()
+        await cast(testChannel("one", server.url("one")), model: model)
+        tv.tell("vanish")
+        tv.tell("break-media")
+        let again = await waitUntil(15) { tv.loads == ["one", "one"] && model.casting.state == "playing" }
+        XCTAssertTrue(again, "\(tv.loads) \(model.casting.state) \(model.casting.errors)")
+        XCTAssertTrue(macIsQuiet(model))
+    }
 }

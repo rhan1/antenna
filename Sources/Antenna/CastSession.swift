@@ -10,6 +10,8 @@ final class CastSession: ObservableObject {
     @Published private(set) var deviceName: String?
     @Published private(set) var state = "idle"
     @Published private(set) var notice: String?
+    /// The cast ended without the Mac being asked: it stays quiet until the user wants the channel here.
+    @Published private(set) var stoppedOnTV = false
     @Published private(set) var devices: [CastDevice] = []
     /// The Chromecast's own volume, once the TV has reported it.
     @Published private(set) var tvVolume: CastVolume?
@@ -22,6 +24,7 @@ final class CastSession: ObservableObject {
     private var destination: Destination?
     private var loadTask: Task<Void, Never>?
     private var noticeTask: Task<Void, Never>?
+    private var started: AnyCancellable?
     private var generation = 0
     private var suppressCallbacks = false
     private var browsing = false
@@ -40,6 +43,16 @@ final class CastSession: ObservableObject {
             // can also emit stopped while a channel switch starts a replacement LOAD.
         }
         client.onError = { [weak self] reason in self?.failed(reason) }
+        client.onLostContact = { [weak self] reason in self?.endedOnTV(reason) }
+        client.onPictureLost = { [weak self] in
+            guard let self, self.state == "playing", let channel = self.model.current else { return }
+            self.load(channel)
+        }
+        // Whatever starts the Mac's player (a channel, Reload, Play Here) ends the quiet state.
+        started = model.playerController.$phase.sink { [weak self] phase in
+            guard let self, self.stoppedOnTV, case .loading = phase else { return }
+            self.clearStopped()
+        }
         airPlay.onChange = { [weak self] active, name in
             guard let self, !self.suppressCallbacks else { return }
             if active {
@@ -185,6 +198,7 @@ final class CastSession: ObservableObject {
         generation += 1
         loadTask?.cancel(); loadTask = nil
         let wasActive = isActive
+        clearStopped()
         suppressCallbacks = true
         // Do not tear down a newly selected AirPlay route while adopting it.
         client.stop()
@@ -195,10 +209,29 @@ final class CastSession: ObservableObject {
         tvVolume = nil
         state = "idle"
         suppressCallbacks = false
-        if wasActive, resume, let channel = model.current {
-            model.playerController.setAudio(muted: model.muted, volume: model.volume)
-            model.playerController.play(channel)
-        }
+        if wasActive, resume { playHere() }
+    }
+
+    func playHere() {
+        guard let channel = model.current else { return }
+        model.playerController.setAudio(muted: model.muted, volume: model.volume)
+        model.playerController.play(channel)
+    }
+
+    private func clearStopped() {
+        guard stoppedOnTV else { return }
+        stoppedOnTV = false
+        notice = nil
+    }
+
+    private func endedOnTV(_ reason: String) {
+        guard !suppressCallbacks else { return }
+        errors.append(reason)
+        stop(resume: false)
+        model.playerController.setAudio(muted: model.muted, volume: model.volume)
+        noticeTask?.cancel()
+        notice = "Stopped on the TV"
+        stoppedOnTV = true
     }
 
     func shutdown() {

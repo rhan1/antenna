@@ -117,13 +117,17 @@ struct CastButton: NSViewRepresentable {
 
 struct CastStatusView: View {
     @ObservedObject var session: CastSession
+    private func caption(_ text: String) -> some View {
+        Text(text).font(.system(size: 12, weight: .medium)).multilineTextAlignment(.center)
+    }
     var body: some View {
         VStack(spacing: 8) {
             if let name = session.deviceName {
-                Text("Playing on \(name)").font(.system(size: 12, weight: .medium)).lineLimit(1)
+                caption("Playing on \(name)").lineLimit(1)
                 Button("Stop") { session.stop() }.controlSize(.small)
             } else if let notice = session.notice {
-                Text(notice).font(.system(size: 12, weight: .medium)).multilineTextAlignment(.center)
+                caption(notice)
+                if session.stoppedOnTV { Button("Play Here") { session.playHere() }.controlSize(.small) }
             }
         }
         .foregroundStyle(.white.opacity(0.9))

@@ -310,7 +310,7 @@ final class AppModel: ObservableObject {
     }
 
     func resumeIfStopped() {
-        guard !casting.isActive else { return }
+        guard !casting.isActive, !casting.stoppedOnTV else { return }
         guard let c = current else { playLaunchChannel(); return }
         if !playerController.hasActivePlayback { play(c) }
     }
