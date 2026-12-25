@@ -151,14 +151,6 @@ public final class CastClient {
         try await queue(media, on: Session(endpoint: device.endpoint), start: true)
     }
 
-    /// Replaces the channel in the current receiver session.
-    public func load(_ media: CastMedia) async throws {
-        try Task.checkCancellation()
-        try Self.validate(media)
-        guard let session else { throw Failure("No Cast session is active") }
-        try await queue(media, on: session, start: false)
-    }
-
     /// Only for a key the user pressed: a cast that starts or changes channel leaves the TV's volume alone.
     public func setVolume(level: Double? = nil, muted: Bool? = nil) {
         guard let session, session.launchRequestID != nil, var changed = volume else { return }

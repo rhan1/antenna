@@ -57,10 +57,6 @@ final class CastAirPlayController: NSObject, @preconcurrency AVRoutePickerViewDe
         player.allowsExternalPlayback = false
     }
 
-    func prepare(url: URL, title: String) {
-        prepare(asset: AVURLAsset(url: url), title: title)
-    }
-
     /// Pass the selected stream and optionally the receiver-reachable relay URL supplied by the cast session.
     func prepare(stream: StreamSource, title: String, resolvedURL: URL? = nil) {
         var options: [String: Any] = [:]

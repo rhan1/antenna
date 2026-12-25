@@ -620,7 +620,7 @@ final class CastAppTests: XCTestCase {
     /// The picker opened and closed again, and no TV has answered yet. Its popover is never shown.
     private func pickAirPlayTV(_ model: AppModel) throws {
         let airPlay = model.casting.airPlay
-        airPlay.prepare(url: server.url("air"), title: "Test air")
+        airPlay.prepare(stream: StreamSource(url: server.url("air")), title: "Test air")
         let picker = AVRoutePickerView()
         let popover = NSPopover()
         popover.contentViewController = NSViewController()
