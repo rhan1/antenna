@@ -229,7 +229,10 @@ final class QuickSwitchController: NSObject, NSWindowDelegate, NSTextFieldDelega
         if !reveal && content == rendered { return }
         rendered = content
         let scrolled = max(0, rowsView.frame.height - scroll.contentView.bounds.maxY)
-        let height = headerHeight + CGFloat(min(results.count, 8)) * rowHeight + footerHeight
+        let empty = results.isEmpty && !field.stringValue.isEmpty
+        let rowCount = empty ? 1 : results.count
+        let listHeight = CGFloat(min(rowCount, 8)) * rowHeight
+        let height = headerHeight + listHeight + footerHeight
         let visible = (Offscreen.isOn ? Offscreen.virtualScreen : screen?.visibleFrame) ?? NSRect(x: 0, y: 0, width: width, height: height)
         panel.setFrame(NSRect(x: visible.midX - width / 2, y: visible.maxY - visible.height * 0.28 - height, width: width, height: height), display: true)
         field.frame = NSRect(x: 38, y: height - headerHeight + 13, width: width - 54, height: 24)
@@ -242,9 +245,21 @@ final class QuickSwitchController: NSObject, NSWindowDelegate, NSTextFieldDelega
         footer.identifier = NSUserInterfaceItemIdentifier("quick-switch-decoration")
         footer.frame = NSRect(x: 14, y: 10, width: width - 28, height: 16)
         background.addSubview(footer)
-        scroll.frame = NSRect(x: 0, y: footerHeight, width: width, height: CGFloat(min(results.count, 8)) * rowHeight)
-        rowsView.frame = NSRect(x: 0, y: 0, width: width, height: CGFloat(results.count) * rowHeight)
+        if qualityMinimum == QualityTier.uhd.minLines {
+            let limit = label("4K only", size: 11, color: .lightGray)
+            limit.identifier = footer.identifier
+            limit.sizeToFit()
+            limit.frame = NSRect(x: width - 14 - limit.frame.width, y: 10, width: limit.frame.width, height: 16)
+            background.addSubview(limit)
+        }
+        scroll.frame = NSRect(x: 0, y: footerHeight, width: width, height: listHeight)
+        rowsView.frame = NSRect(x: 0, y: 0, width: width, height: CGFloat(rowCount) * rowHeight)
         rowsView.subviews.forEach { $0.removeFromSuperview() }
+        if empty {
+            let none = label("No channel matches \"\(field.stringValue)\"", size: 14, color: .secondaryLabelColor)
+            none.frame = NSRect(x: 14, y: (rowHeight - 18) / 2, width: width - 28, height: 18)
+            rowsView.addSubview(none)
+        }
         for (index, channel) in results.enumerated() {
             let row = makeRow(channel, index: index)
             row.frame = NSRect(x: 0, y: CGFloat(results.count - index - 1) * rowHeight, width: width, height: rowHeight)

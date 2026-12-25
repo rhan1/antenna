@@ -194,4 +194,31 @@ final class QuickSwitchAppTests: XCTestCase {
         switcher.setQueryForTesting("news 1")
         XCTAssertEqual(scrolled, 0, "new text did not return to the first result")
     }
+
+    private var texts: [String] {
+        func all(_ view: NSView) -> [String] { ((view as? NSTextField).map { [$0.stringValue] } ?? []) + view.subviews.flatMap(all) }
+        return switcher.panelWindow?.contentView.map(all) ?? []
+    }
+
+    func testNoMatchSaysSoInOneRow() {
+        makeSwitcher(sandbox.makeModel(channels: channels))
+        switcher.show(on: nil)
+        switcher.setQueryForTesting("zzzz")
+        XCTAssertTrue(texts.contains("No channel matches \"zzzz\""), "\(texts)")
+        XCTAssertEqual(list_?.frame.height, 48, "the row is as high as a channel row")
+        switcher.setQueryForTesting("alpha")
+        XCTAssertFalse(texts.contains { $0.hasPrefix("No channel matches") }, "\(texts)")
+    }
+
+    func testTheFourKLimitIsNamedWhileItApplies() {
+        makeSwitcher(sandbox.makeModel(channels: channels))
+        switcher.show(on: nil, qualityMinimum: QualityTier.uhd.minLines)
+        XCTAssertTrue(texts.contains("4K only"), "\(texts)")
+        switcher.setQueryForTesting("alpha")
+        XCTAssertTrue(texts.contains("No channel matches \"alpha\""), "\(texts)")
+        XCTAssertEqual(texts.filter { $0 == "4K only" }.count, 1, "\(texts)")
+        switcher.close()
+        switcher.show(on: nil)
+        XCTAssertFalse(texts.contains("4K only"), "\(texts)")
+    }
 }
