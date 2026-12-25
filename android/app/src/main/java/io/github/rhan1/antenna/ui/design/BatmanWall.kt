@@ -96,6 +96,8 @@ internal fun BatmanWall(model: AntennaViewModel, activity: Activity, onExit: () 
     // Stepping down to a smaller complete grid, and what that grid keeps; a newly opened wall starts full again.
     var limit by remember { mutableIntStateOf(BatmanLayout.WALL_TILES) }
     var carried by remember { mutableStateOf<List<BatmanSlot>?>(null) }
+    val failed = remember { mutableSetOf<String>() }
+    val replaced = remember { mutableMapOf<Int, String>() }
     var carriedSound by remember { mutableStateOf<String?>(null) }
     var enlarged by remember { mutableStateOf<Int?>(null) }
     var captions by remember { mutableStateOf(model.prefs.batmanCaptions) }
@@ -133,7 +135,7 @@ internal fun BatmanWall(model: AntennaViewModel, activity: Activity, onExit: () 
             val rects = BatmanLayout.tileRects(grid.columns, grid.rows, widthPx.toDouble(), heightPx.toDouble())
             val session = remember(grid.columns, grid.rows, widthPx, heightPx) { BatmanSession(activity, model, scope, rects.size,
                 (widthPx / grid.columns).coerceAtLeast(1), (heightPx / grid.rows).coerceAtLeast(1), (activity as? MainActivity)?.forceMuted == true,
-                carried, { BatmanLayout.wallGrid(wallWidth, wallHeight, it).tiles.size }) }
+                carried, { BatmanLayout.wallGrid(wallWidth, wallHeight, it).tiles.size }, failed = failed, replaced = replaced) }
             LaunchedEffect(session) {
                 val sound = session.slots.indexOfFirst { it != null && it.id == carriedSound }
                 carriedSound = null

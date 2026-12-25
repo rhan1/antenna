@@ -37,7 +37,8 @@ internal class BatmanSession(context: Context, private val model: AntennaViewMod
     val count: Int, private val width: Int, private val height: Int, private val forceMuted: Boolean,
     carried: List<BatmanSlot>? = null, private val gridSize: (Int) -> Int = { it },
     private val network: NetworkMonitor = SystemNetworkMonitor(context),
-    private val now: () -> Long = SystemClock::elapsedRealtime, parts: (Int) -> PlayerParts = { PlayerParts() }) {
+    private val now: () -> Long = SystemClock::elapsedRealtime, parts: (Int) -> PlayerParts = { PlayerParts() },
+    private val failed: MutableSet<String> = mutableSetOf(), private val replaced: MutableMap<Int, String> = mutableMapOf()) {
     private val directClient = newDirectPlaybackClient()
     /** On-device speech only (never the network recognizer); every tile gets an idle audio tap when it exists. */
     val onDeviceSpeech = TileTranscriber.isAvailable(context)
@@ -58,7 +59,6 @@ internal class BatmanSession(context: Context, private val model: AntennaViewMod
     val slots = mutableStateListOf<BatmanSlot?>().apply { repeat(count) { add(null) } }
     var resolved by mutableStateOf(false)
         private set
-    private val failed = mutableSetOf<String>()
     private val playbackJobs = PlaybackJobs(scope)
     private val loadJobs = mutableMapOf<Int, Job>()
     private val governor = BandwidthGovernor(count)
@@ -107,9 +107,16 @@ internal class BatmanSession(context: Context, private val model: AntennaViewMod
     }
     private fun cap(index: Int) = if (enlarged != null && enlarged != index) BandwidthGovernor.LADDER.last() else governor.cap(index)
     private fun applyCaps(indices: List<Int>) = indices.forEach { players[it].setPeakBitrate(cap(it)) }
+    /** The user's picks and the app's own replacements each stand in for their tile's country; listings that failed stay out. */
+    private fun lineup() = BatmanLineup.resolve(count, overrides = replaced.filterValues { it !in failed } + model.prefs.batmanOverrides,
+        isPlayable = { it !in failed && playable(it) }, regionFor = ::region)
+    private fun replace(index: Int, entry: BatmanLineupEntry) {
+        replaced[index] = entry.id
+        slots[index] = BatmanSlot(index, entry.id, entry.region, entry.language, false)
+    }
     fun resolve() {
         if (!active) return
-        val lineup = BatmanLineup.resolve(count, overrides = model.prefs.batmanOverrides, isPlayable = ::playable, regionFor = ::region)
+        val lineup = lineup()
         resolved = true
         for (i in 0 until count) {
             slots[i] = lineup.slots.getOrNull(i)
@@ -178,7 +185,7 @@ internal class BatmanSession(context: Context, private val model: AntennaViewMod
     private fun retry(index: Int) {
         if (online && slots[index] == null) {
             val entry = chooseBatmanReplacement("", slots.mapNotNull { it?.id } + failed, ::playable)
-            if (entry != null) slots[index] = BatmanSlot(index, entry.id, entry.region, entry.language, false)
+            if (entry != null) replace(index, entry)
         }
         load(index)
     }
@@ -193,18 +200,32 @@ internal class BatmanSession(context: Context, private val model: AntennaViewMod
             retryLater(index)
             return
         }
-        slots[index] = BatmanSlot(index, entry.id, entry.region, entry.language, false)
+        replace(index, entry)
         load(index)
     }
     fun choose(index: Int, id: String) {
         if (playbackJobs.released) return
-        model.prefs.batmanOverrides = model.prefs.batmanOverrides + (index to id)
+        fun repeats(tile: Int, other: String?) = tile != index && other != null && BatmanLineup.sameChannel(other, id)
+        model.prefs.batmanOverrides = model.prefs.batmanOverrides.filterNot { repeats(it.key, it.value) } + (index to id)
+        failed -= id
+        replaced.entries.removeAll { it.key == index || repeats(it.key, it.value) }
+        val oldTiles = slots.indices.filter { repeats(it, slots[it]?.id) }
         slots[index] = BatmanSlot(index, id, region(id), "", true)
+        load(index)
+        oldTiles.forEach(::restoreDefault)
+    }
+    /** The tile's channel moved to another tile: its default comes back, or a spare when that one is on the wall too. */
+    private fun restoreDefault(index: Int) {
+        val shown = slots.mapNotNull { it?.id }
+        val default = lineup().slots.getOrNull(index)?.takeIf { slot -> shown.none { BatmanLineup.sameChannel(it, slot.id) } }
+        val spare = if (default == null) chooseBatmanReplacement(slots[index]?.region.orEmpty(), shown + failed, ::playable) else null
+        slots[index] = default
+        spare?.let { replace(index, it) }
         load(index)
     }
     fun reset() {
         if (playbackJobs.released) return
-        model.prefs.batmanOverrides = emptyMap(); failed.clear(); resolved = false; resolve()
+        model.prefs.batmanOverrides = emptyMap(); failed.clear(); replaced.clear(); resolved = false; resolve()
     }
     fun captions(on: Boolean) {
         if (playbackJobs.released) return
