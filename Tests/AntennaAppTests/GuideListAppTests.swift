@@ -109,3 +109,86 @@ final class GuideListAppTests: XCTestCase {
         XCTAssertEqual(grid.offset.y, 0)
     }
 }
+
+/// How often check results reach the open guide.
+@MainActor
+final class GuideAvailabilityAppTests: XCTestCase {
+    private var sandbox: AppSandbox!
+
+    override func setUp() async throws { sandbox = try AppSandbox() }
+
+    override func tearDown() async throws {
+        sandbox?.close()
+        sandbox = nil
+    }
+
+    private let channels = (0..<3).map { testChannel("ch\($0)", URL(string: "https://host\($0).test/live.m3u8")!) }
+    private let storeClock = AppAvailabilityClock()
+    private var store: AvailabilityStore!
+    private var model: AppModel!
+    private var guide: GuideModel!
+
+    private func settle() async { try? await Task.sleep(nanoseconds: 800_000_000) }
+
+    private func start() async {
+        store = AvailabilityStore(cacheDirectory: sandbox.folder, isSelfTest: true, now: { [storeClock] in storeClock.now() })
+        model = sandbox.makeModel(channels: channels, availabilityStore: store)
+        guide = GuideModel(app: model, dataDir: sandbox.folder, offline: true, guideStore: nil)
+        guide.uptime = { [clock = sandbox.clock] in clock.now }
+        guide.runLater = { [clock = sandbox.clock] in clock.schedule(after: $0, $1) }
+        let mapped = await waitUntil(5) { self.model.availability.streamIDsByChannel.count == 3 }
+        XCTAssertTrue(mapped)
+        await settle()
+    }
+
+    /// Two refusals from the channel's own server, apart in time.
+    private func goesOffline(_ channel: Channel) async {
+        let stream = AvailabilityStream(source: channel.streams[0])
+        for _ in 0..<2 {
+            storeClock.advance(60)
+            await store.recordPlayback(stream, succeeded: false, httpStatus: 404)
+        }
+        await store.flush()
+        let marked = await waitUntil(5) { self.model.isChannelUnavailable(channel) }
+        XCTAssertTrue(marked)
+        await settle()
+    }
+
+    func testCheckResultsReachTheListAFewTimesAMinuteAndYourOwnSwitchAtOnce() async {
+        await start()
+        let before = guide.revision
+        storeClock.advance(60)
+        await store.recordPlayback(AvailabilityStream(source: channels[0].streams[0]), succeeded: true)
+        let seen = await waitUntil(5) { self.model.availability.status(for: self.channels[0]) == .ok }
+        XCTAssertTrue(seen)
+        await settle()
+        XCTAssertEqual(guide.revision, before, "a result that changes no row rebuilt the list")
+
+        await goesOffline(channels[1])
+        XCTAssertEqual(guide.rows.count, 3, "the list changed again right after the last pass")
+        sandbox.clock.advance(by: 15)
+        await settle()
+        XCTAssertEqual(guide.rows.map(\.id), ["ch0", "ch2"])
+
+        guide.setHideUnavailable(false)
+        let shown = await waitUntil(5) { self.guide.rows.count == 3 }
+        XCTAssertTrue(shown, "the switch waited for the next pass")
+    }
+
+    func testAClosedGuideRunsOnceWhenItOpens() async {
+        await start()
+        let controller = GuideWindowController(guide: guide)
+        controller.show(activate: false)
+        controller.hideSilently()
+        await settle()
+        let before = guide.revision
+        await goesOffline(channels[1])
+        sandbox.clock.advance(by: 60)
+        await settle()
+        XCTAssertEqual(guide.revision, before, "the closed guide was still filtering")
+        controller.show(activate: false)
+        XCTAssertEqual(guide.rows.map(\.id), ["ch0", "ch2"])
+        XCTAssertEqual(guide.revision, before + 1)
+        controller.hideSilently()
+    }
+}

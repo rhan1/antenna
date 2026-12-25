@@ -42,6 +42,19 @@ final class GuideModel: ObservableObject {
     private(set) var orderRevision = 0
     private(set) var filterRevision = 0
     private var isClosed = false
+    /// Check results re-apply the hiding at most this often; his own switches apply at once.
+    private static let availabilityInterval: TimeInterval = 15
+    private var availabilityWork: DispatchWorkItem?
+    private var lastAvailabilityPass: TimeInterval?
+    private var appliedSwitches: AvailabilitySwitches?
+    private struct AvailabilitySwitches: Equatable {
+        var hide: Bool
+        var routing: RegionRoutingSettings
+        var canRoute: Bool
+    }
+    /// Replaced by tests with a clock they move themselves.
+    var uptime: () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
+    var runLater: (TimeInterval, DispatchWorkItem) -> Void = { DispatchQueue.main.asyncAfter(deadline: .now() + $0, execute: $1) }
     private var refreshTimer: Timer?
     private var programCache: [String: [GridProgram]] = [:]
     private var countryByCode: [String: CatalogCountry] = [:]
@@ -65,8 +78,8 @@ final class GuideModel: ObservableObject {
         app.$favorites.dropFirst().sink { [weak self] _ in
             DispatchQueue.main.async { self?.recompute() }
         }.store(in: &cancellables)
-        app.$availability.dropFirst().throttle(for: .milliseconds(500), scheduler: RunLoop.main, latest: true).sink { [weak self] _ in
-            DispatchQueue.main.async { self?.recompute(updateAvailability: false) }
+        app.$availability.dropFirst().sink { [weak self] _ in
+            DispatchQueue.main.async { self?.availabilityChanged() }
         }.store(in: &cancellables)
         // Picture first: the large directory and guide downloads wait until the stream is playing (at most 8 s),
         // and the directory is fetched once, after the full catalog is in.
@@ -107,11 +120,53 @@ final class GuideModel: ObservableObject {
     func open() {
         guard isClosed else { return }
         isClosed = false
+        lastAvailabilityPass = nil
         takeNewOrder()
         recompute()
     }
 
-    func close() { isClosed = true }
+    func close() {
+        isClosed = true
+        availabilityWork?.cancel()
+        availabilityWork = nil
+    }
+
+    // MARK: Check results
+
+    private var switches: AvailabilitySwitches {
+        AvailabilitySwitches(hide: app.availability.hideUnavailable, routing: app.regionRouter.settings,
+                             canRoute: app.regionRouter.provider != nil)
+    }
+
+    private func availabilityChanged() {
+        guard !isClosed else { return }
+        let wait = lastAvailabilityPass.map { $0 + Self.availabilityInterval - uptime() } ?? 0
+        if wait <= 0 || switches != appliedSwitches { applyAvailability(); return }
+        guard availabilityWork == nil else { return }
+        let work = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated { self?.applyAvailability() }
+        }
+        availabilityWork = work
+        runLater(wait, work)
+    }
+
+    /// The order stays: only the hiding is applied again. A quality filter also depends on what the checks found.
+    private func applyAvailability() {
+        availabilityWork?.cancel()
+        availabilityWork = nil
+        lastAvailabilityPass = uptime()
+        appliedSwitches = switches
+        if filter.minQualityLines != nil { recompute(updateAvailability: false); return }
+        let visible = app.visibleChannels(filteredRows)
+        guard visible.map(\.id) != rows.map(\.id) else { objectWillChange.send(); return }
+        rows = visible
+        deselectMissingRow()
+        revision += 1
+    }
+
+    private func deselectMissingRow() {
+        if let sel = selectedRowID, !rows.contains(where: { $0.id == sel }) { selectedRowID = nil; selectedProgram = nil }
+    }
 
     // MARK: Loading
 
@@ -230,7 +285,7 @@ final class GuideModel: ObservableObject {
         rows = app.visibleChannels(rows)
         if updateAvailability { app.updateAvailabilityPriorities(directory: directory, activeFilter: filteredRows.map(\.id)) }
         lastFilterMs = (CACurrentMediaTime() - t0) * 1000
-        if let sel = selectedRowID, !rows.contains(where: { $0.id == sel }) { selectedRowID = nil; selectedProgram = nil }
+        deselectMissingRow()
         revision += 1
     }
 

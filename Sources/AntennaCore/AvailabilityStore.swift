@@ -81,6 +81,8 @@ public actor AvailabilityStore {
     private var disk: DiskState
     private var streamsByChannel: [String: [AvailabilityStream]] = [:]
     private var orderedStreams: [AvailabilityStream] = []
+    private var listedChannels: [Channel] = []
+    private var listedDirectoryDate: Date?
     private var qualityPriority: [String] = []
     private var qualityStreams: [AvailabilityStream] = []
     private var qualityAttempted = Set<String>()
@@ -149,12 +151,20 @@ public actor AvailabilityStore {
     /// A catalog/directory or priority change takes effect at the next free request slot.
     public func updateChannels(_ channels: [Channel], directory: DirectoryData? = nil,
                                favorites: [String] = [], onScreen: [String] = [], activeFilter: [String] = []) {
-        var byID: [String: [AvailabilityStream]] = [:]
-        for channel in channels {
-            byID[channel.id] = AvailabilityStream.streams(for: channel, details: directory?.details[channel.id])
+        var byID = streamsByChannel
+        var listChanged = false
+        // A new checking order keeps the hashed streams and announces nothing.
+        if channels != listedChannels || directory?.fetchedAt != listedDirectoryDate {
+            listedChannels = channels
+            listedDirectoryDate = directory?.fetchedAt
+            byID = [:]
+            for channel in channels {
+                byID[channel.id] = AvailabilityStream.streams(for: channel, details: directory?.details[channel.id])
+            }
+            listChanged = byID.mapValues { $0.map(\.id) } != streamsByChannel.mapValues { $0.map(\.id) }
+            streamsByChannel = byID
+            if validResolutionStreams != nil { validResolutionStreams = Set(byID.values.flatMap { $0.map(\.id) }) }
         }
-        streamsByChannel = byID
-        if validResolutionStreams != nil { validResolutionStreams = Set(byID.values.flatMap { $0.map(\.id) }) }
         var seenChannels = Set<String>(), seenStreams = Set<String>()
         var ordered: [AvailabilityStream] = []
         // Combine geo labels when an identical request occurs in more than one row.
@@ -165,7 +175,7 @@ public actor AvailabilityStore {
             }
         }
         orderedStreams = ordered
-        publish()
+        if listChanged { publish() }
     }
 
     public func pruneResolutions(channels: [Channel], directory: DirectoryData? = nil) {
