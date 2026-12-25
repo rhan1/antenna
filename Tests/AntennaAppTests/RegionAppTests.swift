@@ -319,4 +319,36 @@ final class RegionAppTests: XCTestCase {
         XCTAssertEqual(snapshot.status(for: routed), .unknown, "played through the region server")
         XCTAssertEqual(snapshot.status(for: silent), .unknown, "a dead line is no answer")
     }
+
+    // MARK: playback-11
+
+    func testRegionOfAnotherChannelLeavesThePlayingOneAlone() async throws {
+        let model = sandbox.makeModel()
+        let settings = RegionSettingsIntegration(model: model, dataDirectory: sandbox.folder.appendingPathComponent("Regions"))
+        let store = try XCTUnwrap(settings.store)
+        try store.save(.init(provider: .custom, customRows: [.init(country: "GB", host: "proxy.example.com")]))
+        let installed = await waitUntil(5) { model.regionRouter.provider != nil }
+        XCTAssertTrue(installed)
+        let player = model.playerController
+        model.play(testChannel("a", server.url("a")))
+        await waitForPlay(player, route: "direct")
+        let item = player.player.currentItem
+
+        model.setRoutingOverride(.off, channelID: "b")
+        try await Task.sleep(nanoseconds: 500_000_000)
+        XCTAssertEqual(player.playSessionCount, 1, "the playing channel must not start again")
+        XCTAssertTrue(player.player.currentItem === item)
+        XCTAssertNotNil(model.regionRouter.provider)
+        XCTAssertEqual(model.regionRouter.settings.mode(forChannel: "b"), .off)
+        XCTAssertEqual(store.routingSettings.channelOverrides["b"], .off)
+
+        let before = player.playSessionCount
+        model.setRoutingOverride(.off, channelID: "a")
+        let restarted = await waitUntil(5) { player.playSessionCount == before + 1 }
+        XCTAssertTrue(restarted, "the playing channel follows its own setting")
+        await waitForPlay(player, route: "direct")
+        model.setRoutingOverride(.off, channelID: "a")
+        try await Task.sleep(nanoseconds: 500_000_000)
+        XCTAssertEqual(player.playSessionCount, before + 1, "the same choice again changes nothing")
+    }
 }
