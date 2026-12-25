@@ -17,7 +17,7 @@ class AntennaRepository(context: Context, online: () -> Boolean = { true }) {
     val prefs = AppPrefs(appContext)
     val availability = AvailabilityStore(appContext.filesDir, online = online)
     private val store = CatalogStore(appContext)
-    private val guides = GuideStore(appContext)
+    private val guides = GuideStore(appContext, online = online)
     private var guideMap = GuideMap()
     private var popular = PopularityCatalog()
     private val mutableCatalog = MutableStateFlow(Catalog(Seed.channels))

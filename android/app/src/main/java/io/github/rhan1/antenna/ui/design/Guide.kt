@@ -75,6 +75,7 @@ import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.text.NumberFormat
 import java.text.SimpleDateFormat
@@ -163,10 +164,13 @@ fun AntennaApp(model: AntennaViewModel, activity: Activity) {
         val requested = (listOfNotNull(current) + visibleRows).distinctBy { it.id }
         for (channel in requested) {
             if (!repository.hasGuide(channel) || clock - (loadedAt[channel.id] ?: 0) < 60_000) continue
-            try {
-                programs[channel.id] = repository.programs(channel, clock - HALF_HOUR, clock + AXIS_SPAN)
-                loadedAt[channel.id] = clock
-            } catch (e: CancellationException) { throw e } catch (_: Exception) { }
+            launch {
+                try {
+                    val loaded = repository.programs(channel, clock - HALF_HOUR, clock + AXIS_SPAN)
+                    programs[channel.id] = loaded
+                    if (loaded.isNotEmpty()) loadedAt[channel.id] = clock
+                } catch (e: CancellationException) { throw e } catch (_: Exception) { }
+            }
         }
     }
     DisposableEffect(activity, fullScreen, wallOpen) {
