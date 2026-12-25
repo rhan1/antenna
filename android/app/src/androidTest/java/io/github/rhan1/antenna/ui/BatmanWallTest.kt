@@ -24,6 +24,31 @@ class BatmanWallTest {
     private fun count(key: String) = Regex("$key=(\\d+)").find(text("batman-wall"))?.groupValues?.get(1)?.toIntOrNull() ?: 0
     private fun back() = compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
 
+    private fun buttonsShown() = compose.onAllNodesWithTag("batman-cc").fetchSemanticsNodes().isNotEmpty()
+    /** A touch that is no tap: the buttons come back and no tile changes. */
+    private fun showButtons() {
+        compose.onNodeWithTag("batman-wall").performTouchInput { down(center); cancel() }
+        compose.waitUntil(5_000) { buttonsShown() }
+    }
+
+    // looks-40
+    @Test fun buttonsFadeAndATapBringsThemBack() {
+        compose.waitUntil(60_000) { compose.onAllNodesWithTag("bat-button").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("bat-button").performClick()
+        compose.waitUntil(60_000) { count("tiles") > 0 }
+        assertTrue(buttonsShown())
+        compose.waitUntil(20_000) { !buttonsShown() }
+        compose.onNodeWithTag("batman-exit").assertDoesNotExist()
+        compose.onNodeWithTag("batman-tile-0").performTouchInput { click() }
+        compose.waitUntil(5_000) { buttonsShown() }
+        compose.mainClock.advanceTimeBy(350)
+        assertTrue("the tile still gets the tap", state("batman-tile-0").contains("audible"))
+        compose.waitUntil(20_000) { !buttonsShown() }
+        showButtons()
+        compose.onNodeWithTag("batman-exit").performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("batman-wall").fetchSemanticsNodes().isEmpty() }
+    }
+
     @Test fun wallRoundTrip() {
         compose.waitUntil(60_000) { compose.onAllNodesWithTag("bat-button").fetchSemanticsNodes().isNotEmpty() }
         val model = compose.runOnUiThread { ViewModelProvider(compose.activity)[AntennaViewModel::class.java] }
@@ -56,6 +81,7 @@ class BatmanWallTest {
         assertTrue(state("batman-tile-$target").contains("enlarged"))
         back()
         compose.waitUntil(10_000) { !state("batman-tile-$target").contains("enlarged") }
+        showButtons()
         if (compose.runOnUiThread { model.prefs.batmanCaptions }) compose.onNodeWithTag("batman-cc").performClick()
         compose.onNodeWithTag("batman-cc").performClick()
         assertTrue(compose.runOnUiThread { model.prefs.batmanCaptions })
@@ -102,6 +128,7 @@ class BatmanWallTest {
 
             compose.onNodeWithText("Show captions").performClick()
             compose.waitUntil(5_000) { compose.runOnUiThread { model.prefs.batmanCaptions } }
+            showButtons()
             compose.onNodeWithTag("batman-cc").assertIsSelected()
 
             compose.onNodeWithTag("batman-tile-0").performTouchInput { longClick() }
@@ -140,6 +167,7 @@ class BatmanWallTest {
             compose.onNodeWithText("Reset lineup").performClick()
             compose.waitUntil(5_000) { compose.runOnUiThread { model.prefs.batmanOverrides.isEmpty() } }
 
+            showButtons()
             compose.onNodeWithTag("batman-exit").performClick()
             compose.waitUntil(10_000) { compose.onAllNodesWithTag("batman-wall").fetchSemanticsNodes().isEmpty() }
         } finally {

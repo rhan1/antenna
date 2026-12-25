@@ -3,9 +3,13 @@ package io.github.rhan1.antenna.ui.design
 import android.app.Activity
 import android.graphics.Color as AndroidColor
 import android.graphics.Typeface
+import android.os.SystemClock
 import android.util.Log
 import android.view.View
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -32,6 +36,8 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.*
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -66,8 +72,11 @@ import io.github.rhan1.antenna.player.DecoderBudgets
 import io.github.rhan1.antenna.player.PlaybackStatus
 import io.github.rhan1.antenna.ui.AntennaViewModel
 import io.github.rhan1.antenna.ui.BatmanSession
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private const val TILE_CAPTION_TEXT_SIZE_FRACTION = 0.06f
@@ -84,6 +93,21 @@ private fun tileCaptionStyle() = CaptionStyleCompat(
 internal fun AntennaViewModel.closeWall(onExit: () -> Unit) {
     onExit()
     if (player.state.value.status == PlaybackStatus.Idle) reload()
+}
+
+/** CC and the bat: six seconds when the wall opens, three after every tap. */
+internal class WallButtonsTimer(private val scope: CoroutineScope, private val now: () -> Long = SystemClock::elapsedRealtime) {
+    var visible by mutableStateOf(true)
+        private set
+    private var until = 0L
+    private var hide: Job? = null
+    init { show(6000) }
+    fun show(ms: Long = 3000) {
+        until = maxOf(until, now() + ms)
+        visible = true
+        hide?.cancel()
+        hide = scope.launch { delay(until - now()); visible = false }
+    }
 }
 
 @androidx.annotation.OptIn(UnstableApi::class)
@@ -169,7 +193,13 @@ internal fun BatmanWall(model: AntennaViewModel, activity: Activity, onExit: () 
             val flagsByCode = remember(catalog) { catalog.countries.associate { it.code to it.flag } }
             val states = session.players.map { it.state.collectAsState().value }
             val playing = states.count { it.isPlaying }
-            Box(Modifier.fillMaxSize().testTag("batman-wall").semantics { text = AnnotatedString("tiles=${rects.size} playing=$playing") }) {
+            val buttons = remember { WallButtonsTimer(scope) }
+            Box(Modifier.fillMaxSize().pointerInput(buttons) {
+                // Sees every touch first and takes none, so the tile under it still gets its tap.
+                awaitPointerEventScope {
+                    while (true) if (awaitPointerEvent(PointerEventPass.Initial).changes.any { it.changedToDownIgnoreConsumed() }) buttons.show()
+                }
+            }.testTag("batman-wall").semantics { text = AnnotatedString("tiles=${rects.size} playing=$playing") }) {
                 rects.forEachIndexed { i, rect ->
                     key(i) {
                     if (enlarged == null || enlarged == i) {
@@ -293,59 +323,9 @@ internal fun BatmanWall(model: AntennaViewModel, activity: Activity, onExit: () 
                     }
                     }
                 }
-                Row(
-                    Modifier.align(Alignment.TopEnd).padding(8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(
-                        Modifier
-                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                            .testTag("batman-cc")
-                            .semantics { selected = captions; contentDescription = "Show captions" }
-                            .clickable { captions = !captions; session.captions(captions) },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Box(
-                            Modifier
-                                .height(32.dp)
-                                .widthIn(min = 32.dp)
-                                .testTag("batman-cc-surface")
-                                .clip(RoundedCornerShape(8.dp))
-                                .then(if (!captions) Modifier.background(AntennaColors.material) else Modifier)
-                                .nativeSurface(captions)
-                                .padding(horizontal = 6.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                "CC",
-                                color = spec.buttonText(captions),
-                                fontSize = spec.t(11f),
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                            )
-                        }
-                    }
-                    Box(
-                        Modifier
-                            .size(48.dp)
-                            .testTag("batman-exit")
-                            .semantics { contentDescription = "Batman mode" }
-                            .clickable { model.closeWall(onExit) },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Box(
-                            Modifier
-                                .size(32.dp)
-                                .testTag("batman-exit-surface")
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(AntennaColors.material)
-                                .nativeSurface(),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            BatSymbol(Modifier.size(16.dp))
-                        }
-                    }
+                WallControls(spec, captions, { model.closeWall(onExit) }, buttons.visible) {
+                    captions = !captions
+                    session.captions(captions)
                 }
             }
             picker?.let { index ->
@@ -357,6 +337,73 @@ internal fun BatmanWall(model: AntennaViewModel, activity: Activity, onExit: () 
                     onPick = { id -> session.choose(index, id); picker = null },
                     onDismiss = { picker = null },
                 )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun BoxScope.WallControls(
+    spec: Spec, captions: Boolean, onExit: () -> Unit, visible: Boolean, onCaptions: () -> Unit,
+) {
+    AnimatedVisibility(visible, Modifier.align(Alignment.TopEnd), enter = fadeIn(), exit = fadeOut()) {
+        WallButtons(spec, captions, onExit, onCaptions)
+    }
+}
+
+@Composable
+private fun WallButtons(spec: Spec, captions: Boolean, onExit: () -> Unit, onCaptions: () -> Unit) {
+    Row(
+        Modifier.padding(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier
+                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                .testTag("batman-cc")
+                .semantics { selected = captions; contentDescription = "Show captions" }
+                .clickable(onClick = onCaptions),
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(
+                Modifier
+                    .height(32.dp)
+                    .widthIn(min = 32.dp)
+                    .testTag("batman-cc-surface")
+                    .clip(RoundedCornerShape(8.dp))
+                    .then(if (!captions) Modifier.background(AntennaColors.material) else Modifier)
+                    .nativeSurface(captions)
+                    .padding(horizontal = 6.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    "CC",
+                    color = spec.buttonText(captions),
+                    fontSize = spec.t(11f),
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                )
+            }
+        }
+        Box(
+            Modifier
+                .size(48.dp)
+                .testTag("batman-exit")
+                .semantics { contentDescription = "Batman mode" }
+                .clickable(onClick = onExit),
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(
+                Modifier
+                    .size(32.dp)
+                    .testTag("batman-exit-surface")
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(AntennaColors.material)
+                    .nativeSurface(),
+                contentAlignment = Alignment.Center,
+            ) {
+                BatSymbol(Modifier.size(16.dp))
             }
         }
     }
