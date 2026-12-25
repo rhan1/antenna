@@ -16,6 +16,9 @@ import io.github.rhan1.antenna.core.BatmanWallPolicy
 import io.github.rhan1.antenna.core.BatmanCaptionPolicy
 import io.github.rhan1.antenna.core.StreamStatus
 import io.github.rhan1.antenna.player.AntennaPlayer
+import io.github.rhan1.antenna.player.NetworkMonitor
+import io.github.rhan1.antenna.player.PlayerParts
+import io.github.rhan1.antenna.player.SystemNetworkMonitor
 import io.github.rhan1.antenna.player.PlaybackStatus
 import io.github.rhan1.antenna.player.PlaybackJobs
 import io.github.rhan1.antenna.player.newDirectPlaybackClient
@@ -32,12 +35,14 @@ import java.util.Locale
 
 internal class BatmanSession(context: Context, private val model: AntennaViewModel, private val scope: CoroutineScope,
     val count: Int, private val width: Int, private val height: Int, private val forceMuted: Boolean,
-    carried: List<BatmanSlot>? = null, private val gridSize: (Int) -> Int = { it }) {
+    carried: List<BatmanSlot>? = null, private val gridSize: (Int) -> Int = { it },
+    private val network: NetworkMonitor = SystemNetworkMonitor(context),
+    private val now: () -> Long = SystemClock::elapsedRealtime, parts: (Int) -> PlayerParts = { PlayerParts() }) {
     private val directClient = newDirectPlaybackClient()
     /** On-device speech only (never the network recognizer); every tile gets an idle audio tap when it exists. */
     val onDeviceSpeech = TileTranscriber.isAvailable(context)
     val players = List(count) { AntennaPlayer(context, model.router, model.repository.availability::availability,
-        { _, _, _ -> }, scope, tile = true, directClient = directClient, audioTap = if (onDeviceSpeech) TileAudioTap() else null) }
+        { _, _, _ -> }, scope, tile = true, directClient = directClient, parts = parts(it), audioTap = if (onDeviceSpeech) TileAudioTap() else null) }
     /** Live transcript of the audible uncaptioned tile (Mac: BatmanController.updateTranscription). */
     var liveCaption by mutableStateOf("")
         private set
@@ -62,9 +67,13 @@ internal class BatmanSession(context: Context, private val model: AntennaViewMod
     var shrinkTo by mutableStateOf<Int?>(null)
         private set
     private val active get() = playbackJobs.active
+    private var online = false
     private var audible: Int? = null
     private var enlarged: Int? = null
-    private fun now() = SystemClock.elapsedRealtime()
+    private fun connected(): Boolean {
+        if (online && !network.isOnline()) online = false
+        return online
+    }
     private fun playable(id: String): Boolean {
         val channel = model.repository.channel(id) ?: return false
         val availability = model.repository.availability.availability(channel)
@@ -75,7 +84,7 @@ internal class BatmanSession(context: Context, private val model: AntennaViewMod
         players.forEachIndexed { i, player ->
             player.setTileCap(width, height)
             player.setCaptions(model.prefs.batmanCaptions)
-            player.onStall = { if (active) { policy.noteStall(i, now()); applyCaps(governor.noteStall(i, now())) } }
+            player.onStall = { if (active && connected()) { policy.noteStall(i, now()); applyCaps(governor.noteStall(i, now())) } }
             player.exoPlayer.addListener(object : Player.Listener {
                 override fun onCues(cueGroup: CueGroup) { if (cueGroup.cues.isNotEmpty()) broadcastCues[i] = true }
             })
@@ -88,14 +97,15 @@ internal class BatmanSession(context: Context, private val model: AntennaViewMod
     fun carry(size: Int): List<BatmanSlot> = carriedTiles(slots.map { it != null }, players.map { it.state.value.isPlaying }, audible, size)
         .mapIndexed { i, old -> slots[old]!!.copy(index = i) }
     private fun checkSize() {
-        if (!resolved || shrinkTo != null) return
+        if (!online || !resolved || shrinkTo != null) return
         val playing = players.count { it.state.value.isPlaying }
         val usable = slots.count { it != null }
         val next = policy.nextLimit(usable, playing, now(), gridSize) ?: return
         Log.i("ANTENNA_BATMAN", "step down tiles=$count to=$next usable=$usable playing=$playing stalls=${governor.stalls.sum()}")
         shrinkTo = next
     }
-    private fun applyCaps(indices: List<Int>) = indices.forEach { players[it].setPeakBitrate(governor.cap(it)) }
+    private fun cap(index: Int) = if (enlarged != null && enlarged != index) BandwidthGovernor.LADDER.last() else governor.cap(index)
+    private fun applyCaps(indices: List<Int>) = indices.forEach { players[it].setPeakBitrate(cap(it)) }
     fun resolve() {
         if (!active) return
         val lineup = BatmanLineup.resolve(count, overrides = model.prefs.batmanOverrides, isPlayable = ::playable, regionFor = ::region)
@@ -111,8 +121,9 @@ internal class BatmanSession(context: Context, private val model: AntennaViewMod
         val slot = slots[index]
         val player = players[index]
         broadcastCues[index] = false
+        if (slot == null) { retryLater(index); return }
         player.stop()
-        if (slot == null) return
+        if (!online) return
         model.repository.channel(slot.id)?.let(player::play)
         loadJobs[index] = activeScope.launch {
             var started = false
@@ -142,6 +153,7 @@ internal class BatmanSession(context: Context, private val model: AntennaViewMod
                 if (playing) { started = true; pendingSince = currentTime }
                 if (BatmanTileWatchdog.decide(started, playing, state.status is PlaybackStatus.Unavailable,
                         currentTime - pendingSince) == BatmanTileWatchdog.Decision.Replace) {
+                    if (!connected()) break
                     logTileOutcome(index, slot.id, "Unavailable")
                     replaceFailed(index); break
                 }
@@ -152,6 +164,23 @@ internal class BatmanSession(context: Context, private val model: AntennaViewMod
         val state = players[index].state.value
         Log.i("ANTENNA_BATMAN", "tile=$index id=$id state=$outcome routedVia=${state.routedVia ?: "direct"} height=${state.height ?: 0}")
     }
+    private fun retryLater(index: Int) {
+        loadJobs.remove(index)?.cancel()
+        players[index].stop()
+        val activeScope = playbackJobs.scope ?: return
+        if (!online) return
+        loadJobs[index] = activeScope.launch {
+            delay(120_000)
+            if (connected()) retry(index)
+        }
+    }
+    private fun retry(index: Int) {
+        if (online && slots[index] == null) {
+            val entry = chooseBatmanReplacement("", slots.mapNotNull { it?.id } + failed, ::playable)
+            if (entry != null) slots[index] = BatmanSlot(index, entry.id, entry.region, entry.language, false)
+        }
+        load(index)
+    }
     private fun replaceFailed(index: Int) {
         if (!active) return
         val slot = slots[index] ?: return
@@ -160,8 +189,8 @@ internal class BatmanSession(context: Context, private val model: AntennaViewMod
         val excluded = slots.mapNotNull { it?.id } + failed
         val entry = chooseBatmanReplacement(slot.region, excluded, ::playable)
         if (entry == null) {
-            loadJobs.remove(index)?.cancel()
-            slots[index] = null; players[index].stop(); return
+            retryLater(index)
+            return
         }
         slots[index] = BatmanSlot(index, entry.id, entry.region, entry.language, false)
         load(index)
@@ -210,11 +239,12 @@ internal class BatmanSession(context: Context, private val model: AntennaViewMod
         if (playbackJobs.released) return
         enlarged = index; governor.exempt = index
         players.forEachIndexed { i, player ->
-            if (i == index) player.clearCaps() else { player.setTileCap(width, height); player.setPeakBitrate(governor.cap(i)) }
+            if (i == index) player.clearCaps() else { player.setTileCap(width, height); player.setPeakBitrate(cap(i)) }
         }
     }
     fun stop() {
         if (playbackJobs.released) return
+        network.stop()
         playbackJobs.stop()
         transcriber?.stop(); liveCaptionIndex = null; liveCaption = ""
         loadJobs.clear()
@@ -223,7 +253,14 @@ internal class BatmanSession(context: Context, private val model: AntennaViewMod
     fun start() {
         if (!playbackJobs.start()) return
         val activeScope = playbackJobs.scope ?: return
-        if (resolved) slots.indices.forEach(::load)
+        online = network.isOnline()
+        network.start {
+            if (!active) return@start
+            val wasOnline = online
+            online = network.isOnline()
+            if (!wasOnline && online && resolved) slots.indices.forEach(::retry)
+        }
+        if (resolved) slots.indices.forEach(::retry)
         else activeScope.launch {
             // Decision: wait at most 20 seconds for the catalog before resolving the lineup.
             val deadline = now() + 20_000
@@ -240,6 +277,7 @@ internal class BatmanSession(context: Context, private val model: AntennaViewMod
     }
     fun release() {
         if (!playbackJobs.release()) return
+        network.stop()
         loadJobs.clear()
         transcriber?.release()
         players.forEach { it.onStall = null; it.release() }

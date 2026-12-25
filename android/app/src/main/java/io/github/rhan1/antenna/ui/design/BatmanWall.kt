@@ -81,6 +81,11 @@ private fun tileCaptionStyle() = CaptionStyleCompat(
     Typeface.DEFAULT_BOLD,
 )
 
+internal fun AntennaViewModel.closeWall(onExit: () -> Unit) {
+    onExit()
+    if (player.state.value.status == PlaybackStatus.Idle) reload()
+}
+
 @androidx.annotation.OptIn(UnstableApi::class)
 @Composable
 internal fun BatmanWall(model: AntennaViewModel, activity: Activity, onExit: () -> Unit) {
@@ -113,7 +118,7 @@ internal fun BatmanWall(model: AntennaViewModel, activity: Activity, onExit: () 
             namedTile = null
         }
     }
-    BackHandler { if (enlarged != null) enlarged = null else onExit() }
+    BackHandler { if (enlarged != null) enlarged = null else model.closeWall(onExit) }
     BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
         val widthPx = with(density) { maxWidth.roundToPx() }
         val heightPx = with(density) { maxHeight.roundToPx() }
@@ -173,7 +178,7 @@ internal fun BatmanWall(model: AntennaViewModel, activity: Activity, onExit: () 
                         val h = if (enlarged == i) heightPx else rect.height.toInt()
                         var menu by remember { mutableStateOf(false) }
                         val state = states[i]
-                        val status = if (session.slots[i] == null && state.status == PlaybackStatus.Idle) {
+                        val status = if (state.status == PlaybackStatus.Idle) {
                             if (session.resolved) "Unavailable" else "Loading"
                         } else if (state.status == PlaybackStatus.Playing && !state.isPlaying) "Loading" else playbackStatusName(state.status)
                         val slotChannel = session.slots[i]?.let { slot -> model.repository.channel(slot.id) }
@@ -325,7 +330,7 @@ internal fun BatmanWall(model: AntennaViewModel, activity: Activity, onExit: () 
                             .size(48.dp)
                             .testTag("batman-exit")
                             .semantics { contentDescription = "Batman mode" }
-                            .clickable(onClick = onExit),
+                            .clickable { model.closeWall(onExit) },
                         contentAlignment = Alignment.Center,
                     ) {
                         Box(
