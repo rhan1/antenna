@@ -104,7 +104,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let store = CatalogStore(cacheDirectory: dataDir, fetcher: fetcher, includeNonHLS: MPVEngine.isAvailable)
         directoryStore = DirectoryStore(cacheDirectory: dataDir, fetcher: fetcher)
         // One program guide store (G2) shared by the guide window and the hover bar's now/next.
-        guideStore = GuideModel.guideMapURL().map { GuideSourcesStore(cacheDirectory: dataDir, mapURL: $0) }
+        let guideFolder = GuideDirectoryResolver(folderFile: dataDir.appendingPathComponent("Guide/folder"))
+        guideStore = GuideModel.guideMapURL().map { GuideSourcesStore(cacheDirectory: dataDir, mapURL: $0, fetcher: HTTPGuideFetcher(resolver: guideFolder)) }
         // The guide store goes first: it downloads each source file at most once per 6 h and shares it with the grid.
         // Round 1's XMLTV provider stays as the fallback for any channel only it covers.
         let schedule = ScheduleService(providers: guideStore.map { [GuideSourcesScheduleProvider(store: $0)] } ?? [])

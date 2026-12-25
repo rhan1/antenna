@@ -121,4 +121,18 @@ final class ListLoadingAppTests: XCTestCase {
         XCTAssertNotNil(app.guideController?.guide.directory, "the guide must open with the list that is already in memory")
         app.popOutPlayer()
     }
+
+    func testAppUsesTheSavedGuideFolderInsteadOfTheBigList() async throws {
+        FakeHosts.reset(up: true)
+        URLProtocol.registerClass(FakeHosts.self)
+        defer { URLProtocol.unregisterClass(FakeHosts.self) }
+        let guide = sandbox.folder.appendingPathComponent("Guide", isDirectory: true)
+        try FileManager.default.createDirectory(at: guide, withIntermediateDirectories: true)
+        try Data("Saved".utf8).write(to: guide.appendingPathComponent("folder"))
+        let channel = Channel(id: "NEWKPOP.us@SD", name: "Test guide", streams: [StreamSource(url: deadURL)], iptvChannelID: "NEWKPOP.us")
+        _ = try sandbox.launchApp(channels: [channel], start: channel.id)
+        let asked = await waitUntil(20) { !FakeHosts.requests("i.mjh.nz").isEmpty || !FakeHosts.requests("iptv-org.github.io").isEmpty }
+        XCTAssertTrue(asked)
+        XCTAssertEqual(FakeHosts.requests("i.mjh.nz").first?.path, "/Saved/gb.xml.gz", "the saved name must be used before any look at the big list")
+    }
 }
