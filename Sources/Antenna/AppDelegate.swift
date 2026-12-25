@@ -364,7 +364,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             }
         }
         let quality = guideController?.window.isKeyWindow == true ? guideController?.guide.filter.minQualityLines : nil
-        quickSwitchController?.show(on: screen, qualityMinimum: quality)
+        // Full screen raises the player above the menu bar; the search box goes one layer above it, as on the Batman wall.
+        let level: NSWindow.Level = fullScreenController?.isFullScreen == true
+            ? NSWindow.Level(rawValue: NSWindow.Level.mainMenu.rawValue + 2) : .floating
+        quickSwitchController?.show(on: screen, level: level, qualityMinimum: quality)
     }
 
     @objc func toggleFavoriteCurrent(_ sender: Any?) {
