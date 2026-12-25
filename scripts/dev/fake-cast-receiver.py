@@ -1114,6 +1114,8 @@ class CastReceiverServer:
         self.refuse_connections = False
         self.silent = False
         self.hold_loads = False
+        self.hold_launch = False
+        self._held_launches: list[tuple[CastConnection, CastMessage]] = []
 
     def control(self, line: str) -> None:
         """One command of --control: what the owner of the TV or a bad network does."""
@@ -1138,6 +1140,14 @@ class CastReceiverServer:
                 self._media_state.player_state = "PLAYING"
                 payload = self._media_status_payload_locked(0)
             self._broadcast(conns, transport_id, NS_MEDIA, payload)
+        elif command == "hold-launch":  # the TV app opens slowly: LAUNCH is answered at "hold-launch off"
+            with self._state_lock:
+                self.hold_launch = value == "on"
+                held = [] if self.hold_launch else self._held_launches
+                if not self.hold_launch:
+                    self._held_launches = []
+            for conn, msg in held:
+                self._handle_receiver(conn, msg, json.loads(msg.payload_utf8 or "{}"), "LAUNCH")
         elif command == "stall":  # the running picture hangs on its loading circle, until "hold off" or a new LOAD
             with self._state_lock:
                 if self._running_app is None or self._media_state is None:
@@ -1400,6 +1410,9 @@ class CastReceiverServer:
                 return
 
             with self._state_lock:
+                if self.hold_launch:
+                    self._held_launches.append((conn, msg))
+                    return
                 if (
                     self._running_app is None
                     or self._running_app.app_id != DEFAULT_MEDIA_RECEIVER_APP_ID
@@ -2431,7 +2444,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--control",
         action="store_true",
-        help="Read commands from stdin, one per line: vanish, refuse on|off, silent on|off, hold on|off, stall, volume LEVEL, home, break-media. "
+        help="Read commands from stdin, one per line: vanish, refuse on|off, silent on|off, hold on|off, hold-launch on|off, stall, volume LEVEL, home, break-media. "
         "The receiver stops when stdin closes.",
     )
     return parser

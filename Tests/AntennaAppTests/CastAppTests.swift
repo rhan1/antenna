@@ -518,4 +518,25 @@ final class CastAppTests: XCTestCase {
         XCTAssertTrue(macIsQuiet(model), "\(model.playerController.phase)")
         XCTAssertEqual(model.casting.notice, "Stopped on the TV")
     }
+
+    // cast-17
+    func testSwitchingWhileTheTVStartsKeepsTheConnection() async throws {
+        let model = sandbox.makeModel()
+        tv.tell("hold-launch on")
+        model.play(testChannel("one", server.url("one")))
+        model.casting.cast(to: tv.device)
+        let opening = await waitUntil(10) { tv.received("LAUNCH").count == 1 }
+        XCTAssertTrue(opening, "\(model.casting.state) \(model.casting.errors)")
+        for name in ["two", "three"] {
+            model.play(testChannel(name, server.url(name)))
+            try await Task.sleep(nanoseconds: 500_000_000)
+        }
+        tv.tell("hold-launch off")
+        let playing = await waitUntil(15) { model.casting.playsOnTV }
+        XCTAssertTrue(playing, "\(tv.loads) \(model.casting.state) \(model.casting.errors)")
+        XCTAssertEqual(tv.count("client_connected"), 1, "the connection is kept")
+        XCTAssertEqual(tv.received("LAUNCH").count, 1, "the TV's player is opened once")
+        XCTAssertEqual(tv.received("STOP").count, 0)
+        XCTAssertEqual(tv.loads, ["three"], "only the last choice reaches the TV")
+    }
 }

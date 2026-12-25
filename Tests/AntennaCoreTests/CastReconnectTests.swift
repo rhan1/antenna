@@ -110,4 +110,23 @@ final class CastReconnectTests: XCTestCase {
         let ended = await wait(10) { states.last == "stopped" }
         XCTAssertTrue(ended, "\(states)")
     }
+
+    // cast-17: the TV's player opens between the canceled channel and the next one.
+    func testCanceledChannelIsNotSentToTheTV() async throws {
+        let client = CastClient()
+        tell("hold-launch on")
+        let (first, target) = (media, device!)
+        let canceled = Task { try await client.cast(to: target, media: first) }
+        let opening = await wait(10) { logged("\"type\":\"LAUNCH\"") == 1 }
+        XCTAssertTrue(opening)
+        canceled.cancel()
+        _ = await canceled.result
+        tell("hold-launch off")
+        _ = await wait(1) { false }
+        XCTAssertEqual(logged("\"type\":\"LOAD\""), 0)
+        try await client.cast(to: device, media: media)
+        XCTAssertEqual(logged("\"client_connected\""), 1)
+        XCTAssertEqual(logged("\"type\":\"LOAD\""), 1)
+        client.stop()
+    }
 }

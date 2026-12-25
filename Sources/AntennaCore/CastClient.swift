@@ -55,6 +55,7 @@ public final class CastClient {
         var requestID: Int?
         var mediaSessionID: Int?
         var timeout: Task<Void, Never>?
+        var isCanceled: Bool { continuation == nil }
 
         init(token: UUID, media: CastMedia, continuation: CheckedContinuation<Void, Error>) {
             self.token = token
@@ -218,13 +219,10 @@ public final class CastClient {
             }
         } onCancel: { [weak self] in
             Task { @MainActor in
-                guard let self, let session = self.session, let pending = session.pending, pending.token == token else { return }
-                if session.receiver == nil && session.rejoin == nil {
-                    self.end(session, stopReceiver: true)
-                } else {
-                    // A LOAD already sent to the TV may still play. Keep tracking it until the next command.
-                    pending.finishWaiting(.failure(CancellationError()))
-                }
+                guard let self, let pending = self.session?.pending, pending.token == token else { return }
+                // A LOAD already sent to the TV may still play. Keep tracking it until the next command.
+                // Before that the TV goes on starting, for the next media.
+                pending.finishWaiting(.failure(CancellationError()))
             }
         }
     }
@@ -493,7 +491,7 @@ public final class CastClient {
                 let receiver = Receiver(sessionID: sessionID, transportID: transportID)
                 session.receiver = receiver
                 send(.connect, on: .connection, to: receiver.transportID, using: session)
-                if let pending = session.pending { sendLoad(pending, receiver: receiver, on: session) }
+                if let pending = session.pending, !pending.isCanceled { sendLoad(pending, receiver: receiver, on: session) }
             }
         case "LAUNCH_ERROR", "INVALID_REQUEST":
             if session.receiver == nil, reply.requestId == launchID || reply.isUnsolicited {

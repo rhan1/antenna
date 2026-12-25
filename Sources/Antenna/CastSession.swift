@@ -235,8 +235,7 @@ final class CastSession: ObservableObject {
         sentURL = result.url
         switch destination {
         case .chromecast(let device):
-            // The sender reuses this receiver's live session, or reconnects if
-            // a canceled initial LOAD closed it before the channel switch.
+            // The sender reuses this receiver's session, also one that is still starting.
             try await client.cast(to: device, media: media)
         case .airPlay:
             loadedURLs.append(result.url.absoluteString)
