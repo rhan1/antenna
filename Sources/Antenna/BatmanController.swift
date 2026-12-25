@@ -94,7 +94,9 @@ final class BatmanController: NSObject {
     private var isSleeping = false
     var isNetworkAvailable: Bool { networkAvailable && !isSleeping }
     private var networkReloadWork: DispatchWorkItem?
+    private var emptyTileRetryWork: DispatchWorkItem?
     private var lastNetworkReloadAt: TimeInterval?
+    static let emptyTileRetryDelay: TimeInterval = 5
     private var sleepObserver: NSObjectProtocol?
     private var wakeObserver: NSObjectProtocol?
     var makeTranscriber: (String) async -> BatmanTranscribing? = { _ in nil }
@@ -204,6 +206,9 @@ final class BatmanController: NSObject {
             tile.reload()
             tile.peakBitrate = governor.cap(for: tile.index)
         }
+        if tiles.contains(where: { $0.channel == nil }) {
+            resolveLineup()
+        }
         applyAudio()
         updateTranscription()
     }
@@ -299,6 +304,7 @@ final class BatmanController: NSObject {
         sessionGeneration += 1
         resolutionGeneration += 1
         resolutionTask?.cancel(); resolutionTask = nil
+        emptyTileRetryWork?.cancel(); emptyTileRetryWork = nil
         networkReloadWork?.cancel(); networkReloadWork = nil
         replacementTasks.values.forEach { $0.cancel() }; replacementTasks = [:]
         governorTimer?.invalidate(); governorTimer = nil
@@ -405,6 +411,7 @@ final class BatmanController: NSObject {
 
     private func resolveLineup() {
         replacementTasks.values.forEach { $0.cancel() }; replacementTasks = [:]
+        emptyTileRetryWork?.cancel(); emptyTileRetryWork = nil
         resolutionTask?.cancel()
         resolutionGeneration += 1
         let generation = resolutionGeneration
@@ -426,24 +433,26 @@ final class BatmanController: NSObject {
             }
             guard !Task.isCancelled, isActive, generation == resolutionGeneration else { return }
             let ids = Set(BatmanLineup.defaultEntries.map(\.id) + Array(model.prefs.batmanOverrides.values))
-            var probes: [(String, StreamSource)] = []
-            for id in ids.sorted() where playableCache[id] == nil {
-                if let channel = model.channel(id: id),
-                   let stream = MPVEnginePolicy.streams(for: channel, mpvAvailable: false).first { probes.append((id, stream)) }
-            }
-            let session = liveSession
-            await withTaskGroup(of: (String, LiveStatus).self) { group in
-                var next = 0
-                func enqueue() {
-                    let (id, stream) = probes[next]
-                    next += 1
-                    group.addTask { (id, await Self.checkLive(stream, session: session)) }
+            if isNetworkAvailable {
+                var probes: [(String, StreamSource)] = []
+                for id in ids.sorted() where playableCache[id] == nil {
+                    if let channel = model.channel(id: id),
+                       let stream = MPVEnginePolicy.streams(for: channel, mpvAvailable: false).first { probes.append((id, stream)) }
                 }
-                for _ in 0..<min(12, probes.count) { enqueue() }
-                while let (id, playable) = await group.next() {
-                    if Task.isCancelled { group.cancelAll(); break }
-                    self.playableCache[id] = playable
-                    if next < probes.count { enqueue() }
+                let session = liveSession
+                await withTaskGroup(of: (String, LiveStatus?).self) { group in
+                    var next = 0
+                    func enqueue() {
+                        let (id, stream) = probes[next]
+                        next += 1
+                        group.addTask { (id, await Self.checkLive(stream, session: session)) }
+                    }
+                    for _ in 0..<min(12, probes.count) { enqueue() }
+                    while let (id, playable) = await group.next() {
+                        if Task.isCancelled { group.cancelAll(); break }
+                        if let playable { self.playableCache[id] = playable }
+                        if next < probes.count { enqueue() }
+                    }
                 }
             }
             guard !Task.isCancelled, isActive, generation == resolutionGeneration else { return }
@@ -473,21 +482,33 @@ final class BatmanController: NSObject {
                 }
             }
             for tile in tiles where !assigned.contains(tile.index) { tile.markUnavailable() }
+            if assigned.count < tiles.count,
+               ids.contains(where: { self.playableCache[$0] == nil || self.model.channel(id: $0) == nil }) {
+                let work = DispatchWorkItem { [weak self] in
+                    MainActor.assumeIsolated {
+                        guard let self, self.isActive, generation == self.resolutionGeneration else { return }
+                        self.emptyTileRetryWork = nil
+                        self.resolveLineup()
+                    }
+                }
+                emptyTileRetryWork = work
+                runLater(Self.emptyTileRetryDelay, work)
+            }
             applyAudio()
             updateTranscription()
         }
     }
 
-    nonisolated private static func checkLive(_ stream: StreamSource, session: URLSession) async -> LiveStatus {
+    nonisolated private static func checkLive(_ stream: StreamSource, session: URLSession) async -> LiveStatus? {
         var request = URLRequest(url: stream.url, timeoutInterval: 4)
         request.httpMethod = "GET"
         request.allHTTPHeaderFields = stream.httpHeaders
         do {
             let (data, response) = try await session.data(for: request)
-            guard let response = response as? HTTPURLResponse else { return .dead }
+            guard let response = response as? HTTPURLResponse else { return nil }
             if [401, 403, 451].contains(response.statusCode) { return .blocked(response.statusCode) }
             return (200..<300).contains(response.statusCode) && AvailabilityPolicy.isValidPlaylist(data) ? .ok : .dead
-        } catch { return .dead }
+        } catch { return nil }
     }
 
     private func canRoute(_ channel: Channel) -> Bool {
@@ -543,6 +564,7 @@ final class BatmanController: NSObject {
         replacementTasks[index] = Task { [weak self] in
             guard let self else { return }
             defer { if sessionGeneration == generation, resolutionGeneration == resolution { replacementTasks[index] = nil } }
+            var sawServerAnswer = false
             for entry in entries {
                 guard !Task.isCancelled, isActive, isNetworkAvailable, sessionGeneration == generation,
                       resolutionGeneration == resolution, tiles.indices.contains(index), tiles[index].channel?.id == old.id else { return }
@@ -555,6 +577,8 @@ final class BatmanController: NSObject {
                 // Another slot, a manual lineup change, or a network drop may have happened while probing.
                 guard !Task.isCancelled, isActive, isNetworkAvailable, sessionGeneration == generation,
                       resolutionGeneration == resolution, tiles.indices.contains(index), tiles[index].channel?.id == old.id else { return }
+                guard let live else { continue }
+                sawServerAnswer = true
                 playableCache[entry.id] = live
                 guard isPlayable(channel), !failedIDs.contains(where: { BatmanLineup.sameChannel($0, entry.id) }),
                       !tiles.contains(where: { $0.index != index && BatmanLineup.sameChannel($0.channel?.id ?? "", entry.id) }) else { continue }
@@ -571,8 +595,10 @@ final class BatmanController: NSObject {
             }
             guard !Task.isCancelled, isActive, isNetworkAvailable, tiles.indices.contains(index),
                   tiles[index].channel?.id == old.id else { return }
-            failedIDs.insert(old.id)
-            sessionOverrides.removeValue(forKey: index)
+            if sawServerAnswer || entries.isEmpty {
+                failedIDs.insert(old.id)
+                sessionOverrides.removeValue(forKey: index)
+            }
             tiles[index].markUnavailable()
         }
     }
@@ -740,7 +766,7 @@ final class BatmanController: NSObject {
 
     @objc private func captionsItem(_ sender: Any?) { toggleCaptions() }
     @objc private func resetLineup(_ sender: Any?) {
-        sessionOverrides = [:]; failedIDs = []
+        sessionOverrides = [:]; failedIDs = []; playableCache = [:]
         model.prefs.batmanOverrides = [:]; resolveLineup()
     }
     @objc private func replaceChannel(_ sender: NSMenuItem) { showQuickSwitch(for: sender.tag) }

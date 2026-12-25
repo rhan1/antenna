@@ -404,4 +404,71 @@ final class BatmanWallAppTests: XCTestCase {
         XCTAssertTrue(reloaded, "wake did not reload tile 0")
         XCTAssertEqual(ctrl.tiles.map { $0.channel?.id ?? "" }, initialIDs)
     }
+
+    func testWallOpenedWithoutInternetRecoversOnRetryAndNetworkReturn() async throws {
+        let hls = try await ControllableHLS.start(copying: server)
+        ctrlServer = hls
+        Offscreen.size = CGSize(width: 600, height: 400) // 4 tiles: US, MX, BR, UK
+        let channels = defaultCatalog { [hls.url($0)] }
+        let expected = ["CNNInternational.us@NorthAmerica", "ImagenTV.mx@SD", "RecordNews.br@SD", "BBCNews.uk@NorthAmerica"]
+
+        // Part A: wall opens while server drops connections (no answer); periodic retry brings tiles up.
+        hls.offline = true
+        let (_, ctrl, _) = makeController(channels: channels, useFakeClock: true, monitor: sandbox.network)
+        ctrl.enter()
+        let initiallyEmpty = await waitUntil(10) {
+            ctrl.tiles.count == 4 && ctrl.tiles.allSatisfy { $0.unavailable && $0.channel == nil }
+        }
+        XCTAssertTrue(initiallyEmpty, "tiles should start unavailable when opened offline")
+
+        hls.offline = false
+        sandbox.clock.advance(by: 5)
+        let recoveredByTimer = await waitUntil(10) {
+            ctrl.tiles.allSatisfy { !$0.unavailable && $0.channel != nil }
+                && ctrl.tiles[0].player.timeControlStatus == .playing
+        }
+        XCTAssertTrue(recoveredByTimer, "empty tiles did not re-check and recover when internet came back: \(ctrl.tiles.map { ($0.channel?.id ?? "nil", $0.unavailable) })")
+        XCTAssertEqual(ctrl.tiles.map { $0.channel?.id ?? "" }, expected)
+        ctrl.exit("end part A")
+
+        // Part B: network starts down at wall open, then returns -> tiles resolve and play.
+        hls.offline = true
+        let (_, ctrl2, _) = makeController(channels: channels, useFakeClock: true, monitor: sandbox.network)
+        await sandbox.network.push(FakeNetworkPath.down)
+        ctrl2.enter()
+        let emptyWhileDown = await waitUntil(10) {
+            ctrl2.tiles.count == 4 && ctrl2.tiles.allSatisfy { $0.unavailable && $0.channel == nil }
+        }
+        XCTAssertTrue(emptyWhileDown)
+
+        hls.offline = false
+        await sandbox.network.push(FakeNetworkPath.wifi)
+        sandbox.clock.advance(by: FeedRecoveryPolicy.settleDelay)
+        let recoveredByNetwork = await waitUntil(10) {
+            ctrl2.tiles.allSatisfy { !$0.unavailable && $0.channel != nil }
+                && ctrl2.tiles[0].player.timeControlStatus == .playing
+        }
+        XCTAssertTrue(recoveredByNetwork, "wall opened while network down did not recover when network returned")
+        XCTAssertEqual(ctrl2.tiles.map { $0.channel?.id ?? "" }, expected)
+        ctrl2.exit("end part B")
+
+        // Part C: Reset Lineup clears cached dead probe results so recovered channels come back.
+        hls.setHTTPError("CNNInternational.us@NorthAmerica", code: 503)
+        let (_, ctrl3, _) = makeController(channels: channels, useFakeClock: true, monitor: sandbox.network)
+        ctrl3.enter()
+        let fallbackLoaded = await waitUntil(10) {
+            ctrl3.tiles.count == 4 && ctrl3.tiles[0].channel?.id == "CNNInternational.us@Europe"
+        }
+        XCTAssertTrue(fallbackLoaded, "expected fallback US channel while primary returned 503, got \(ctrl3.tiles.first?.channel?.id ?? "nil")")
+
+        hls.setHTTPError("CNNInternational.us@NorthAmerica", code: nil)
+        let menu = try XCTUnwrap(ctrl3.tiles[0].contextMenu?())
+        let resetItem = try XCTUnwrap(menu.item(withTitle: "Reset Lineup"))
+        let action = try XCTUnwrap(resetItem.action)
+        _ = (resetItem.target as AnyObject?)?.perform(action, with: resetItem)
+        let resetRecovered = await waitUntil(10) {
+            ctrl3.tiles[0].channel?.id == "CNNInternational.us@NorthAmerica"
+        }
+        XCTAssertTrue(resetRecovered, "Reset Lineup did not clear cached dead probe status: got \(ctrl3.tiles[0].channel?.id ?? "nil")")
+    }
 }
