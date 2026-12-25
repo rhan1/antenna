@@ -122,6 +122,15 @@ class AntennaViewModelTest {
         assertEquals("test", model.prefs.recents.recents.value.first())
     }
 
+    // tablet-14
+    @Test fun aChannelStillLoadingAfterThreeSecondsSaysSo() {
+        model.start(); network.push(wifi); model.play(channel)
+        pass(2); assertFalse(model.showLoading.value)
+        pass(2); assertTrue("Loading after 3 s", model.showLoading.value)
+        engine.pictureArrives(); pass(2)
+        assertFalse(model.showLoading.value)
+    }
+
     // tablet-23
     @Test fun theAutomaticReloadKeepsTheSofterPictureAndAPickDoesNot() {
         playing()

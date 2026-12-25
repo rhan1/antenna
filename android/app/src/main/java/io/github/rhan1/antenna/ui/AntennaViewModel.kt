@@ -45,6 +45,8 @@ class AntennaViewModel @JvmOverloads constructor(application: Application, priva
     private val recovery = FeedRecoveryPolicy()
     private val mutableShowReload = MutableStateFlow(false)
     val showReload = mutableShowReload.asStateFlow()
+    private val mutableShowLoading = MutableStateFlow(false)
+    val showLoading = mutableShowLoading.asStateFlow()
     private var recoveryJob: Job? = null
     private var pendingReload: Job? = null
     private var sampledPosition: Long? = null
@@ -72,6 +74,7 @@ class AntennaViewModel @JvmOverloads constructor(application: Application, priva
         pendingReload?.cancel(); pendingReload = null
         sampledPosition = null
         mutableShowReload.value = false
+        mutableShowLoading.value = false
         recovery.observe(FeedPhase.IDLE, false, parts.now())
     }
 
@@ -89,6 +92,7 @@ class AntennaViewModel @JvmOverloads constructor(application: Application, priva
         val now = parts.now()
         perform(recovery.observe(phase, advancing, now))
         mutableShowReload.value = recovery.showsButton(now)
+        mutableShowLoading.value = recovery.showsLoading(now)
     }
 
     private fun perform(actions: List<FeedRecoveryPolicy.Action>) {
@@ -112,6 +116,7 @@ class AntennaViewModel @JvmOverloads constructor(application: Application, priva
         recovery.channelStarted()
         sampledPosition = null
         mutableShowReload.value = false
+        mutableShowLoading.value = false
         if (started && !released && !wallOpen) player.play(channel)
     }
 
@@ -169,6 +174,7 @@ class AntennaViewModel @JvmOverloads constructor(application: Application, priva
         recovery.channelStarted()
         sampledPosition = null
         mutableShowReload.value = false
+        mutableShowLoading.value = false
         mutableCurrent.value = channel
         if (started && !released && !wallOpen) player.play(channel)
     }

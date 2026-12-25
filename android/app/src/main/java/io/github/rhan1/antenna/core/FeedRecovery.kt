@@ -15,6 +15,7 @@ class FeedRecoveryPolicy {
         const val debounce = 5_000L
         const val stallReloadAfter = 8_000L
         const val buttonAfter = 3_000L
+        const val loadingAfter = 3_000L
         const val healthyAfter = 10_000L
     }
 
@@ -23,11 +24,13 @@ class FeedRecoveryPolicy {
     private var lastPathReload: Long? = null
     private var deadSince: Long? = null
     private var healthySince: Long? = null
+    private var loadingSince: Long? = null
     private var autoReloadUsed = false
     private var failedAfterAuto = false
 
     fun channelStarted() {
         clearDead()
+        loadingSince = null
         autoReloadUsed = false
         failedAfterAuto = false
     }
@@ -45,6 +48,7 @@ class FeedRecoveryPolicy {
     fun observe(phase: FeedPhase, advancing: Boolean, nowMs: Long): List<Action> {
         if (this.phase == FeedPhase.PAUSED && phase != FeedPhase.PAUSED) clearDead()
         this.phase = phase
+        loadingSince = if (phase == FeedPhase.LOADING) loadingSince ?: nowMs else null
         when (phase) {
             FeedPhase.PLAYING -> if (advancing) {
                 deadSince = null
@@ -96,6 +100,12 @@ class FeedRecoveryPolicy {
         if (last != null && nowMs - last < debounce) return emptyList()
         lastPathReload = nowMs
         return listOf(Action(settleDelay))
+    }
+
+    /** The stopped feed's own words win while a failed automatic reload is still being reported. */
+    fun showsLoading(nowMs: Long): Boolean {
+        val since = loadingSince ?: return false
+        return !showsButton(nowMs) && nowMs - since >= loadingAfter
     }
 
     fun showsButton(nowMs: Long): Boolean {
