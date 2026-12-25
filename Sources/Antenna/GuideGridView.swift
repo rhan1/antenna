@@ -1,6 +1,32 @@
 import AntennaCore
 import AppKit
 import Combine
+import SwiftUI
+
+struct EmptyGuideView: View {
+    let favoritesOnly: Bool
+    let hidden: Int
+    let clear: () -> Void
+
+    var headline: String { favoritesOnly ? "No favorites yet" : "No channels match" }
+    var detail: String? { !favoritesOnly && hidden > 0 ? "\(hidden) hidden as unavailable" : nil }
+
+    var body: some View {
+        VStack(spacing: 8) {
+            VStack(spacing: 3) {
+                Text(headline)
+                if let detail {
+                    Text(detail)
+                }
+            }
+            .font(.system(size: 13))
+            .foregroundStyle(Color(nsColor: .secondaryLabelColor))
+            Button(action: clear) { Text("Clear filters").chrome(.filter) }
+                .chromeButton()
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
 
 /// The program grid: one row per channel, a 30-minute time axis, a red "now" line.
 /// Fully virtualized — it draws only the rows and programs inside the visible rect and scrolls by offset,
@@ -124,8 +150,36 @@ final class GuideGridView: NSView {
         return first..<max(first, last)
     }
 
+    private var emptyHost: NSHostingView<EmptyGuideView>?
+    private var emptyState: (favoritesOnly: Bool, hidden: Int)?
+
+    private func updateEmptyState() {
+        guard guide.isEmptyResult else {
+            emptyHost?.removeFromSuperview()
+            emptyHost = nil
+            emptyState = nil
+            return
+        }
+        let next = (favoritesOnly: guide.isEmptyFavorites, hidden: guide.hiddenCount)
+        if emptyHost != nil, let current = emptyState, current == next { return }
+        let view = EmptyGuideView(favoritesOnly: next.favoritesOnly, hidden: next.hidden) { [weak guide] in
+            guide?.clearFilters()
+        }
+        if let emptyHost {
+            emptyHost.rootView = view
+        } else {
+            let host = NSHostingView(rootView: view)
+            host.frame = NSRect(x: 0, y: Self.headerHeight, width: bounds.width, height: viewportHeight)
+            addSubview(host)
+            emptyHost = host
+        }
+        emptyState = next
+        needsLayout = true
+    }
+
     override func layout() {
         super.layout()
+        emptyHost?.frame = NSRect(x: 0, y: Self.headerHeight, width: bounds.width, height: viewportHeight)
         let w: CGFloat = 12
         vScroller.frame = NSRect(x: bounds.width - w, y: Self.headerHeight, width: w, height: viewportHeight)
         hScroller.frame = NSRect(x: Self.channelColumnWidth, y: bounds.height - w, width: viewportWidth - w, height: w)
@@ -161,6 +215,7 @@ final class GuideGridView: NSView {
         let hidden = guide.hiddenCount
         headerTitle = Self.headerTitle(shown: guide.filteredRows.count - hidden, hidden: hidden)
         keyboardRow = held.flatMap { id in rows.firstIndex { $0.id == id } }
+        updateEmptyState()
         clampOffset()
         needsDisplay = true
         scheduleIdleWork()
@@ -174,8 +229,8 @@ final class GuideGridView: NSView {
 
     private func updateScrollers() {
         let m = maxOffset
-        vScroller.isHidden = !guide.emptyText.isEmpty || m.y <= 0
-        hScroller.isHidden = !guide.emptyText.isEmpty || m.x <= 0
+        vScroller.isHidden = guide.isEmptyResult || m.y <= 0
+        hScroller.isHidden = guide.isEmptyResult || m.x <= 0
         if contentHeight > 0 { vScroller.knobProportion = min(1, viewportHeight / contentHeight) }
         vScroller.doubleValue = m.y > 0 ? Double(offset.y / m.y) : 0
         if contentWidth > 0 { hScroller.knobProportion = min(1, viewportWidth / contentWidth) }
@@ -306,14 +361,6 @@ final class GuideGridView: NSView {
     static let separator = NSColor(white: 1, alpha: 0.07)
 
     override func draw(_ dirtyRect: NSRect) {
-        if !guide.emptyText.isEmpty {
-            Self.background.setFill(); bounds.fill()
-            let attrs: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 14), .foregroundColor: NSColor.secondaryLabelColor]
-            let text = guide.emptyText as NSString
-            let size = text.size(withAttributes: attrs)
-            text.draw(at: NSPoint(x: (bounds.width - size.width) / 2, y: (bounds.height - size.height) / 2), withAttributes: attrs)
-            return
-        }
         // AppKit can hand this view a dirty rect (and context) larger than its bounds; never paint outside them,
         // or the fill covers the sibling picture, header and filter row.
         NSBezierPath(rect: bounds).addClip()

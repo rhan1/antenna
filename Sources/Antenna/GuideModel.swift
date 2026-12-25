@@ -320,7 +320,17 @@ final class GuideModel: ObservableObject {
         qualityWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + max(0, 1 - Date().timeIntervalSince(lastQualityPriority)), execute: work)
     }
-    var emptyText: String { rows.isEmpty ? QualityTier(lines: filter.minQualityLines).emptyText(category: filter.category != nil) : "" }
+    var isEmptyResult: Bool { rows.isEmpty && !app.catalog.channels.isEmpty }
+    var isEmptyFavorites: Bool { filter == DirectoryFilter(favoritesOnly: true) && filteredRows.isEmpty }
+    var emptyText: String {
+        guard isEmptyResult else { return "" }
+        return isEmptyFavorites ? "No favorites yet" : "No channels match"
+    }
+    func clearFilters() {
+        let hadFilter = filter != DirectoryFilter()
+        if hadFilter { filter = DirectoryFilter() }
+        if (!hadFilter || rows.isEmpty) && hideUnavailable { setHideUnavailable(false) }
+    }
     func qualityLines(_ c: Channel) -> Int { effectiveLines(c, verified: app.availability.verifiedLines(for: c)) }
     func qualityText(_ c: Channel) -> String? { let lines = qualityLines(c); return lines > 0 ? "\(lines)p" : nil }
 
