@@ -39,6 +39,11 @@ struct CountryPickerPill: View {
         CountryMatcher.rank(guide.countryOptions, query: query)
     }
 
+    /// What the arrows and Return walk through; nil is All Countries, listed while nothing is typed.
+    private var choices: [String?] {
+        (query.isEmpty ? [nil] : []) + matches.map { $0.code }
+    }
+
     private func pick(_ code: String?) {
         guide.filter.country = code
         guide.filter.subdivision = nil
@@ -47,6 +52,7 @@ struct CountryPickerPill: View {
 
     private var panel: some View {
         let rows = matches
+        let lit = choices.indices.contains(highlighted) ? choices[highlighted] : nil
         return VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
                 Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
@@ -54,9 +60,9 @@ struct CountryPickerPill: View {
                     .textFieldStyle(.plain)
                     .font(.system(size: 13))
                     .focused($fieldFocused)
-                    .onSubmit { if rows.indices.contains(highlighted) { pick(rows[highlighted].code) } }
+                    .onSubmit { if choices.indices.contains(highlighted) { pick(choices[highlighted]) } }
                     .onChange(of: query) { _, _ in highlighted = 0 }
-                    .onKeyPress(.downArrow) { highlighted = min(highlighted + 1, max(rows.count - 1, 0)); return .handled }
+                    .onKeyPress(.downArrow) { highlighted = min(highlighted + 1, max(choices.count - 1, 0)); return .handled }
                     .onKeyPress(.upArrow) { highlighted = max(highlighted - 1, 0); return .handled }
             }
             .padding(.horizontal, 8).padding(.vertical, 6)
@@ -65,11 +71,12 @@ struct CountryPickerPill: View {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0) {
                         if query.isEmpty {
-                            row(label: "All Countries", selected: guide.filter.country == nil, highlighted: false) { pick(nil) }
+                            row(label: "All Countries", selected: guide.filter.country == nil, highlighted: highlighted == 0) { pick(nil) }
+                                .id("all")
                             Divider().padding(.vertical, 3)
                         }
-                        ForEach(Array(rows.enumerated()), id: \.element.code) { i, c in
-                            row(label: "\(c.flag) \(c.name) (\(c.count))", selected: guide.filter.country == c.code, highlighted: i == highlighted) { pick(c.code) }
+                        ForEach(rows, id: \.code) { c in
+                            row(label: "\(c.flag) \(c.name) (\(c.count))", selected: guide.filter.country == c.code, highlighted: c.code == lit) { pick(c.code) }
                                 .id(c.code)
                         }
                         if rows.isEmpty {
@@ -77,7 +84,7 @@ struct CountryPickerPill: View {
                         }
                     }
                 }
-                .onChange(of: highlighted) { _, i in if rows.indices.contains(i) { proxy.scrollTo(rows[i].code) } }
+                .onChange(of: highlighted) { _, i in if choices.indices.contains(i) { proxy.scrollTo(choices[i] ?? "all") } }
             }
         }
         .padding(10)
