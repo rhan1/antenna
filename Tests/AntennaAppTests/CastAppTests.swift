@@ -258,4 +258,45 @@ final class CastAppTests: XCTestCase {
         XCTAssertEqual(model.casting.notice, "This channel has no version a TV can play")
         XCTAssertFalse(macIsQuiet(model))
     }
+
+    // cast-10
+    func testNetworkChangeJustBeforeACastStartsNothingOnTheMac() async {
+        let model = sandbox.makeModel()
+        model.play(testChannel("one", server.url("one")))
+        let watching = await waitUntil(10) { model.playerController.phase == .playing(stream: 0) }
+        XCTAssertTrue(watching, "\(model.playerController.phase)")
+        await sandbox.network.push(FakeNetworkPath.wifi)
+        await sandbox.network.push(FakeNetworkPath.vpn)
+        XCTAssertEqual(sandbox.clock.pending, 1, "the reload for the new network waits")
+
+        model.casting.cast(to: tv.device)
+        sandbox.clock.advance(by: 2)
+        XCTAssertTrue(macIsQuiet(model), "\(model.playerController.phase)")
+        let playing = await waitUntil(15) { model.casting.state == "playing" }
+        XCTAssertTrue(playing, "\(model.casting.state) \(model.casting.errors)")
+        // The network changes once more while the TV plays.
+        await sandbox.network.push(FakeNetworkPath.wifi)
+        sandbox.clock.advance(by: 10)
+        XCTAssertTrue(macIsQuiet(model), "\(model.playerController.phase)")
+        XCTAssertEqual(tv.loads, ["one"])
+    }
+
+    // cast-10: whatever starts the Mac's second player during a cast, it stays silent.
+    func testSecondPlayerStaysMutedDuringACast() async throws {
+        try XCTSkipUnless(MPVEngine.isAvailable, "this build has no second player")
+        let model = sandbox.makeModel()
+        (model.playerController.selfTest, model.muted) = (false, false) // the test video has no sound
+        let channel = Channel(id: "tv", name: "Test tv", streams: [
+            StreamSource(url: server.fourKURL("tv-4k"), quality: "2160p"), StreamSource(url: server.url("tv-1080"), quality: "1080p")])
+        await cast(channel, model: model)
+        model.playerController.reload()
+        let started = await waitUntil(10) { model.playerController.engineName == "mpv" && model.playerController.isPlaying }
+        XCTAssertTrue(started, "\(model.playerController.engineName) \(model.playerController.phase)")
+        XCTAssertTrue(model.playerController.isActiveEngineMuted)
+
+        model.casting.stop()
+        let back = await waitUntil(10) { model.playerController.engineName == "mpv" && model.playerController.isPlaying }
+        XCTAssertTrue(back, "\(model.playerController.phase)")
+        XCTAssertFalse(model.playerController.isActiveEngineMuted, "after Stop the Mac has its sound back")
+    }
 }

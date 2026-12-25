@@ -280,9 +280,9 @@ final class PlayerController: ObservableObject {
 
     /// Cancel all retries and frame production without discarding the current channel or region provider.
     func suspendForCasting() {
+        pendingReload?.cancel(); pendingReload = nil
         apply(machine.handle(.stop))
-        player.isMuted = true
-        mpvEngine?.setAudio(muted: true, volume: 0)
+        setAudio(muted: true, volume: audioVolume)
     }
 
     // MARK: - State machine plumbing
