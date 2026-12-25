@@ -34,28 +34,7 @@ import io.github.rhan1.antenna.routing.normalizedCountryCode
 import io.github.rhan1.antenna.routing.validate
 import kotlinx.coroutines.launch
 
-internal const val APPROVED_SETTINGS_LOGIN_TEXT = true
-internal const val INCOMPLETE_LOGIN = "Enter both the username and the password."
-internal const val APPROVED_CUSTOM_PROXY_TEXT = true
 internal val SUPPORTED_PROXY_SCHEMES: List<ProxyScheme> = ProxyScheme.entries
-
-internal fun customProxyHint(
-    schemes: List<ProxyScheme> = SUPPORTED_PROXY_SCHEMES,
-    approvedText: Boolean = APPROVED_CUSTOM_PROXY_TEXT,
-): String {
-    if (!approvedText) return "One HTTP or HTTPS proxy per country. SOCKS proxies are not supported."
-    val names = schemes.map { it.name }
-    val list = when (names.size) {
-        0 -> ""
-        1 -> names[0]
-        else -> names.dropLast(1).joinToString(", ") + " or " + names.last()
-    }
-    return if (ProxyScheme.SOCKS5 in schemes) {
-        "One $list proxy per country."
-    } else {
-        "One $list proxy per country. SOCKS proxies are not supported."
-    }
-}
 
 internal class RoutingSettingsController(private val router: AppStreamRouter) {
     private val initial = router.store.settings.value
@@ -131,10 +110,10 @@ internal class RoutingSettingsController(private val router: AppStreamRouter) {
         }
     }
 
-    fun save(showApprovedMessages: Boolean = APPROVED_SETTINGS_LOGIN_TEXT): Boolean {
+    fun save(): Boolean {
         val error = validationError()
         if (error != null) {
-            status = if (showApprovedMessages) error else ""
+            status = error
             return false
         }
         val normalizedRows = if (provider == ProviderKind.CUSTOM) {
@@ -154,7 +133,7 @@ internal class RoutingSettingsController(private val router: AppStreamRouter) {
 
     private fun validationError(): String? {
         if (provider == ProviderKind.NORD) {
-            if (nordUsername.isBlank() || nordPassword.isBlank()) return INCOMPLETE_LOGIN
+            if (nordUsername.isBlank() || nordPassword.isBlank()) return "Enter both the username and the password."
         }
         if (provider == ProviderKind.CUSTOM) {
             val seenCountries = HashSet<String>(customRows.size)
@@ -215,7 +194,7 @@ internal fun Settings(spec: Spec, router: AppStreamRouter, onClose: () -> Unit) 
                         }
                     }
                     ProviderKind.CUSTOM -> {
-                        Text(customProxyHint(), color = AntennaColors.secondaryLabel, fontSize = spec.t(13f))
+                        Text("One HTTP, HTTPS or SOCKS5 proxy per country.", color = AntennaColors.secondaryLabel, fontSize = spec.t(13f))
                         controller.customRows.forEachIndexed { index, row ->
                             key(index) {
                                 SettingsGroup(spec, "PROXY ${index + 1}") {

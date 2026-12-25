@@ -64,13 +64,13 @@ class SettingsControllerTest {
         controller.selectProvider(ProviderKind.NORD)
 
         assertFalse("empty login must not save", controller.save())
-        assertEquals(INCOMPLETE_LOGIN, controller.status)
+        assertEquals("Enter both the username and the password.", controller.status)
         assertEquals(ProviderKind.NONE, s.settings.value.provider)
         assertEquals(0, box.writes)
 
         controller.nordUsername = "user-example"
         assertFalse("half-filled login must not save", controller.save())
-        assertEquals(INCOMPLETE_LOGIN, controller.status)
+        assertEquals("Enter both the username and the password.", controller.status)
         assertEquals(ProviderKind.NONE, s.settings.value.provider)
         assertEquals(0, box.writes)
 
