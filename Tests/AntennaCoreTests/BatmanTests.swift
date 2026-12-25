@@ -100,12 +100,31 @@ final class BatmanTests: XCTestCase {
         XCTAssertEqual(Set(full.map { $0.id.components(separatedBy: "@")[0] }).count, full.count)
     }
 
+    func testIsolatedStallsNeverLowerAnotherTile() {
+        let start = Date(timeIntervalSince1970: 1000)
+        var governor = BandwidthGovernor(tileCount: 20)
+        for step in 0..<4 {
+            XCTAssertEqual(governor.noteStall(2, at: start.addingTimeInterval(Double(step * 4))), [2])
+        }
+        XCTAssertEqual(governor.noteStall(2, at: start.addingTimeInterval(16)), [])
+        XCTAssertEqual(governor.cap(for: 2), 600_000)
+        XCTAssertEqual(governor.levels.filter { $0 > 0 }.count, 1)
+        XCTAssertEqual(governor.noteStall(5, at: start.addingTimeInterval(20)), [19])
+        XCTAssertEqual(governor.noteStall(5, at: start.addingTimeInterval(76)), [5])
+        governor.resize(tileCount: 4)
+        governor.resize(tileCount: 20)
+        XCTAssertEqual(governor.noteStall(1, at: start.addingTimeInterval(80)), [1])
+        governor.exempt = 1
+        XCTAssertEqual(governor.noteStall(1, at: start.addingTimeInterval(84)), [])
+        XCTAssertEqual(governor.cap(for: 1), 0)
+    }
+
     func testGovernor() {
         let start = Date(timeIntervalSince1970: 1000)
         var governor = BandwidthGovernor(tileCount: 4)
         governor.noteFocus(0, at: start)
         governor.noteFocus(1, at: start.addingTimeInterval(1))
-        XCTAssertEqual(governor.noteStall(0, at: start), [3])
+        XCTAssertEqual(governor.noteStall(3, at: start), [3])
         XCTAssertEqual(governor.noteStall(0, at: start.addingTimeInterval(1)), [])
         XCTAssertEqual(governor.noteStall(0, at: start.addingTimeInterval(2)), [])
         XCTAssertEqual(governor.levels, [0, 0, 0, 1])

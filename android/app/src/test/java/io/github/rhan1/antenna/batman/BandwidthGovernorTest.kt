@@ -11,11 +11,11 @@ class BandwidthGovernorTest {
         governor.noteFocus(0, atMs = start)
         governor.noteFocus(1, atMs = start + 1_000L)
 
-        assertEquals(listOf(3), governor.noteStall(0, atMs = start))
+        assertEquals(listOf(3), governor.noteStall(3, atMs = start))
         assertEquals(emptyList<Int>(), governor.noteStall(0, atMs = start + 1_000L))
         assertEquals(emptyList<Int>(), governor.noteStall(0, atMs = start + 2_000L))
         assertEquals(listOf(0, 0, 0, 1), governor.levels)
-        assertEquals(listOf(3, 0, 0, 0), governor.stalls)
+        assertEquals(listOf(2, 0, 0, 1), governor.stalls)
         assertEquals(3_000_000L, governor.cap(3))
 
         governor.exempt = 3
@@ -52,8 +52,8 @@ class BandwidthGovernorTest {
         val governor = BandwidthGovernor(tileCount = 2)
         governor.noteFocus(0, atMs = start)
 
-        assertEquals(listOf(1), governor.noteStall(0, atMs = start))
-        assertEquals(listOf(1), governor.noteStall(0, atMs = start + 4_000L))
+        assertEquals(listOf(1), governor.noteStall(1, atMs = start))
+        assertEquals(listOf(1), governor.noteStall(1, atMs = start + 4_000L))
         assertEquals(listOf(0, 2), governor.levels)
         assertEquals(1_800_000L, governor.cap(1))
 
@@ -64,7 +64,7 @@ class BandwidthGovernorTest {
         assertEquals(3_000_000L, governor.cap(1))
 
         // Another stall resets the 60 s recovery clock.
-        assertEquals(listOf(1), governor.noteStall(0, atMs = start + 90_000L))
+        assertEquals(listOf(1), governor.noteStall(1, atMs = start + 90_000L))
         assertEquals(listOf(0, 2), governor.levels)
         assertEquals(emptyList<Int>(), governor.tick(nowMs = start + 149_999L))
 
@@ -83,8 +83,10 @@ class BandwidthGovernorTest {
         val governor = BandwidthGovernor(tileCount = 2)
         governor.noteFocus(0, atMs = start)
 
+        assertEquals(emptyList<Int>(), governor.noteStall(0, atMs = start))
+        assertEquals(listOf(0, 0), governor.levels)
         repeat(4) { step ->
-            assertEquals(listOf(1), governor.noteStall(0, atMs = start + step * 4_000L))
+            assertEquals(listOf(1), governor.noteStall(1, atMs = start + step * 4_000L))
         }
         assertEquals(listOf(0, 4), governor.levels)
         assertEquals(emptyList<Int>(), governor.noteStall(0, atMs = start + 16_000L))

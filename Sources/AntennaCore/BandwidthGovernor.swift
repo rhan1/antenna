@@ -14,6 +14,7 @@ public struct BandwidthGovernor: Sendable {
     private var focusTimes: [Date?]
     private var mostRecentFocus: Int?
     private var lastStall: Date?
+    private var recentStalls: [Int: Date] = [:]
     private var lastStepDown: Date?
     private var lastStepUp: Date?
 
@@ -34,8 +35,12 @@ public struct BandwidthGovernor: Sendable {
         guard levels.indices.contains(tile) else { return [] }
         stalls[tile] += 1
         lastStall = time
+        recentStalls[tile] = time
         if let lastStepDown, time.timeIntervalSince(lastStepDown) < Self.stepDownSpacing { return [] }
-        let candidates = levels.indices.filter { $0 != exempt && $0 != mostRecentFocus && levels[$0] < Self.ladder.count - 1 }
+        let shared = recentStalls.contains { $0.key != tile && time.timeIntervalSince($0.value) < Self.recoverySeconds }
+        let candidates = levels.indices.filter {
+            (shared || $0 == tile) && $0 != exempt && $0 != mostRecentFocus && levels[$0] < Self.ladder.count - 1
+        }
         let victim = candidates.min { a, b in
             switch (focusTimes[a], focusTimes[b]) {
             case (nil, nil): return a > b
@@ -67,6 +72,7 @@ public struct BandwidthGovernor: Sendable {
     public mutating func resize(tileCount: Int) {
         let count = max(0, tileCount)
         if count < levels.count {
+            recentStalls = recentStalls.filter { $0.key < count }
             levels.removeLast(levels.count - count)
             stalls.removeLast(stalls.count - count)
             focusTimes.removeLast(focusTimes.count - count)
