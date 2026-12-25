@@ -9,6 +9,9 @@ final class UnpluggedScreenAppTests: XCTestCase {
     func testUnpluggedScreenKeepsTheSizeAndTheRememberedPlace() throws {
         let sandbox = try AppSandbox()
         defer { sandbox.close() }
+        let usual = Offscreen.size // other tests leave a smaller virtual screen behind
+        Offscreen.size = CGSize(width: 1800, height: 1169)
+        defer { Offscreen.size = usual }
         let app = try sandbox.launchApp(channels: [testChannel("news", deadURL)], start: "news")
         let window = try XCTUnwrap(NSApp.windows.first { $0 is PlayerWindow && $0.delegate === app })
         let fullScreen = try XCTUnwrap(app.fullScreenController)
