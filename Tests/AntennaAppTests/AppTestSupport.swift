@@ -2,7 +2,8 @@
 //
 // - `AppSandbox`: a temporary data folder and defaults suite. `makeModel()` builds a muted AppModel with a fake
 //   network path; `launchApp(...)` runs the real AppDelegate launch, muted, its window outside every display.
-// - `FakeClock`: drives PlayerController's retries and reloads by hand. Its timers (20 s start, 15 s stall) stay real.
+// - `FakeClock`: drives PlayerController's retries and reloads by hand. Its timers (20 s start, 15 s stall) stay real
+//   unless a test sets `makeTimer`.
 // - `FakeNetworkPath`: pushes network changes. `LoopbackHLS`: a small video server on 127.0.0.1 that logs requests.
 // - `deadURL` refuses at once. `waitUntil` polls without blocking the main thread.
 //
@@ -125,6 +126,13 @@ final class FakeClock {
 
     func schedule(after delay: TimeInterval, _ item: DispatchWorkItem) { work.append((now + delay, item)) }
 
+    /// For `PlayerController.makeTimer`, in tests that need the start and stall timeouts on this clock too.
+    func makeTimer(_ delay: TimeInterval, _ block: @escaping @Sendable (Timer) -> Void) -> Timer {
+        let timer = Timer(timeInterval: delay, repeats: false, block: block)
+        schedule(after: delay, DispatchWorkItem { if timer.isValid { timer.fire() } })
+        return timer
+    }
+
     /// Moves time forward and runs what falls due, in order.
     func advance(by seconds: TimeInterval) {
         let end = now + seconds
@@ -161,6 +169,12 @@ final class LoopbackHLS: @unchecked Sendable {
     private let queue = DispatchQueue(label: "antenna.test-hls")
     private let lock = NSLock()
     private var log: [String] = []
+    private var dropped: Set<String> = []
+    private var short: Set<String> = []
+    private var hung: Set<String> = []
+    private var truncated: [String: @Sendable () -> Bool] = [:]
+    private var replaced: [String: Data] = [:]
+    private var heldConnections: [NWConnection] = []
 
     static func start() async throws -> LoopbackHLS {
         let server = try LoopbackHLS(files: await TestVideo.files())
@@ -185,7 +199,40 @@ final class LoopbackHLS: @unchecked Sendable {
     func url(_ name: String) -> URL { URL(string: "http://127.0.0.1:\(listener.port!.rawValue)/\(name)/index.m3u8")! }
     /// How often the playlist of `name` was asked for.
     func playlistRequests(_ name: String) -> Int { lock.withLock { log.filter { $0 == "/\(name)/index.m3u8" }.count } }
-    func stop() { listener.cancel() }
+    /// Close connections for `name` with no HTTP response, simulating a lost network.
+    func setDrop(_ name: String, _ on: Bool) { lock.withLock { if on { dropped.insert(name) } else { dropped.remove(name) } } }
+    /// Serve a 1-segment (2 s) playlist for `name` so playback starts and ends shortly after.
+    func setShort(_ name: String, _ on: Bool) { lock.withLock { if on { short.insert(name) } else { short.remove(name) } } }
+    /// Accept requests for `name` and never answer, simulating a socket orphaned by a VPN switch.
+    func setHang(_ name: String, _ on: Bool) { lock.withLock { if on { hung.insert(name) } else { hung.remove(name) } } }
+    /// Break off answers for `name` half way for as long as `condition` holds, simulating connections lost in transfer.
+    func setTruncate(_ name: String, while condition: @escaping @Sendable () -> Bool) { lock.withLock { truncated[name] = condition } }
+    /// Serve `name` as a 4K master playlist whose only video AVPlayer declines, so the second player opens it.
+    /// `localhost`, because the app never opens a rendition on a bare IP address.
+    func fourKURL(_ name: String) -> URL {
+        let master = "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=9000000,RESOLUTION=3840x2160,CODECS=\"hev1.2.4.L153.B0\"\nmedia.m3u8\n"
+        lock.withLock {
+            replaced["/\(name)/index.m3u8"] = Data(master.utf8)
+            replaced["/\(name)/media.m3u8"] = files["index.m3u8"]
+        }
+        return URL(string: "http://localhost:\(listener.port!.rawValue)/\(name)/index.m3u8")!
+    }
+    /// Give the video of `name` a codec no player knows.
+    func setUndecodable(_ name: String) {
+        var initial = files["init.mp4"]!
+        while let codec = initial.range(of: Data("avc1".utf8)) { initial.replaceSubrange(codec, with: Data("zzzz".utf8)) }
+        lock.withLock { replaced["/\(name)/init.mp4"] = initial }
+    }
+    /// The playlist of `name` arrives, its video sits on an address that refuses every connection.
+    func setUnreachableSegments(_ name: String) {
+        let playlist = "#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXTINF:2.0,\nhttp://127.0.0.1:1/a.ts\n#EXT-X-ENDLIST\n"
+        lock.withLock { replaced["/\(name)/media.m3u8"] = Data(playlist.utf8) }
+    }
+    func stop() {
+        let held = lock.withLock { let old = heldConnections; heldConnections.removeAll(); return old }
+        for connection in held { connection.cancel() }
+        listener.cancel()
+    }
 
     private func receive(_ connection: NWConnection, _ buffer: Data) {
         connection.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] data, _, done, error in
@@ -200,10 +247,18 @@ final class LoopbackHLS: @unchecked Sendable {
     private func answer(_ connection: NWConnection, _ request: String) {
         let lines = request.components(separatedBy: "\r\n")
         let path = lines[0].split(separator: " ").dropFirst().first.map(String.init) ?? "/"
-        lock.withLock { log.append(path) }
-        let name = path.split(separator: "/").last.map(String.init) ?? ""
+        let parts = path.split(separator: "/").map(String.init)
+        let stream = parts.first ?? ""
+        let name = parts.last ?? ""
+        let (isDropped, isShort, isHung) = lock.withLock { () -> (Bool, Bool, Bool) in
+            log.append(path)
+            return (dropped.contains(stream), short.contains(stream), hung.contains(stream))
+        }
+        if isDropped { connection.cancel(); return }
+        if isHung { lock.withLock { heldConnections.append(connection) }; return }
         var status = "404 Not Found", body = Data(), extra = ""
-        if let file = files[name] {
+        let file = lock.withLock { replaced[path] } ?? ((name == "index.m3u8" && isShort) ? files["short.m3u8"] : files[name])
+        if let file {
             (status, body) = ("200 OK", file)
             // AVPlayer may ask for parts of a file.
             if let range = lines.first(where: { $0.lowercased().hasPrefix("range: bytes=") }) {
@@ -219,6 +274,7 @@ final class LoopbackHLS: @unchecked Sendable {
         }
         let type = name.hasSuffix(".m3u8") ? "application/vnd.apple.mpegurl" : "video/mp4"
         let head = "HTTP/1.1 \(status)\r\nContent-Type: \(type)\r\nContent-Length: \(body.count)\r\nAccept-Ranges: bytes\r\n\(extra)Connection: close\r\n\r\n"
+        if let cut = lock.withLock({ truncated[stream] }), cut() { body = body.prefix(body.count / 2) }
         connection.send(content: Data(head.utf8) + body, completion: .contentProcessed { _ in connection.cancel() })
     }
 }
@@ -280,6 +336,8 @@ private enum TestVideo {
             playlist += "#EXTINF:\(segment).0,\ns\(index).m4s\n"
         }
         files["index.m3u8"] = Data((playlist + "#EXT-X-ENDLIST\n").utf8)
+        let shortPlaylist = "#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-TARGETDURATION:\(segment)\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXT-X-MAP:URI=\"init.mp4\"\n#EXTINF:\(segment).0,\ns0.m4s\n#EXT-X-ENDLIST\n"
+        files["short.m3u8"] = Data(shortPlaylist.utf8)
         return files
     }
 }

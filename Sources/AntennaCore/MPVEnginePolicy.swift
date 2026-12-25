@@ -132,19 +132,36 @@ public enum MPVEnginePolicy {
     }
 
     /// Rank only catalog-supplied streams; preserve their request metadata and stable ties.
-    public static func streams(for channel: Channel, mpvAvailable: Bool) -> [StreamSource] {
-        guard channel.id == Seed.firstLaunchChannelID else { return channel.streams }
-        func rank(_ stream: StreamSource) -> Int {
-            let properties = (stream.url.path + " " + (stream.quality ?? "")).lowercased()
-            let highResolution = stream.qualityLines >= 2160 ||
-                ["2160", "hevc", "h265", "h.265", "hev1", "hvc1"].contains { properties.contains($0) }
-            let h264 = ["h264", "h.264", "avc"].contains { properties.contains($0) } ||
-                (!highResolution && stream.qualityLines > 0 && stream.qualityLines <= 1080)
-            if mpvAvailable { return highResolution ? 0 : (h264 ? 1 : 2) }
-            return h264 ? 0 : (highResolution ? 2 : 1)
+    /// When stream availability is provided, working or unchecked links come first, then blocked, then offline.
+    public static func streams(for channel: Channel, mpvAvailable: Bool,
+                               availability: ((StreamSource) -> [StreamAvailability])? = nil) -> [StreamSource] {
+        let ordered: [StreamSource]
+        if channel.id == Seed.firstLaunchChannelID {
+            func rank(_ stream: StreamSource) -> Int {
+                let properties = (stream.url.path + " " + (stream.quality ?? "")).lowercased()
+                let highResolution = stream.qualityLines >= 2160 ||
+                    ["2160", "hevc", "h265", "h.265", "hev1", "hvc1"].contains { properties.contains($0) }
+                let h264 = ["h264", "h.264", "avc"].contains { properties.contains($0) } ||
+                    (!highResolution && stream.qualityLines > 0 && stream.qualityLines <= 1080)
+                if mpvAvailable { return highResolution ? 0 : (h264 ? 1 : 2) }
+                return h264 ? 0 : (highResolution ? 2 : 1)
+            }
+            ordered = channel.streams.enumerated().sorted {
+                let lhs = rank($0.element), rhs = rank($1.element)
+                return lhs == rhs ? $0.offset < $1.offset : lhs < rhs
+            }.map(\.element)
+        } else {
+            ordered = channel.streams
         }
-        return channel.streams.enumerated().sorted {
-            let lhs = rank($0.element), rhs = rank($1.element)
+        guard let availability else { return ordered }
+        func statusRank(_ stream: StreamSource) -> Int {
+            let statuses = availability(stream).map(\.status)
+            if statuses.isEmpty || statuses.contains(.ok) || statuses.contains(.unknown) { return 0 }
+            if statuses.contains(.blocked) { return 1 }
+            return 2
+        }
+        return ordered.enumerated().sorted {
+            let lhs = statusRank($0.element), rhs = statusRank($1.element)
             return lhs == rhs ? $0.offset < $1.offset : lhs < rhs
         }.map(\.element)
     }

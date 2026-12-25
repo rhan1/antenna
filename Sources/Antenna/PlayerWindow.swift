@@ -136,6 +136,7 @@ final class PlayerRootView: NSView {
         for v in [videoView, barHost, unavailableHost, castHost, muteButton] as [NSView] { addSubview(v) }
         barHost.alphaValue = 0
         unavailableHost.isHidden = true
+        videoView.onPictureChange = { [weak self] in self?.updateOverlays(animated: true) }
 
         model.objectWillChange.sink { [weak self] _ in
             DispatchQueue.main.async { self?.updateOverlays(animated: true) }
@@ -186,7 +187,9 @@ final class PlayerRootView: NSView {
         muteButton.isHidden = !HoverZone.showsMuteButton(pointerInside: pointerInside, muted: model.muted)
         castHost.isHidden = !model.casting.isActive && model.casting.notice == nil
         videoView.isHidden = model.casting.isActive
-        unavailableHost.isHidden = model.casting.isActive || model.casting.notice != nil || (!model.playerController.showsReloadButton && model.playerController.connectingCountry == nil)
+        unavailableHost.isHidden = model.casting.isActive || model.casting.notice != nil || (!model.playerController.showsReloadButton && !model.playerController.showsLoading && model.playerController.connectingCountry == nil)
+        let overPicture = videoView.showsPicture
+        if unavailableHost.rootView.overPicture != overPicture { unavailableHost.rootView.overPicture = overPicture }
         let safe = isPlayerFullScreen ? FullScreenLayout.safeRect(in: bounds, insets: fullScreenSafeInsets) : bounds
         let safePointer = pointer.map { CGPoint(x: $0.x - safe.minX, y: $0.y - safe.minY) }
         let wantBar = !isDocked && pointerInside && HoverZone.showsBar(at: safePointer, in: safe.size)
@@ -354,6 +357,10 @@ final class VideoView: NSView {
     private var link: CADisplayLink?
     private var offscreenTimer: Timer?
     private var engineObservation: AnyCancellable?
+    /// Called when a picture appears or goes away.
+    var onPictureChange: () -> Void = {}
+    /// The mpv layer keeps its last frame, so it counts as a picture for as long as it is in use.
+    var showsPicture: Bool { frameLayer.contents != nil || controller?.engineName == "mpv" }
 
     init(controller: PlayerController) {
         self.controller = controller
@@ -426,6 +433,7 @@ final class VideoView: NSView {
     func clear() {
         guard frameLayer.contents != nil else { return }
         frameLayer.contents = nil
+        onPictureChange()
     }
 
     @objc private func tick(_ link: CADisplayLink) { pullFrame() }
@@ -440,10 +448,12 @@ final class VideoView: NSView {
         guard output.hasNewPixelBuffer(forItemTime: t),
               let pb = output.copyPixelBuffer(forItemTime: t, itemTimeForDisplay: nil),
               let surface = CVPixelBufferGetIOSurface(pb)?.takeUnretainedValue() else { return }
+        let first = frameLayer.contents == nil
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         frameLayer.contents = surface
         CATransaction.commit()
+        if first { onPictureChange() }
         controller?.lastFrameSize = CGSize(width: CVPixelBufferGetWidth(pb), height: CVPixelBufferGetHeight(pb))
         controller?.lastPixelBuffer = pb
         controller?.recordDecodedFrame()

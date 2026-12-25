@@ -206,6 +206,38 @@ final class AppCoreTests: XCTestCase {
         XCTAssertEqual(p.machine.phase, .playing(stream: 0))
     }
 
+    // playback-4
+    func testStartAndDieDoesNotLoopForever() {
+        let p = FakePlayer()
+        p.send(.start(streamCount: 2))
+        for _ in 0..<4 {
+            p.send(.didStartPlaying)
+            p.send(.failed("stream ended"))
+        }
+        XCTAssertEqual(p.loads, [0, 0, 0, 0, 1], "brief play before failing must still count retries and move on")
+        XCTAssertEqual(p.machine.phase, .loading(stream: 1, attempt: 0))
+
+        for _ in 0..<4 {
+            p.send(.didStartPlaying)
+            p.send(.stallBegan)
+            p.send(.timerFired)
+        }
+        XCTAssertEqual(p.loads, [0, 0, 0, 0, 1, 1, 1, 1])
+        XCTAssertEqual(p.machine.phase, .unavailable)
+    }
+
+    func testHealthyPlaybackClearsRetryCount() {
+        let p = FakePlayer()
+        p.send(.start(streamCount: 2))
+        for _ in 0..<6 {
+            p.send(.didStartPlaying)
+            p.send(.playedWell)
+            p.send(.failed("hiccup"))
+        }
+        XCTAssertEqual(p.loads, [0, 0, 0, 0, 0, 0, 0], "healthy playback earns retries back and stays on stream 0")
+        XCTAssertEqual(p.machine.phase, .loading(stream: 0, attempt: 1))
+    }
+
     func testUnplayableSkipsRetries() {
         let p = FakePlayer()
         p.send(.start(streamCount: 3))
