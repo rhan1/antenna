@@ -336,12 +336,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         root.autoresizingMask = [.width, .height]
         w.contentView = root
         if let f = frameBeforeDock {
-            let displayAttached = NSScreen.screens.contains {
-                ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber) == displayBeforeDock
-            }
-            let restored = displayAttached || options.isSelfTest ? f : ScreenGeometry.appKitRect(fromTopLeft:
-                FrameRules.launchFrame(saved: nil, displays: ScreenGeometry.displays))
-            w.setFrame(restored, display: false)
+            w.setFrame(fullScreenController?.restoredFrame(f, on: displayBeforeDock) ?? f, display: false)
         }
         g.hideSilently()
         if options.isSelfTest { guidePoppedForProof = true }

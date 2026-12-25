@@ -6,7 +6,10 @@ public struct DisplayInfo: Equatable, Sendable {
     public var name: String
     public var frame: CGRect
     public var isMain: Bool
-    public init(name: String, frame: CGRect, isMain: Bool) {
+    /// The part free of the menu bar and Dock, where known.
+    public var visible: CGRect?
+    public init(name: String, frame: CGRect, isMain: Bool, visible: CGRect? = nil) {
+        self.visible = visible
         self.name = name
         self.frame = frame
         self.isMain = isMain
@@ -40,6 +43,16 @@ public enum FrameRules {
     public static func launchFrame(saved: CGRect?, displays: [DisplayInfo]) -> CGRect {
         if let s = saved, isOnSomeDisplay(s, displays: displays) { return s }
         return firstLaunchFrame(displays: displays)
+    }
+
+    /// `frame` moved as little as needed to lie fully on the display; made smaller only when it cannot fit.
+    public static func fitted(_ frame: CGRect, on display: DisplayInfo) -> CGRect {
+        let area = display.visible ?? display.frame
+        let scale = min(1, area.width / frame.width, area.height / frame.height)
+        let size = CGSize(width: (frame.width * scale).rounded(), height: (frame.height * scale).rounded())
+        return CGRect(x: max(area.minX, min(frame.minX, area.maxX - size.width)),
+                      y: max(area.minY, min(frame.minY, area.maxY - size.height)),
+                      width: size.width, height: size.height)
     }
 
     /// Height that keeps 16:9 for a given width.

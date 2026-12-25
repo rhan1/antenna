@@ -61,7 +61,8 @@ enum ScreenGeometry {
 
     static var displays: [DisplayInfo] {
         NSScreen.screens.map {
-            DisplayInfo(name: $0.localizedName, frame: topLeftRect(fromAppKit: $0.frame), isMain: $0.frame.origin == .zero)
+            DisplayInfo(name: $0.localizedName, frame: topLeftRect(fromAppKit: $0.frame), isMain: $0.frame.origin == .zero,
+                        visible: topLeftRect(fromAppKit: $0.visibleFrame))
         }
     }
 

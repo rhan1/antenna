@@ -23,6 +23,15 @@ final class FullScreenController {
     var onChange: (Bool) -> Void = { _ in }
     /// Where another app's windows are; tests answer with their own.
     var windowsOfApp: (pid_t) -> [CGRect] = RaisedWindowRule.windows(ofProcess:)
+    /// Whether a screen is still plugged in (nil: the window was on no screen), and the screens there are now.
+    var isAttached: (NSNumber?) -> Bool = { id in
+        id == nil || NSScreen.screens.contains { ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber) == id }
+    }
+    var displays: () -> [DisplayInfo] = { ScreenGeometry.displays }
+    /// Off-screen places are never remembered.
+    var savesFrame: () -> Bool = { !Offscreen.isOn }
+    /// Where the player stands in for a place on a screen that is gone; it is not remembered until it is moved.
+    private var standIn: NSRect?
     var isFullScreen: Bool { savedFrame != nil }
     var floatingFrame: NSRect { savedFrame ?? window.frame }
 
@@ -76,7 +85,7 @@ final class FullScreenController {
         savedAspect = window.contentAspectRatio
         savedPresentation = NSApp.presentationOptions
         // This is the same persisted floating frame used by the guide handoff.
-        if !Offscreen.isOn { prefs.savedFrame = ScreenGeometry.topLeftRect(fromAppKit: window.frame) }
+        if savesFrame(), window.frame != standIn { prefs.savedFrame = ScreenGeometry.topLeftRect(fromAppKit: window.frame) }
         window.isPlayerFullScreen = true // suppress frame persistence before any resize notifications
         window.contentAspectRatio = .zero
         window.hasShadow = false
@@ -91,11 +100,7 @@ final class FullScreenController {
 
     func exit() {
         guard let savedFrame else { return }
-        let displayAttached = NSScreen.screens.contains {
-            ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber) == savedDisplay
-        }
-        let frame = displayAttached || selfTest ? savedFrame : ScreenGeometry.appKitRect(fromTopLeft:
-            FrameRules.launchFrame(saved: nil, displays: ScreenGeometry.displays))
+        let frame = restoredFrame(savedFrame, on: savedDisplay)
         // Keep isPlayerFullScreen true until the exact floating geometry is restored.
         root.fullScreenSafeInsets = .init()
         root.isPlayerFullScreen = false
@@ -107,11 +112,21 @@ final class FullScreenController {
         window.isPlayerFullScreen = false
         self.savedFrame = nil
         savedDisplay = nil
-        if !Offscreen.isOn { prefs.savedFrame = ScreenGeometry.topLeftRect(fromAppKit: frame) }
+        if savesFrame(), frame != standIn { prefs.savedFrame = ScreenGeometry.topLeftRect(fromAppKit: frame) }
         root.needsLayout = true
         root.layoutSubtreeIfNeeded()
         window.makeFirstResponder(root)
         onChange(false)
+    }
+
+    /// Where the small player goes back to.
+    func restoredFrame(_ frame: NSRect, on display: NSNumber?) -> NSRect {
+        let screens = displays()
+        guard !isAttached(display), let main = screens.first(where: \.isMain) ?? screens.first else { return frame }
+        let moved = ScreenGeometry.appKitRect(fromTopLeft:
+            FrameRules.fitted(ScreenGeometry.topLeftRect(fromAppKit: frame), on: main))
+        standIn = moved
+        return moved
     }
 
     private func fitDisplay() {
