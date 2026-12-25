@@ -248,10 +248,11 @@ final class BatmanWallAppTests: XCTestCase {
             ctrl2.tiles.count == 20 && ctrl2.tiles.allSatisfy { $0.channel != nil }
         }
         XCTAssertTrue(ready2)
-        // Simulate France 24 exhausting on tile 4 -> auto-replaced by Franceinfo.
+        // Simulate France 24 exhausting on tile 4 -> try the French listing.
         ctrl2.tiles[4].onExhausted?(4)
-        let autoReplaced = await waitUntil(15) { ctrl2.tiles[4].channel?.id == "Franceinfo.fr@SD" }
-        XCTAssertTrue(autoReplaced, "tile 4 expected Franceinfo.fr@SD, got \(ctrl2.tiles[4].channel?.id ?? "")")
+        let autoReplaced = await waitUntil(15) { ctrl2.tiles[4].channel?.id != "France24.fr@English" }
+        XCTAssertTrue(autoReplaced)
+        XCTAssertEqual(ctrl2.tiles[4].channel?.id, "France24.fr@French")
 
         // Trigger a second resolveLineup pass by swapping tile 0.
         ctrl2.showQuickSwitch(for: 0)
@@ -260,11 +261,11 @@ final class BatmanWallAppTests: XCTestCase {
         let swapped0 = await waitUntil(15) { ctrl2.tiles[0].channel?.id == custom.id }
         XCTAssertTrue(swapped0)
         let afterIDs = ctrl2.tiles.map { $0.channel?.id ?? "" }
-        XCTAssertEqual(afterIDs[4], "Franceinfo.fr@SD", "session replacement must stay at tile 4")
+        XCTAssertEqual(afterIDs[4], "France24.fr@French", "session replacement must stay at tile 4")
         XCTAssertEqual(afterIDs[5], "tagesschau24.de@SD", "tile 5 must stay Germany")
         XCTAssertEqual(afterIDs[19], "ABCNews.au@Sydney", "Australia must stay at tile 19")
-        XCTAssertFalse(afterIDs.contains { BatmanLineup.sameChannel($0, "France24.fr@English") },
-                       "failed channel France24.fr must not return on a later resolve pass")
+        XCTAssertFalse(afterIDs.contains("France24.fr@English"),
+                       "failed listing France24.fr@English must not return on a later resolve pass")
     }
 
     func testStallRetriesSameChannelAndTriesOtherAddressesBeforeReplacing() async throws {

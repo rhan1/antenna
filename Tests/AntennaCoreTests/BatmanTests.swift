@@ -12,9 +12,12 @@ final class BatmanTests: XCTestCase {
         XCTAssertFalse(entries.contains { BatmanLineup.sameChannel($0.id, "CNNInternational.us@Other") })
         // After the slot's own country: a country not yet on the wall, never a second US channel.
         XCTAssertEqual(entries.dropFirst().first?.id, "ArirangTV.kr@HD")
-        let russia = BatmanLineup.replacementEntries(region: "Russia", excluding: wall)
-        XCTAssertEqual(russia.first?.id, "360News.ru@SD")
-        XCTAssertEqual(russia.dropFirst().first?.region, "South Korea")
+        let occupied = wall.filter { $0 != "RT.ru@HD" }
+        let russia = BatmanLineup.replacementEntries(region: "Russia", excluding: occupied, failed: ["RT.ru@HD"])
+        XCTAssertEqual(russia.prefix(2).map(\.id), ["RT.ru@SD", "360News.ru@SD"])
+        XCTAssertEqual(russia.dropFirst(2).first?.region, "South Korea")
+        XCTAssertFalse(russia.contains { $0.id == "RT.ru@HD" })
+        XCTAssertEqual(BatmanLineup.replacementEntries(region: "Russia", excluding: wall).first?.id, "360News.ru@SD")
         XCTAssertEqual(russia.first(where: { $0.region == "United States" })?.id, "NBCNewsNOW.us@SD")
         XCTAssertLessThan(russia.firstIndex { $0.region == "Italy" } ?? -1, russia.firstIndex { $0.region == "United States" } ?? -1)
         // Positive controls: unused variants remain candidates until their channel is occupied/exhausted.

@@ -188,11 +188,12 @@
       ]
     },
     {
-      "name": "failed session channel excluded from lineup without override",
+      "name": "both failed listings excluded from lineup without override",
       "count": 20,
       "overrides": {},
       "failed": [
-        "France24.fr@English"
+        "France24.fr@English",
+        "France24.fr@French"
       ],
       "unplayable": [],
       "expectedIDs": [

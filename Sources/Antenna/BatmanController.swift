@@ -458,13 +458,13 @@ final class BatmanController: NSObject {
             guard !Task.isCancelled, isActive, generation == resolutionGeneration else { return }
             let userOverrides = model.prefs.batmanOverrides.filter { self.model.channel(id: $0.value) != nil }
             let validSessionOverrides = sessionOverrides.filter { _, id in
-                !self.failedIDs.contains(where: { BatmanLineup.sameChannel($0, id) })
+                !self.failedIDs.contains(id)
                     && self.model.channel(id: id).map { self.isPlayable($0) } == true
             }
             let overrides = userOverrides.merging(validSessionOverrides) { _, session in session }
             let resolved = BatmanLineup.resolve(count: tiles.count, overrides: overrides,
                 isPlayable: { id in
-                    guard !self.failedIDs.contains(where: { BatmanLineup.sameChannel($0, id) }),
+                    guard !self.failedIDs.contains(id),
                           let channel = self.model.channel(id: id), self.isPlayable(channel) else { return false }
                     return !MPVEnginePolicy.streams(for: channel, mpvAvailable: false).isEmpty
                 }, regionFor: { id in
@@ -575,7 +575,7 @@ final class BatmanController: NSObject {
         routePool?.release("tile-\(index)")
         let region = slots[index]?.region ?? "Custom"
         let entries = BatmanLineup.replacementEntries(region: region,
-            excluding: Array(failedIDs) + [old.id] + tiles.compactMap { $0.channel?.id })
+            excluding: tiles.compactMap { $0.index == index ? nil : $0.channel?.id }, failed: failedIDs.union([old.id]))
         replacementTasks[index] = Task { [weak self] in
             guard let self else { return }
             defer { if sessionGeneration == generation, resolutionGeneration == resolution { replacementTasks[index] = nil } }
@@ -583,7 +583,7 @@ final class BatmanController: NSObject {
             for entry in entries {
                 guard !Task.isCancelled, isActive, isNetworkAvailable, sessionGeneration == generation,
                       resolutionGeneration == resolution, tiles.indices.contains(index), tiles[index].channel?.id == old.id else { return }
-                guard !failedIDs.contains(where: { BatmanLineup.sameChannel($0, entry.id) }),
+                guard !failedIDs.contains(entry.id),
                       !tiles.contains(where: { $0.index != index && BatmanLineup.sameChannel($0.channel?.id ?? "", entry.id) }),
                       let channel = model.channel(id: entry.id),
                       let stream = MPVEnginePolicy.streams(for: channel, mpvAvailable: false).first else { continue }
@@ -595,7 +595,7 @@ final class BatmanController: NSObject {
                 guard let live else { continue }
                 sawServerAnswer = true
                 playableCache[entry.id] = live
-                guard isPlayable(channel), !failedIDs.contains(where: { BatmanLineup.sameChannel($0, entry.id) }),
+                guard isPlayable(channel), !failedIDs.contains(entry.id),
                       !tiles.contains(where: { $0.index != index && BatmanLineup.sameChannel($0.channel?.id ?? "", entry.id) }) else { continue }
                 failedIDs.insert(old.id)
                 sessionOverrides[index] = channel.id
@@ -795,7 +795,7 @@ final class BatmanController: NSObject {
         switcher.onPick = { [weak self] channel in
             guard let self, self.isActive, self.sessionGeneration == generation else { return }
             self.sessionOverrides.removeValue(forKey: index)
-            self.failedIDs = self.failedIDs.filter { !BatmanLineup.sameChannel($0, channel.id) }
+            self.failedIDs.remove(channel.id)
             self.playableCache.removeValue(forKey: channel.id)
             var overrides = self.model.prefs.batmanOverrides
             for (other, id) in overrides where other != index && BatmanLineup.sameChannel(id, channel.id) {
