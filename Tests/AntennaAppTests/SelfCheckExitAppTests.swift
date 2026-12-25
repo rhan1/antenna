@@ -69,4 +69,26 @@ final class SelfCheckExitAppTests: XCTestCase {
         let status = try await selfCheck("live", ["--shot", folder.appendingPathComponent("no-folder/shot.png").path, "--shot-at", "5"])
         XCTAssertEqual(status, 1)
     }
+
+    /// The region gate script, run for real against a stand-in that only writes down how it was started.
+    func testTheGateScriptKeepsItsWindowsOffEveryScreen() throws {
+        let app = folder.appendingPathComponent("stand-in")
+        let log = folder.appendingPathComponent("starts.txt")
+        try "#!/bin/sh\necho \"$*\" >> '\(log.path)'\n".write(to: app, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: app.path)
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let script = Process()
+        script.executableURL = URL(fileURLWithPath: "/bin/sh")
+        script.arguments = [root.appendingPathComponent("scripts/dev/live-region-gates.sh").path, app.path, "quick"]
+        // The script asks a public service for the country; this test stays on this Mac.
+        script.environment = ["PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "HOME": folder.path, "https_proxy": "http://127.0.0.1:1"]
+        script.standardOutput = FileHandle.nullDevice
+        script.standardError = FileHandle.nullDevice
+        try script.run()
+        script.waitUntilExit()
+        let starts = try String(contentsOf: log, encoding: .utf8).split(separator: "\n").map { $0.split(separator: " ").map(String.init) }
+        XCTAssertEqual(starts.count, 5)
+        for words in starts { XCTAssertTrue(words.contains("--offscreen") && words.contains("--muted"), words.joined(separator: " ")) }
+        XCTAssertEqual(starts.filter { $0.contains("--expect-no-picture") }.count, 1, "only the provider-off gate expects no picture")
+    }
 }
