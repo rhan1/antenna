@@ -86,8 +86,8 @@ public enum RegionSettingsError: Error, LocalizedError {
                   host.unicodeScalars.allSatisfy({ CharacterSet.alphanumerics.contains($0) || $0 == "." || $0 == "-" }) else {
                 throw RegionSettingsError.invalid("Enter a proxy hostname without a URL or credentials.")
             }
-            guard (1...65535).contains(value.customRows[i].port), ["http", "https"].contains(value.customRows[i].scheme) else {
-                throw RegionSettingsError.invalid("Use HTTP or HTTPS and a port from 1 to 65535.")
+            guard (1...65535).contains(value.customRows[i].port), ProxyConfig.Scheme(rawValue: value.customRows[i].scheme) != nil else {
+                throw RegionSettingsError.invalid("Use HTTP, HTTPS or SOCKS5 and a port from 1 to 65535.")
             }
             value.customRows[i].country = country; value.customRows[i].host = host
         }

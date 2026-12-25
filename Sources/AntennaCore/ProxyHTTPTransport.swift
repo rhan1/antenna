@@ -1,7 +1,7 @@
 import Foundation
 import Network
 
-/// HTTP origins need an explicit CONNECT tunnel: URLSession's modern proxy API only routes HTTPS origins.
+/// HTTP origins need an explicit tunnel (CONNECT or SOCKS5): URLSession's modern proxy API only routes HTTPS origins.
 /// The proxy login is sent only to the configured proxy, including when the origin is loopback.
 final class ProxyHTTPTransport: @unchecked Sendable {
     private let config: ProxyConfig
@@ -9,7 +9,8 @@ final class ProxyHTTPTransport: @unchecked Sendable {
     private let queue: DispatchQueue
     private var connection: NWConnection?
     private var buffer = Data()
-    private enum Phase { case connect, headers, body }
+    private var socks: ProxySOCKS5?
+    private enum Phase { case socks, connect, headers, body }
     private var phase = Phase.connect
     private var remaining: Int?
     private var chunked = false
@@ -46,6 +47,12 @@ final class ProxyHTTPTransport: @unchecked Sendable {
             guard let self else { return }
             switch state {
             case .ready:
+                if self.config.scheme == .socks5 {
+                    let handshake = ProxySOCKS5(config: self.config, target: (host, url.port ?? 80))
+                    self.socks = handshake; self.phase = .socks
+                    self.send(handshake.greeting); self.receive()
+                    return
+                }
                 let target = host.contains(":") ? "[\(host)]:\(url.port ?? 80)" : "\(host):\(url.port ?? 80)"
                 var text = "CONNECT \(target) HTTP/1.1\r\nHost: \(target)\r\n"
                 if let username = self.config.username, let password = self.config.password {
@@ -97,9 +104,30 @@ final class ProxyHTTPTransport: @unchecked Sendable {
         }
         return (status, headers)
     }
+    private func sendRequest() {
+        let url = request.url!
+        let components = URLComponents(url: url, resolvingAgainstBaseURL: false)!
+        let path = components.percentEncodedPath.isEmpty ? "/" : components.percentEncodedPath
+        let target = path + (components.percentEncodedQuery.map { "?" + $0 } ?? "")
+        var text = "\(request.httpMethod ?? "GET") \(target) HTTP/1.1\r\nHost: \(url.host!)\(url.port.map { ":\($0)" } ?? "")\r\nConnection: close\r\n"
+        for (key, value) in request.allHTTPHeaderFields ?? [:] where !["host", "connection", "proxy-authorization"].contains(key.lowercased()) {
+            guard !key.contains("\r"), !key.contains("\n"), !value.contains("\r"), !value.contains("\n") else { continue }
+            text += "\(key): \(value)\r\n"
+        }
+        send(Data((text + "\r\n").utf8))
+    }
     private func consume() {
         while !completed {
-            if phase != .body {
+            if phase == .socks {
+                switch socks!.step(&buffer) {
+                case .send(let data): send(data)
+                case .wait: return
+                case .connected: phase = .headers; sendRequest()
+                case .failed(let code):
+                    if code == .userAuthenticationRequired { onAuthenticationFailure?() }
+                    complete(URLError(code))
+                }
+            } else if phase != .body {
                 guard let range = buffer.range(of: Data("\r\n\r\n".utf8)) else {
                     if buffer.count > 65_536 { complete(URLError(.badServerResponse)) }; return
                 }
@@ -109,16 +137,7 @@ final class ProxyHTTPTransport: @unchecked Sendable {
                     if status == 407 { onAuthenticationFailure?(); complete(URLError(.userAuthenticationRequired)); return }
                     guard status == 200 else { complete(URLError(.cannotConnectToHost)); return }
                     phase = .headers
-                    let url = request.url!
-                    let components = URLComponents(url: url, resolvingAgainstBaseURL: false)!
-                    let path = components.percentEncodedPath.isEmpty ? "/" : components.percentEncodedPath
-                    let target = path + (components.percentEncodedQuery.map { "?" + $0 } ?? "")
-                    var text = "\(request.httpMethod ?? "GET") \(target) HTTP/1.1\r\nHost: \(url.host!)\(url.port.map { ":\($0)" } ?? "")\r\nConnection: close\r\n"
-                    for (key, value) in request.allHTTPHeaderFields ?? [:] where !["host", "connection", "proxy-authorization"].contains(key.lowercased()) {
-                        guard !key.contains("\r"), !key.contains("\n"), !value.contains("\r"), !value.contains("\n") else { continue }
-                        text += "\(key): \(value)\r\n"
-                    }
-                    send(Data((text + "\r\n").utf8))
+                    sendRequest()
                 } else {
                     if (100..<200).contains(status) { continue }
                     chunked = fields["transfer-encoding"]?.lowercased().contains("chunked") == true

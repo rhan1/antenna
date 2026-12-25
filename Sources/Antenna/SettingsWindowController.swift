@@ -233,12 +233,15 @@ private final class SettingsWindow: NSWindow {
         do { _ = try RegionSettingsStore.validated(.init(customRows: [row])) }
         catch { status = "Check the proxy country, hostname, port, and scheme."; return }
         busy = true; status = "Testing proxy…"; defer { busy = false }
-        var config = ProxyConfig(host: row.host, port: row.port, scheme: row.scheme == "https" ? .https : .http)
+        var config = ProxyConfig(host: row.host, port: row.port, scheme: ProxyConfig.Scheme(rawValue: row.scheme) ?? .http)
         if row.usesCredentials {
             guard let credentials = store.credentialStore.read(key: normalizedCountryCode(row.country)) else { status = "Save this proxy's credentials before testing."; return }
             config.username = credentials.username; config.password = credentials.password
         }
-        let works = fakeProviderTests ? config.host == "proxy.example.com" : await NordProxyDirectory.tlsConnectCheck(config)
+        let works: Bool
+        if fakeProviderTests { works = config.host == "proxy.example.com" }
+        else if config.scheme == .socks5 { works = await config.acceptsSOCKS5Client() }
+        else { works = await NordProxyDirectory.tlsConnectCheck(config) }
         status = works ? "Works — \(RegionRoutingPolicy.countryName(row.country))" : "Proxy connection failed. Check the hostname, port, and scheme."
     }
 }
@@ -308,7 +311,7 @@ private struct SettingsRegionsView: View {
     }
     private var custom: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("One HTTP or HTTPS proxy per country. SOCKS proxies are not supported.").foregroundStyle(.secondary)
+            Text("One HTTP, HTTPS or SOCKS5 proxy per country.").foregroundStyle(.secondary)
             HStack {
                 Text("Country").frame(width: 64, alignment: .leading)
                 Text("Host").frame(width: 170, alignment: .leading)
@@ -323,7 +326,7 @@ private struct SettingsRegionsView: View {
                     TextField("US", text: $row.country).frame(width: 64).accessibilityLabel("Country")
                     TextField("proxy.example.com", text: $row.host).frame(width: 170).accessibilityLabel("Proxy host")
                     TextField("443", value: $row.port, format: .number.grouping(.never)).frame(width: 60).accessibilityLabel("Proxy port")
-                    Picker("Scheme", selection: $row.scheme) { Text("http").tag("http"); Text("https").tag("https") }
+                    Picker("Scheme", selection: $row.scheme) { Text("http").tag("http"); Text("https").tag("https"); Text("socks5").tag("socks5") }
                         .labelsHidden().frame(width: 80)
                     TextField(row.usesCredentials ? "Saved" : "Optional", text: draftBinding(row.id, password: false))
                         .frame(width: 105).accessibilityLabel("Proxy username")

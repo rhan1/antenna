@@ -61,7 +61,7 @@ final class RegionSettingsTests: XCTestCase {
             ("US", "https://proxy.example.com", 443, "https"),
             ("US", "proxy.example.com", 0, "https"),
             ("US", "proxy.example.com", 65536, "https"),
-            ("US", "proxy.example.com", 443, "socks5")
+            ("US", "proxy.example.com", 443, "socks4")
         ] {
             var bad = good
             bad.customRows = [.init(country: country, host: host, port: port, scheme: scheme)]
@@ -70,7 +70,7 @@ final class RegionSettingsTests: XCTestCase {
         }
         var duplicate = good; duplicate.customRows.append(.init(country: "GB", host: "second.example.com"))
         XCTAssertThrowsError(try s.save(duplicate))
-        print("RED rows: injected country, URL credentials, URL host, port 0/65536, socks5, duplicate country rejected")
+        print("RED rows: injected country, URL credentials, URL host, port 0/65536, socks4, duplicate country rejected")
         print("GREEN rows: uk/proxy.example.com/443/https -> GB; failed saves preserve disk")
     }
     @MainActor func testCommandConfigurationAndValidation() throws {

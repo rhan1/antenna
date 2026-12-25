@@ -212,7 +212,7 @@ final class LoopbackHLS: @unchecked Sendable {
     func setHang(_ name: String, _ on: Bool) { lock.withLock { if on { hung.insert(name) } else { hung.remove(name) } } }
     /// Break off answers for `name` half way for as long as `condition` holds, simulating connections lost in transfer.
     func setTruncate(_ name: String, while condition: @escaping @Sendable () -> Bool) { lock.withLock { truncated[name] = condition } }
-    /// This server is also an HTTP proxy to itself, standing in for a region server.
+    /// This server is also an HTTP or SOCKS5 proxy (no login) to itself, standing in for a region server.
     var asProxy: ProxyConfig { ProxyConfig(host: "127.0.0.1", port: Int(listener.port!.rawValue)) }
     /// Answer "403 Forbidden" for `name`; with `exceptViaProxy` only to requests that do not come through `asProxy`.
     func setRefuse(_ name: String, exceptViaProxy: Bool = false) { lock.withLock { refused[name] = exceptViaProxy } }
@@ -264,6 +264,7 @@ final class LoopbackHLS: @unchecked Sendable {
         connection.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] data, _, done, error in
             guard let self else { connection.cancel(); return }
             let all = buffer + (data ?? Data())
+            if !viaProxy, all.first == 5 { self.socks(connection, all); return }
             if let end = all.range(of: Data("\r\n\r\n".utf8)) {
                 let request = String(decoding: all[..<end.lowerBound], as: UTF8.self)
                 if request.hasPrefix("CONNECT ") {
@@ -271,6 +272,24 @@ final class LoopbackHLS: @unchecked Sendable {
                     self.receive(connection, Data(all[end.upperBound...]), viaProxy: true)
                 } else { self.answer(connection, request, viaProxy: viaProxy) }
             } else if done || error != nil { connection.cancel() } else { self.receive(connection, all, viaProxy: viaProxy) }
+        }
+    }
+
+    /// A SOCKS5 greeting `05 01 00`, then `05 01 00 <address> <port>`.
+    private func socks(_ connection: NWConnection, _ buffer: Data, greeted: Bool = false) {
+        let bytes = [UInt8](buffer)
+        let length: Int? = !greeted ? (bytes.count >= 2 ? 2 + Int(bytes[1]) : nil)
+            : bytes.count >= 5 ? (bytes[3] == 3 ? 7 + Int(bytes[4]) : bytes[3] == 4 ? 22 : 10) : nil
+        if let length, bytes.count >= length {
+            let reply: [UInt8] = greeted ? [5, 0, 0, 1, 0, 0, 0, 0, 0, 0] : [5, 0]
+            connection.send(content: Data(reply), completion: .contentProcessed { _ in })
+            let rest = Data(bytes[length...])
+            if greeted { receive(connection, rest, viaProxy: true) } else { socks(connection, rest, greeted: true) }
+            return
+        }
+        connection.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] data, _, done, error in
+            guard let self, !done, error == nil else { connection.cancel(); return }
+            self.socks(connection, buffer + (data ?? Data()), greeted: greeted)
         }
     }
 
