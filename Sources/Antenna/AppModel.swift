@@ -168,12 +168,14 @@ final class AppModel: ObservableObject {
         launchTask?.cancel()
         launchTask = nil
         var channel = original
-        channel.streams = MPVEnginePolicy.streams(for: channel, mpvAvailable: MPVEngine.isAvailable)
+        channel.streams = MPVEnginePolicy.streams(for: original, mpvAvailable: MPVEngine.isAvailable) {
+            self.streamAvailability(original, stream: $0)
+        }
         current = channel
         watchRecorded = false
         nowNext = (nil, nil)
         if casting.isActive { casting.load(channel) }
-        else { playerController.play(channel) }
+        else { playerController.play(original) }
         applyAudio()
         refreshNowNext()
     }
@@ -249,7 +251,13 @@ final class AppModel: ObservableObject {
     private var lastAvailabilityPriorities: AvailabilityPriorityKey?
     func streamAvailability(_ channel: Channel, stream: StreamSource) -> [StreamAvailability] {
         let entries = AvailabilityStream.streams(for: channel, details: availabilityDetails?.details[channel.id])
-        return entries.filter { $0.source.url == stream.url }.map {
+        let exact = entries.filter {
+            $0.source.url == stream.url &&
+            (stream.userAgent == nil || $0.source.userAgent == stream.userAgent) &&
+            (stream.referrer == nil || $0.source.referrer == stream.referrer)
+        }
+        let matches = exact.isEmpty ? entries.filter { $0.source.url == stream.url } : exact
+        return matches.map {
             StreamAvailability(status: StreamStatus(rawValue: availability.records[$0.id]?.status.rawValue ?? "unknown") ?? .unknown,
                                labels: $0.isGeoBlocked ? ["Geo-blocked"] : [])
         }

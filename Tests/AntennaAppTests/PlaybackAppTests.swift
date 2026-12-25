@@ -229,4 +229,76 @@ final class PlaybackAppTests: XCTestCase {
         XCTAssertTrue(done, "phase \(player.phase), recovered \(recovered), errors \(player.errors)")
         XCTAssertEqual(server.playlistRequests("backup"), 0, "healthy playback should stay on stream 0")
     }
+
+    // playback-5
+    func testWorkingLinkPlayedBeforeRecordedDeadOrBlockedLinks() async {
+        let dead = StreamSource(url: server.url("dead"))
+        let blocked = StreamSource(url: server.url("blocked"), labels: ["Geo-blocked"])
+        let working = StreamSource(url: server.url("working"))
+        let channel = Channel(id: "bbc.eu@SD", name: "BBC News Europe", country: "GB", streams: [dead, blocked, working])
+        let model = sandbox.makeModel(channels: [channel])
+        let player = model.playerController
+
+        let deadEntry = AvailabilityStream(source: dead)
+        let blockedEntry = AvailabilityStream(source: blocked, isGeoBlocked: true)
+        let workingEntry = AvailabilityStream(source: working)
+        await model.availabilityStore.recordPlayback(deadEntry, succeeded: false, httpStatus: 404)
+        await model.availabilityStore.recordPlayback(blockedEntry, succeeded: false, httpStatus: 403)
+        await model.availabilityStore.recordPlayback(workingEntry, succeeded: true)
+        let synced = await waitUntil(5) {
+            model.availability.records[deadEntry.id]?.status == .offline &&
+            model.availability.records[blockedEntry.id]?.status == .blocked &&
+            model.availability.records[workingEntry.id]?.status == .ok
+        }
+        XCTAssertTrue(synced)
+
+        model.play(channel)
+        let played = await waitUntil(10) { player.phase == .playing(stream: 0) }
+        XCTAssertTrue(played, "phase \(player.phase), errors \(player.errors)")
+        XCTAssertEqual(player.channel?.streams.map(\.url), [working.url, blocked.url, dead.url],
+                       "working/unchecked links must come first, then blocked, then offline")
+        XCTAssertGreaterThan(server.playlistRequests("working"), 0)
+        XCTAssertEqual(server.playlistRequests("dead"), 0, "known offline link should not be tried first")
+        XCTAssertEqual(server.playlistRequests("blocked"), 0, "known blocked link should not be tried first")
+    }
+
+    func testWorkingLinkPlaysDirectlyWithoutConnectingViaProxyForBlockedFirstLink() async {
+        final class CountingProvider: RegionProxyProvider, @unchecked Sendable {
+            let id = "test"; let displayName = "Test"
+            private let lock = NSLock()
+            private var calls = 0
+            var proxyCalls: Int { lock.withLock { calls } }
+            func supportedCountries() async throws -> [String] { ["GB"] }
+            func proxy(for countryCode: String) async throws -> ProxyConfig? {
+                lock.withLock { calls += 1 }
+                return nil
+            }
+        }
+        let blocked = StreamSource(url: server.url("bbc-blocked"), labels: ["Geo-blocked"])
+        let direct = StreamSource(url: server.url("bbc-direct"))
+        let channel = Channel(id: "bbc.eu@SD", name: "BBC News Europe", country: "GB", streams: [blocked, direct])
+        let model = sandbox.makeModel(channels: [channel])
+        let provider = CountingProvider()
+        model.regionRouter.provider = provider
+        model.regionRouter.settings = RegionRoutingSettings(activeProviderID: provider.id, defaultMode: .whenBlocked)
+        let player = model.playerController
+
+        let blockedEntry = AvailabilityStream(source: blocked, isGeoBlocked: true)
+        let directEntry = AvailabilityStream(source: direct)
+        await model.availabilityStore.recordPlayback(blockedEntry, succeeded: false, httpStatus: 403)
+        await model.availabilityStore.recordPlayback(directEntry, succeeded: true)
+        let synced = await waitUntil(5) {
+            model.availability.records[blockedEntry.id]?.status == .blocked &&
+            model.availability.records[directEntry.id]?.status == .ok
+        }
+        XCTAssertTrue(synced)
+
+        model.play(channel)
+        let played = await waitUntil(10) { player.phase == .playing(stream: 0) }
+        XCTAssertTrue(played, "phase \(player.phase), errors \(player.errors)")
+        XCTAssertEqual(player.route, "direct")
+        XCTAssertEqual(provider.proxyCalls, 0, "working direct link must play without triggering proxy lookup")
+        XCTAssertGreaterThan(server.playlistRequests("bbc-direct"), 0)
+        XCTAssertEqual(server.playlistRequests("bbc-blocked"), 0)
+    }
 }

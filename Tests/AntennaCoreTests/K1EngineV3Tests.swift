@@ -184,6 +184,41 @@ final class K1EngineV3Tests: XCTestCase {
         XCTAssertEqual(MPVEnginePolicy.streams(for: channel, mpvAvailable: true), channel.streams)
     }
 
+    // playback-5
+    func testAvailabilityOrderingPreservesCatalogAndFirstLaunchOrder() {
+        let offline = StreamSource(url: URL(string: "https://example.com/offline.m3u8")!)
+        let blocked = StreamSource(url: URL(string: "https://example.com/blocked.m3u8")!, labels: ["Geo-blocked"])
+        let unchecked = StreamSource(url: URL(string: "https://example.com/unchecked.m3u8")!)
+        let ok = StreamSource(url: URL(string: "https://example.com/ok.m3u8")!)
+        let statuses: [URL: StreamStatus] = [
+            offline.url: .offline, blocked.url: .blocked, unchecked.url: .unknown, ok.url: .ok,
+        ]
+        let lookup: (StreamSource) -> [StreamAvailability] = {
+            [StreamAvailability(status: statuses[$0.url] ?? .unknown, labels: $0.labels ?? [])]
+        }
+
+        let ordinary = Channel(id: "bbc.eu@SD", name: "BBC News Europe", streams: [offline, blocked, unchecked, ok])
+        XCTAssertEqual(MPVEnginePolicy.streams(for: ordinary, mpvAvailable: true, availability: lookup),
+                       [unchecked, ok, blocked, offline],
+                       "working or unchecked first in catalog order, then blocked, then offline")
+
+        // Keep the first-launch channel's special 4K/H.264 order inside each availability tier.
+        let highDead = StreamSource(url: URL(string: "https://example.com/4k-dead.m3u8")!, quality: "2160p")
+        let highOK = StreamSource(url: URL(string: "https://example.com/4k-ok.m3u8")!, quality: "2160p")
+        let compatOK = StreamSource(url: URL(string: "https://example.com/1080p-ok.m3u8")!, quality: "1080p")
+        let firstLaunch = Channel(id: Seed.firstLaunchChannelID, name: Seed.firstLaunchChannelID,
+                                  streams: [compatOK, highDead, highOK])
+        let tvStatuses: [URL: StreamStatus] = [highDead.url: .offline, highOK.url: .ok, compatOK.url: .ok]
+        let tvLookup: (StreamSource) -> [StreamAvailability] = { [StreamAvailability(status: tvStatuses[$0.url] ?? .unknown)] }
+
+        XCTAssertEqual(MPVEnginePolicy.streams(for: firstLaunch, mpvAvailable: true, availability: tvLookup),
+                       [highOK, compatOK, highDead],
+                       "with mpv, working 4K stays ahead of working 1080p while known-offline 4K moves last")
+        XCTAssertEqual(MPVEnginePolicy.streams(for: firstLaunch, mpvAvailable: false, availability: tvLookup),
+                       [compatOK, highOK, highDead],
+                       "without mpv, working 1080p stays ahead of working 4K while known-offline 4K moves last")
+    }
+
     func testNetworkErrorDoesNotRouteToMPV() {
         let player = FakeDualEnginePlayer(mpvAvailable: true)
         let ch = Channel(id: "net.test@SD", name: "Net", streams: [StreamSource(url: hlsURL)])

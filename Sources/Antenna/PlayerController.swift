@@ -231,10 +231,11 @@ final class PlayerController: ObservableObject {
         begin(channel)
     }
 
-    private func begin(_ channel: Channel) {
+    private func begin(_ original: Channel) {
         playSessionCount += 1
-        var channel = channel
-        channel.streams = MPVEnginePolicy.streams(for: channel, mpvAvailable: MPVEngine.isAvailable)
+        var channel = original
+        channel.streams = MPVEnginePolicy.streams(for: original, mpvAvailable: MPVEngine.isAvailable,
+            availability: routingAvailability.map { lookup in { lookup(original, $0) } })
         self.channel = channel
         routedAttempts.removeAll(); routedRecovery.removeAll()
         recoveryErrors.removeAll()
