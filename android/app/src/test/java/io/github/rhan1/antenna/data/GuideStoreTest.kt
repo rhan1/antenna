@@ -128,6 +128,41 @@ class GuideStoreTest {
         assertEquals("disk file must not be overwritten with empty guide", listOf("Good Show"), afterRestart.map { it.title })
     }
 
+    @Test fun savedGuideIsVisibleWhileOneRefreshRunsPerCountry() = runBlocking {
+        clock = java.time.Instant.parse("2026-01-01T00:10:00Z").toEpochMilli()
+        val started = CountDownLatch(2)
+        val release = CountDownLatch(1)
+        val http = client {
+            started.countDown()
+            check(release.await(10, TimeUnit.SECONDS))
+            200 to xmlFor("ch1", "New").toByteArray()
+        }
+        val store = store(http)
+        val codes = listOf("PU", "PG")
+        for (code in codes) {
+            File(root, "guides/$code.xml.gz").apply {
+                writeBytes(gzip(xmlFor("ch1", "Saved").toByteArray()))
+                assertTrue(setLastModified(clock - GuideStore.REFRESH))
+            }
+        }
+        val reads = codes.map { code -> async(Dispatchers.Default) { store.programs(code, "ch1") } }
+        try {
+            assertTrue("both downloads started", started.await(3, TimeUnit.SECONDS))
+            for (read in reads) {
+                assertEquals("Saved", withTimeoutOrNull(1500) { read.await().single().title })
+            }
+            assertEquals("Saved", withTimeoutOrNull(1500) { store.programs("PU", "ch1").single().title })
+        } finally {
+            release.countDown()
+        }
+        for (code in codes) {
+            kotlinx.coroutines.withTimeout(3000) {
+                while (store.programs(code, "ch1").single().title != "New") kotlinx.coroutines.yield()
+            }
+        }
+        assertEquals(2, requests.size)
+    }
+
     // tablet-6
     @Test fun slowGuideDoesNotBlockOtherGuides() = runBlocking {
         val slowStarted = CountDownLatch(1)

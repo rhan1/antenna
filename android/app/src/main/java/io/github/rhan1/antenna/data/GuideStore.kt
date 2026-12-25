@@ -13,7 +13,9 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.zip.GZIPOutputStream
 import io.github.rhan1.antenna.core.guide.GuideDirectoryResolver
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -46,11 +48,14 @@ class GuideStore internal constructor(
     private val failed = mutableMapOf<String, Long>()
     private val stateLock = Any()
     private val resolverLock = Mutex()
+    private val refreshScope = CoroutineScope(Dispatchers.IO)
+    private val refreshing = ConcurrentHashMap<String, Map<String, List<GuideProgram>>>()
     private val locks = ConcurrentHashMap<String, Mutex>()
     suspend fun programs(code: String, channel: String): List<GuideProgram> {
         val descriptor = GuideSources.source(code) ?: return emptyList()
         if (!code.matches(Regex("[A-Za-z0-9_-]+"))) return emptyList()
         return locks.getOrPut(code) { Mutex() }.withLock {
+            refreshing[code]?.let { return@withLock it[channel].orEmpty() }
             withContext(Dispatchers.IO) {
                 val gzFile = File(directory, "$code.xml.gz")
                 val legacyFile = File(directory, "$code.xml")
@@ -72,7 +77,7 @@ class GuideStore internal constructor(
                 }
                 val lastFailure = maxOf(synchronized(stateLock) { failed[code] ?: 0L }, readFailureTime(failureFile))
                 val stale = diskFile == null || cached == null || now - diskFile.lastModified() >= REFRESH
-                if (online() && stale && now - lastFailure >= FAILURE_RETRY) {
+                suspend fun refresh(): Map<String, List<GuideProgram>>? {
                     val tmp = File(directory, "$code.tmp")
                     try {
                         val resolved = resolverLock.withLock { resolver.resolve(descriptor.url) }
@@ -87,10 +92,10 @@ class GuideStore internal constructor(
                         legacyFile.delete()
                         putCache(code, parsed)
                         synchronized(stateLock) { failed.remove(code) }
-                        cached = parsed
                         failureFile.delete()
                         touch(accessFile, now)
                         evict(code)
+                        return parsed
                     } catch (e: CancellationException) {
                         throw e
                     } catch (_: Exception) {
@@ -98,11 +103,23 @@ class GuideStore internal constructor(
                             synchronized(stateLock) { failed[code] = now }
                             writeFailureTime(failureFile, now)
                         }
+                        return null
                     } finally {
                         tmp.delete()
                     }
                 }
-                if (gzFile.isFile || legacyFile.isFile) touch(accessFile, now)
+                if (diskFile != null) touch(accessFile, now)
+                if (online() && stale && now - lastFailure >= FAILURE_RETRY) {
+                    val saved = cached
+                    if (saved != null && saved.values.any { rows -> rows.any { it.stopMillis > now } }) {
+                        refreshing[code] = saved
+                        refreshScope.launch {
+                            try { refresh() } finally { refreshing.remove(code) }
+                        }
+                    } else {
+                        cached = refresh() ?: saved
+                    }
+                }
                 cached?.get(channel).orEmpty()
             }
         }
