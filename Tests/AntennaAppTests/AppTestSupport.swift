@@ -2,7 +2,8 @@
 //
 // - `AppSandbox`: a temporary data folder and defaults suite. `makeModel()` builds a muted AppModel with a fake
 //   network path; `launchApp(...)` runs the real AppDelegate launch, muted, its window outside every display.
-// - `FakeClock`: drives PlayerController's retries and reloads by hand. Its timers (20 s start, 15 s stall) stay real.
+// - `FakeClock`: drives PlayerController's retries and reloads by hand. Its timers (20 s start, 15 s stall) stay real
+//   unless a test sets `makeTimer`.
 // - `FakeNetworkPath`: pushes network changes. `LoopbackHLS`: a small video server on 127.0.0.1 that logs requests.
 // - `deadURL` refuses at once. `waitUntil` polls without blocking the main thread.
 //
@@ -125,6 +126,13 @@ final class FakeClock {
 
     func schedule(after delay: TimeInterval, _ item: DispatchWorkItem) { work.append((now + delay, item)) }
 
+    /// For `PlayerController.makeTimer`, in tests that need the start and stall timeouts on this clock too.
+    func makeTimer(_ delay: TimeInterval, _ block: @escaping @Sendable (Timer) -> Void) -> Timer {
+        let timer = Timer(timeInterval: delay, repeats: false, block: block)
+        schedule(after: delay, DispatchWorkItem { if timer.isValid { timer.fire() } })
+        return timer
+    }
+
     /// Moves time forward and runs what falls due, in order.
     func advance(by seconds: TimeInterval) {
         let end = now + seconds
@@ -164,6 +172,7 @@ final class LoopbackHLS: @unchecked Sendable {
     private var dropped: Set<String> = []
     private var short: Set<String> = []
     private var hung: Set<String> = []
+    private var truncated: [String: @Sendable () -> Bool] = [:]
     private var heldConnections: [NWConnection] = []
 
     static func start() async throws -> LoopbackHLS {
@@ -195,6 +204,8 @@ final class LoopbackHLS: @unchecked Sendable {
     func setShort(_ name: String, _ on: Bool) { lock.withLock { if on { short.insert(name) } else { short.remove(name) } } }
     /// Accept requests for `name` and never answer, simulating a socket orphaned by a VPN switch.
     func setHang(_ name: String, _ on: Bool) { lock.withLock { if on { hung.insert(name) } else { hung.remove(name) } } }
+    /// Break off answers for `name` half way for as long as `condition` holds, simulating connections lost in transfer.
+    func setTruncate(_ name: String, while condition: @escaping @Sendable () -> Bool) { lock.withLock { truncated[name] = condition } }
     func stop() {
         let held = lock.withLock { let old = heldConnections; heldConnections.removeAll(); return old }
         for connection in held { connection.cancel() }
@@ -241,6 +252,7 @@ final class LoopbackHLS: @unchecked Sendable {
         }
         let type = name.hasSuffix(".m3u8") ? "application/vnd.apple.mpegurl" : "video/mp4"
         let head = "HTTP/1.1 \(status)\r\nContent-Type: \(type)\r\nContent-Length: \(body.count)\r\nAccept-Ranges: bytes\r\n\(extra)Connection: close\r\n\r\n"
+        if let cut = lock.withLock({ truncated[stream] }), cut() { body = body.prefix(body.count / 2) }
         connection.send(content: Data(head.utf8) + body, completion: .contentProcessed { _ in connection.cancel() })
     }
 }

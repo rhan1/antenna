@@ -422,4 +422,37 @@ final class PlaybackAppTests: XCTestCase {
         XCTAssertTrue(root.unavailableVisible)
         XCTAssertEqual(try panelAlpha(root), 0, accuracy: 0.01, "no panel on black")
     }
+
+    // playback-20
+    func testLeftoverStartTimerDoesNotStopARecoveredRoutedChannel() async throws {
+        struct Provider: RegionProxyProvider {
+            let id = "test"; let displayName = "Test"
+            func supportedCountries() async throws -> [String] { ["GB"] }
+            func proxy(for countryCode: String) async throws -> ProxyConfig? { ProxyConfig(host: "127.0.0.1", port: 1) }
+        }
+        let model = sandbox.makeModel()
+        let player = model.playerController
+        player.makeTimer = { [clock = sandbox.clock] in clock.makeTimer($0, $1) }
+        let router = RegionRouter(provider: Provider(), country: CurrentCountryProvider(fetcher: { "US" }),
+            settings: RegionRoutingSettings(activeProviderID: "test", defaultMode: .always),
+            makeRelay: { _, headers in try ProxyRelay(config: nil, headers: headers) })
+        player.regionRouter = router
+        var channel = testChannel("solo", server.url("solo"))
+        channel.country = "GB"
+
+        // The first try fails, the relay's repair makes the second one play.
+        server.setTruncate("solo") { router.relayStats?.playbackRecoveries == 0 }
+        model.play(channel)
+        let playing = await waitUntil(15) { player.phase == .playing(stream: 0) }
+        XCTAssertTrue(playing, "phase \(player.phase), errors \(player.errors)")
+        XCTAssertEqual(player.route, "proxy")
+        XCTAssertEqual(router.relayStats?.playbackRecoveries, 1, "errors \(player.errors)")
+
+        // The first start's timer would be due now.
+        sandbox.clock.advance(by: PlaybackStateMachine.startTimeout + 1)
+        try await Task.sleep(nanoseconds: 300_000_000)
+        XCTAssertEqual(player.phase, .playing(stream: 0), "a leftover timer must not stop a playing channel: \(player.errors)")
+        XCTAssertFalse(player.everUnavailable)
+        router.stop()
+    }
 }

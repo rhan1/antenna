@@ -98,6 +98,10 @@ final class PlayerController: ObservableObject {
     /// Clock and delayed work (retries, reloads); a test replaces both to drive time by hand.
     var uptime: () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
     var runLater: (TimeInterval, DispatchWorkItem) -> Void = { DispatchQueue.main.asyncAfter(deadline: .now() + $0, execute: $1) }
+    /// The one start or stall timeout; a test replaces it to fire timeouts by hand.
+    var makeTimer: (TimeInterval, @escaping @Sendable (Timer) -> Void) -> Timer = {
+        Timer.scheduledTimer(withTimeInterval: $0, repeats: false, block: $1)
+    }
     @Published private(set) var channel: Channel?
     /// Frames of the current item, pulled by VideoView.
     private(set) var videoOutput: AVPlayerItemVideoOutput?
@@ -276,6 +280,17 @@ final class PlayerController: ObservableObject {
 
     // MARK: - State machine plumbing
 
+    /// Replaces the running timeout. One that already fired but was replaced since no longer counts.
+    private func armTimer(_ seconds: TimeInterval) {
+        timer?.invalidate()
+        timer = makeTimer(seconds) { [weak self] fired in
+            Task { @MainActor in
+                guard let self, self.timer === fired else { return }
+                self.send(.timerFired)
+            }
+        }
+    }
+
     private func apply(_ actions: [PlaybackStateMachine.Action]) {
         phase = machine.phase
         for action in actions {
@@ -292,10 +307,7 @@ final class PlayerController: ObservableObject {
                     runLater(delay, work)
                 }
             case .armTimer(let seconds):
-                timer?.invalidate()
-                timer = Timer.scheduledTimer(withTimeInterval: seconds, repeats: false) { [weak self] _ in
-                    Task { @MainActor in self?.send(.timerFired) }
-                }
+                armTimer(seconds)
             case .cancelTimer:
                 timer?.invalidate()
                 timer = nil
@@ -372,9 +384,7 @@ final class PlayerController: ObservableObject {
                 detachItem()
                 playableURL = url
                 loadResolved(stream)
-                timer = Timer.scheduledTimer(withTimeInterval: PlaybackStateMachine.startTimeout, repeats: false) { [weak self] _ in
-                    Task { @MainActor in self?.send(.timerFired) }
-                }
+                armTimer(PlaybackStateMachine.startTimeout)
             } else {
                 onPlaybackObservation?(stream, false, true, 403)
                 apply(machine.handle(.unplayable(message)))
@@ -507,10 +517,7 @@ final class PlayerController: ObservableObject {
             }
             guard !Task.isCancelled, self.routeGeneration == generation else { return }
             // Route setup has its own timeout; media startup gets the full existing allowance.
-            self.timer?.invalidate()
-            self.timer = Timer.scheduledTimer(withTimeInterval: PlaybackStateMachine.startTimeout, repeats: false) { [weak self] _ in
-                Task { @MainActor in self?.send(.timerFired) }
-            }
+            self.armTimer(PlaybackStateMachine.startTimeout)
             self.loadResolved(stream)
         }
     }
