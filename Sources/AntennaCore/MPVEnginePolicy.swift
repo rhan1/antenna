@@ -44,14 +44,11 @@ public enum MPVEnginePolicy {
         return .mpv
     }
 
-    /// Preserve the catalog's HTTP(S)/no-bare-IP protections when admitting DASH
-    /// and other non-HLS sources. Pass this at catalog construction time as well
+    /// Preserve the catalog's HTTP(S)/no-bare-IP/no-DASH protections when admitting
+    /// non-HLS sources. Pass this at catalog construction time as well
     /// as on cached rows; changing a filtered catalog later cannot restore URLs.
     public static func isListableStreamURL(_ url: URL, mpvAvailable: Bool) -> Bool {
-        guard let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
-              let scheme = components.scheme?.lowercased(), ["http", "https"].contains(scheme),
-              let host = components.host, !host.isEmpty, !CatalogBuilder.isBareIPHost(url) else { return false }
-        return mpvAvailable || isHLS(url)
+        CatalogBuilder.isListableStreamURL(url, includeNonHLS: mpvAvailable)
     }
 
     /// Selects the highest-bandwidth media playlist URI from a simple HLS master

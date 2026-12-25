@@ -106,8 +106,9 @@ final class K1EngineV3Tests: XCTestCase {
         XCTAssertFalse(MPVEnginePolicy.isListableStreamURL(dashURL, mpvAvailable: false))
         XCTAssertEqual(MPVEnginePolicy.initialEngine(for: dashURL, mpvAvailable: false), .av)
 
-        // GREEN: with libmpv, non-HLS (.mpd) is listable and starts directly on mpv.
-        XCTAssertTrue(MPVEnginePolicy.isListableStreamURL(dashURL, mpvAvailable: true))
+        // libmpv's ffmpeg has no DASH reader, so .mpd stays unlisted with it too; other non-HLS links are listed.
+        XCTAssertFalse(MPVEnginePolicy.isListableStreamURL(dashURL, mpvAvailable: true))
+        XCTAssertTrue(MPVEnginePolicy.isListableStreamURL(URL(string: "https://example.test/live/stream.ts")!, mpvAvailable: true))
         XCTAssertEqual(MPVEnginePolicy.initialEngine(for: dashURL, mpvAvailable: true), .mpv)
 
         // RED: bare-IP non-HLS streams remain rejected even with libmpv.

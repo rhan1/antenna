@@ -139,7 +139,7 @@ final class MPVEngine {
         #if ANTENNA_MPV
         if playbackActivity == nil {
             playbackActivity = ProcessInfo.processInfo.beginActivity(
-                options: .userInitiatedAllowingIdleSystemSleep, reason: "Live video playback")
+                options: [.userInitiatedAllowingIdleSystemSleep, .idleDisplaySleepDisabled], reason: "Live video playback")
         }
         core.load(source, resolvedURL: resolvedURL)
         #endif
@@ -253,7 +253,7 @@ private final class MPVEngineCore: @unchecked Sendable {
                 ("idle", "yes"), ("keep-open", "no"), ("audio-display", "no"),
                 ("title", "Antenna"), ("force-window", "no"),
                 ("mute", muted ? "yes" : "no"),
-                ("volume", String(MPVEngine.clampedVolume(volume) * 100)),
+                ("volume", Self.mpvVolume(MPVEngine.clampedVolume(volume))),
             ]
             for (name, option) in options {
                 try Self.check(mpv_set_option_string(handle, name, option), "option \(name)")
@@ -376,8 +376,11 @@ private final class MPVEngineCore: @unchecked Sendable {
 
     private func audio() throws {
         try Self.check(mpv_set_property_string(handle, "mute", value.muted ? "yes" : "no"), "mute")
-        try Self.check(mpv_set_property_string(handle, "volume", String(value.volume * 100)), "volume")
+        try Self.check(mpv_set_property_string(handle, "volume", Self.mpvVolume(value.volume)), "volume")
     }
+
+    /// mpv cubes its volume; AVPlayer's is linear.
+    private static func mpvVolume(_ volume: Float) -> String { String(cbrt(volume) * 100) }
 
     func stop() {
         queue.async {

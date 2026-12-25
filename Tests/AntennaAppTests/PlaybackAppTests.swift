@@ -1,5 +1,6 @@
 import AntennaCore
 import AppKit
+import IOKit.pwr_mgt
 import XCTest
 @testable import Antenna
 
@@ -492,6 +493,53 @@ final class PlaybackAppTests: XCTestCase {
         XCTAssertEqual(player.engineName, "mpv")
         XCTAssertEqual(player.errors, [])
         XCTAssertEqual(server.playlistRequests("tv-1080"), 0)
+    }
+
+    /// Whether this process asks macOS to keep the screen on, as `pmset -g assertions` lists it.
+    private func keepsScreenOn() -> Bool {
+        var list: Unmanaged<CFDictionary>?
+        guard IOPMCopyAssertionsByProcess(&list) == kIOReturnSuccess,
+              let all = list?.takeRetainedValue() as? [NSNumber: [[String: Any]]] else { return false }
+        return (all[NSNumber(value: getpid())] ?? []).contains {
+            ["PreventUserIdleDisplaySleep", "NoDisplaySleepAssertion"].contains($0[kIOPMAssertionTypeKey] as? String)
+                && ($0[kIOPMAssertionLevelKey] as? Int) != 0
+        }
+    }
+
+    // playback-8
+    func test4KChannelKeepsTheScreenOnUntilItStops() async throws {
+        try XCTSkipUnless(MPVEngine.isAvailable, "this build has no second player")
+        let player = sandbox.makeModel().playerController
+        let idle = await waitUntil(5) { !keepsScreenOn() }
+        XCTAssertTrue(idle, "nothing plays yet")
+        player.play(twoQualities("tv"))
+        let playing = await waitUntil(10) { player.phase == .playing(stream: 0) && player.engineName == "mpv" }
+        XCTAssertTrue(playing, "phase \(player.phase), errors \(player.errors)")
+        let on = await waitUntil(5) { keepsScreenOn() }
+        XCTAssertTrue(on, "the screen may go dark during a 4K channel")
+        player.stop()
+        let released = await waitUntil(5) { !keepsScreenOn() }
+        XCTAssertTrue(released, "a stopped channel must let the screen sleep")
+    }
+
+    // playback-22
+    func testSecondPlayerIsAsLoudAsAVPlayer() async throws {
+        try XCTSkipUnless(MPVEngine.isAvailable, "this build has no second player")
+        // Muted, and the test video has no sound; only the number mpv works with counts.
+        let engine = try MPVEngine(muted: true, volume: 0.5, selfTest: false)
+        defer { engine.shutdown() }
+        /// mpv's own gain is (volume / 100)³, AVPlayer's is the volume itself.
+        func gain() -> Double? { engine.snapshot.numericStats["volume"].map { pow($0 / 100, 3) } }
+        engine.load(StreamSource(url: server.fourKURL("tv"), quality: "2160p"))
+        let playing = await waitUntil(10) { gain() != nil }
+        XCTAssertTrue(playing, "\(engine.snapshot)")
+        XCTAssertEqual(try XCTUnwrap(gain()), 0.5, accuracy: 0.001)
+        for volume: Float in [0.1, 0, 1] {
+            engine.setAudio(muted: true, volume: volume)
+            let set = await waitUntil(3) { abs((gain() ?? -1) - Double(volume)) < 0.001 }
+            XCTAssertTrue(set, "volume \(volume) sounds like \(gain() ?? -1)")
+        }
+        XCTAssertEqual(engine.snapshot.volume, 1)
     }
 
     // tests-5
