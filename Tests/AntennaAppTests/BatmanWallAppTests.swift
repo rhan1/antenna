@@ -763,4 +763,168 @@ final class BatmanWallAppTests: XCTestCase {
         XCTAssertEqual(NSApp.windows.first { $0 is PlayerWindow && $0.isVisible }?.frame, frame)
         XCTAssertTrue(wall.isActive)
     }
+
+    // MARK: Captions, sound, quality and other apps
+
+    private final class CapturedTranscriber: BatmanTranscribing {
+        var onText: ((String) -> Void)?
+        var transcript: [String] = []
+        var diagnostics: [String: Any] = [:]
+        func start(player: AVPlayer, item: AVPlayerItem, silenceOutput: Bool) async throws {}
+        func stop() {}
+    }
+
+    private func directory(_ languages: [String: [String]]) -> DirectoryData {
+        DirectoryData(details: languages.mapValues { codes in
+            var details = ChannelDetails()
+            details.languages = codes.map { DirectoryNamedCode(code: $0, name: $0) }
+            return details
+        }, fetchedAt: Date())
+    }
+
+    func testPickedChannelIsTranscribedInItsDirectoryLanguage() async throws {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        try encoder.encode(directory(["english": ["eng", "spa"], "german": ["deu"], "unknown": []]))
+            .write(to: sandbox.folder.appendingPathComponent("directory.json"))
+        let picks = ["english", "german", "unknown"].map { testChannel($0, server.url($0)) }
+        let ids = ["CNNInternational.us@NorthAmerica", "ImagenTV.mx@SD", "RecordNews.br@SD", "BBCNews.uk@NorthAmerica"]
+        let (app, model, wall) = try launchWithWall([testChannel("start", server.url("start"))] + ids.map { testChannel($0, server.url($0)) } + picks)
+        XCTAssertNil(app.guideController, "the guide was never open")
+        var asked: [String] = []
+        wall.makeTranscriber = { asked.append($0); return $0.isEmpty ? nil : CapturedTranscriber() }
+        model.prefs.batmanCaptions = true
+        let up = await waitUntil { wall.tiles.count == 4 && wall.tiles.allSatisfy(\.isPlaying) }
+        XCTAssertTrue(up)
+
+        for (pick, language) in zip(picks, ["en", "de"]) {
+            wall.showQuickSwitch(for: 1)
+            let switcher = try XCTUnwrap(app.quickSwitchController)
+            switcher.onPick?(pick)
+            switcher.close()
+            let playing = await waitUntil { wall.tiles[1].channel?.id == pick.id && wall.tiles[1].isPlaying }
+            XCTAssertTrue(playing)
+            let item = wall.tiles[1].player.currentItem
+            wall.focus(1)
+            let transcribed = await waitUntil(5) { wall.transcribingIndex == 1 && asked.last == language }
+            XCTAssertTrue(transcribed, "\(pick.id) gets no live captions, asked for \(asked)")
+            XCTAssertTrue(wall.tiles[1].player.currentItem === item, "learning the language does not restart the picture")
+        }
+
+        wall.showQuickSwitch(for: 1)
+        let switcher = try XCTUnwrap(app.quickSwitchController)
+        switcher.onPick?(picks[2])
+        switcher.close()
+        let playing = await waitUntil { wall.tiles[1].channel?.id == "unknown" && wall.tiles[1].isPlaying && wall.tiles[1].legibleResolved }
+        XCTAssertTrue(playing)
+        try await Task.sleep(nanoseconds: 300_000_000)
+        XCTAssertNil(wall.transcribingIndex, "a channel without a known language is never transcribed as English")
+    }
+
+    func testLanguagesLoadTheDirectoryWithoutTheGuide() async throws {
+        struct API: CatalogFetcher {
+            func fetch(_ name: String) async throws -> Data {
+                Data((name == "feeds" ? #"[{"channel":"News.xx","id":"SD","is_main":true,"languages":["spa","eng"]}]"# : "[]").utf8)
+            }
+        }
+        let listed = [testChannel("News.xx@SD", deadURL)] + (0..<10).map { testChannel("c\($0)", deadURL) }
+        let model = sandbox.makeModel(channels: listed)
+        let none = await model.directoryLanguages()
+        XCTAssertNil(none)
+        model.directoryStore = DirectoryStore(cacheDirectory: sandbox.folder, fetcher: API())
+        let languages = await model.directoryLanguages()
+        XCTAssertEqual(languages, ["News.xx@SD": "es"])
+        XCTAssertNil(model.availabilityDetails, "the channel checks keep their own state")
+    }
+
+    func testLeavingALargeTileKeepsItsSound() async throws {
+        Offscreen.size = CGSize(width: 600, height: 400)
+        let (_, ctrl, _) = makeController(channels: defaultCatalog())
+        ctrl.enter()
+        let ready = await waitUntil(15) { ctrl.tiles.count == 4 && ctrl.tiles.allSatisfy { $0.channel != nil } }
+        XCTAssertTrue(ready)
+        func doubleClick(_ index: Int) { ctrl.tiles[index].onClick?(index, 1); ctrl.tiles[index].onClick?(index, 2) }
+        let escape = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+            windowNumber: 0, context: nil, characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53))
+
+        doubleClick(1)
+        XCTAssertEqual(ctrl.enlargedIndex, 1)
+        XCTAssertEqual(ctrl.audibleIndex, 1)
+        ctrl.tiles[1].onClick?(1, 1)
+        XCTAssertNil(ctrl.audibleIndex)
+        XCTAssertEqual(ctrl.window?.handleKey?(escape), true)
+        XCTAssertNil(ctrl.enlargedIndex)
+        XCTAssertNil(ctrl.audibleIndex, "Esc turns the sound of a muted tile on")
+
+        // A double-click back leaves the sound as it was before its first click, heard or muted.
+        doubleClick(1)
+        doubleClick(1)
+        XCTAssertNil(ctrl.enlargedIndex)
+        XCTAssertEqual(ctrl.audibleIndex, 1)
+        doubleClick(1)
+        ctrl.tiles[1].onClick?(1, 1)
+        doubleClick(1)
+        XCTAssertNil(ctrl.enlargedIndex)
+        XCTAssertNil(ctrl.audibleIndex, "a double-click back turns the sound of a muted tile on")
+    }
+
+    func testTilesBehindALargeOneDropToTheLowestQuality() async throws {
+        Offscreen.size = CGSize(width: 600, height: 400)
+        let custom = testChannel("CustomNews.xx@SD", server.url("CustomNews.xx@SD"))
+        let (_, ctrl, qs) = makeController(channels: defaultCatalog(extra: [custom]))
+        ctrl.enter()
+        let ready = await waitUntil(15) { ctrl.tiles.count == 4 && ctrl.tiles.allSatisfy(\.isPlaying) }
+        XCTAssertTrue(ready)
+        func limits() -> [Double] { ctrl.tiles.map { $0.player.currentItem?.preferredPeakBitRate ?? -1 } }
+        let lowest = try XCTUnwrap(BandwidthGovernor.ladder.last)
+        ctrl.tiles[2].onStall?(2)
+        let before = limits()
+        XCTAssertEqual(before, [0, 0, 3_000_000, 0])
+
+        ctrl.toggleEnlarge(1)
+        XCTAssertEqual(limits(), [lowest, 0, lowest, lowest], "hidden tiles keep loading at full quality")
+        XCTAssertEqual(ctrl.tiles[1].player.currentItem?.preferredMaximumResolution, .zero)
+        ctrl.showQuickSwitch(for: 0)
+        qs.onPick?(custom)
+        qs.close()
+        let swapped = await waitUntil(15) { ctrl.tiles[0].channel?.id == custom.id && ctrl.tiles[0].isPlaying }
+        XCTAssertTrue(swapped)
+        XCTAssertEqual(limits(), [lowest, 0, lowest, lowest], "a channel that starts behind the large one")
+        ctrl.toggleEnlarge(1)
+        XCTAssertEqual(limits(), before, "back on the wall every tile has its own limit again")
+
+        // The large tile goes away with a smaller screen: the others are on show again.
+        ctrl.toggleEnlarge(3)
+        Offscreen.size = CGSize(width: 600, height: 200)
+        NotificationCenter.default.post(name: NSApplication.didChangeScreenParametersNotification, object: nil)
+        XCTAssertLessThan(ctrl.tiles.count, 4)
+        XCTAssertNil(ctrl.enlargedIndex)
+        XCTAssertEqual(limits(), Array(before.prefix(ctrl.tiles.count)))
+    }
+
+    func testWallStepsBackOnlyForAnAppOnItsScreen() async throws {
+        Offscreen.size = CGSize(width: 600, height: 400)
+        let (_, ctrl, _) = makeController(channels: [])
+        ctrl.enter()
+        let window = try XCTUnwrap(ctrl.window)
+        let raised = window.level
+        XCTAssertGreaterThan(raised.rawValue, NSWindow.Level.mainMenu.rawValue)
+        let screen = ScreenGeometry.topLeftRect(fromAppKit: window.frame)
+        let other = try XCTUnwrap(NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first)
+        func switchTo(_ running: NSRunningApplication) async {
+            NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.didActivateApplicationNotification, object: NSWorkspace.shared,
+                                                       userInfo: [NSWorkspace.applicationUserInfoKey: running])
+            await Task { @MainActor in }.value
+        }
+
+        ctrl.windowsOfApp = { _ in [screen.offsetBy(dx: screen.width, dy: 0)] }
+        await switchTo(other)
+        XCTAssertEqual(window.level, raised, "work on the other screen leaves the wall untouched")
+        ctrl.windowsOfApp = { _ in [screen.insetBy(dx: 100, dy: 100)] }
+        await switchTo(other)
+        XCTAssertEqual(window.level, .normal, "the wall still covers the app on its screen")
+        XCTAssertTrue(ctrl.isActive)
+        await switchTo(.current)
+        XCTAssertEqual(window.level, raised, "back in Antenna the wall covers the screen again")
+    }
 }

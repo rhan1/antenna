@@ -51,6 +51,8 @@ final class BatmanController: NSObject {
     private var displayID: NSNumber?
     private var before: BatmanNormalPlayerState?
     private var screenObserver: NSObjectProtocol?
+    private var appObserver: NSObjectProtocol?
+    private static let raisedLevel = NSWindow.Level(rawValue: NSWindow.Level.mainMenu.rawValue + 1)
     private var governor = BandwidthGovernor(tileCount: 0)
     private var governorTimer: Timer?
     private enum LiveStatus: Sendable, Equatable { case ok, blocked(Int), dead }
@@ -84,6 +86,9 @@ final class BatmanController: NSObject {
     private var transcriptionGeneration = 0
     private var transcriptionKey: ObjectIdentifier?
     private(set) var transcribingIndex: Int?
+    /// Main language of the directory's channels, for tiles outside the built-in list; nil until it was read.
+    private var directoryLanguages: [String: String]?
+    private var languageTask: Task<Void, Never>?
     private var savedTranscript: [String] = []
     private var savedDiagnostics: [String: Any] = [:]
     private var networkMonitor: NetworkPathMonitoring?
@@ -101,6 +106,8 @@ final class BatmanController: NSObject {
     var uptime: () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
     var runLater: (TimeInterval, DispatchWorkItem) -> Void = { DispatchQueue.main.asyncAfter(deadline: .now() + $0, execute: $1) }
     var onChange: () -> Void = {}
+    /// Where another app's windows are; tests answer with their own.
+    var windowsOfApp: (pid_t) -> [CGRect] = RaisedWindowRule.windows(ofProcess:)
     /// Self-test only: the hover bar button's own action, for the button round trip.
     var pressButtonForProof: (() -> Void)?
     var onLaunchError: (String) -> Void = { _ in }
@@ -129,6 +136,12 @@ final class BatmanController: NSObject {
                                                                object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.screenParametersChanged() }
         }
+        appObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
+        ) { [weak self] note in
+            guard let pid = (note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.processIdentifier else { return }
+            MainActor.assumeIsolated { self?.appActivated(pid) }
+        }
         volumeObserver = model.$volume.dropFirst().sink { [weak self] _ in
             DispatchQueue.main.async { self?.applyAudio() }
         }
@@ -150,6 +163,7 @@ final class BatmanController: NSObject {
 
     deinit {
         if let screenObserver { NotificationCenter.default.removeObserver(screenObserver) }
+        if let appObserver { NSWorkspace.shared.notificationCenter.removeObserver(appObserver) }
         if let sleepObserver { NSWorkspace.shared.notificationCenter.removeObserver(sleepObserver) }
         if let wakeObserver { NSWorkspace.shared.notificationCenter.removeObserver(wakeObserver) }
         networkMonitor?.stop()
@@ -202,7 +216,7 @@ final class BatmanController: NSObject {
         replacementTasks.values.forEach { $0.cancel() }; replacementTasks = [:]
         for tile in tiles where tile.channel != nil {
             tile.reload()
-            tile.peakBitrate = governor.cap(for: tile.index)
+            tile.peakBitrate = cap(for: tile.index)
         }
         if tiles.contains(where: { $0.channel == nil }) {
             resolveLineup()
@@ -262,7 +276,7 @@ final class BatmanController: NSObject {
         let wallFrame = Offscreen.isOn ? Offscreen.virtualScreen : screen.frame
         let wall = BatmanWindow(contentRect: wallFrame, styleMask: [.borderless], backing: .buffered, defer: false)
         wall.title = "Antenna — Batman Mode"
-        wall.level = NSWindow.Level(rawValue: NSWindow.Level.mainMenu.rawValue + 1)
+        wall.level = Self.raisedLevel
         wall.backgroundColor = .black
         wall.isOpaque = true
         wall.hasShadow = false
@@ -364,7 +378,10 @@ final class BatmanController: NSObject {
             tile.isNetworkAvailable = { [weak self] in self?.isNetworkAvailable ?? true }
             tile.forcedHover = options.isSelfTest && options.batmanHover == index
             tile.onClick = { [weak self] index, count in
-                if count == 2 { self?.toggleEnlarge(index) } else { self?.toggleAudible(index) }
+                guard let self else { return }
+                // The first click of a double-click back already switched the sound: switch it back.
+                if count != 2 || self.enlargedIndex == index { self.toggleAudible(index) }
+                if count == 2 { self.toggleEnlarge(index) }
             }
             tile.onStall = { [weak self] index in
                 guard let self else { return }
@@ -393,7 +410,20 @@ final class BatmanController: NSObject {
             tile.layoutSubtreeIfNeeded()
         }
         if let index = enlargedIndex { root.addSubview(tiles[index], positioned: .above, relativeTo: nil) }
+        applyCaps(Array(tiles.indices))
         applyAudio()
+    }
+
+    private func appActivated(_ pid: pid_t) {
+        guard let window else { return }
+        let own = pid == ProcessInfo.processInfo.processIdentifier
+        let was = window.level == Self.raisedLevel
+        let raised = RaisedWindowRule.isRaised(was, screen: ScreenGeometry.topLeftRect(fromAppKit: window.frame),
+                                               frontIsThisApp: own, frontWindows: own ? [] : windowsOfApp(pid))
+        guard raised != was else { return }
+        window.level = raised ? Self.raisedLevel : .normal
+        // Lowering alone can leave the wall in front of the app that was switched to.
+        if raised { window.orderFront(nil) } else { window.orderBack(nil) }
     }
 
     private func screenParametersChanged() {
@@ -465,7 +495,7 @@ final class BatmanController: NSObject {
                     return !MPVEnginePolicy.streams(for: channel, mpvAvailable: false).isEmpty
                 }, regionFor: { id in
                     self.region(for: id)
-                }, languageFor: { _ in nil })
+                }, languageFor: { self.directoryLanguages?[$0] })
             slots = Dictionary(uniqueKeysWithValues: resolved.slots.map { ($0.index, $0) })
             skipped = resolved.skipped
             BatmanProof.event("lineup resolved: \(resolved.slots.count) slots, skipped \(resolved.skipped)")
@@ -479,7 +509,7 @@ final class BatmanController: NSObject {
                     tile.load(channel, language: slot.language, flag: flag, captions: model.prefs.batmanCaptions,
                               preferred: playableCache[channel.id]?.stream ?? lastPlayed[channel.id],
                               userPick: userOverrides[slot.index] == channel.id)
-                    tile.peakBitrate = governor.cap(for: slot.index)
+                    tile.peakBitrate = cap(for: slot.index)
                 }
             }
             for tile in tiles where !assigned.contains(tile.index) { tile.markUnavailable() }
@@ -628,7 +658,7 @@ final class BatmanController: NSObject {
                 let flag = model.catalog.countries.first { $0.code == channel.country }?.flag ?? ""
                 tiles[index].load(channel, language: entry.language, flag: flag, captions: model.prefs.batmanCaptions,
                                   preferred: live.stream)
-                tiles[index].peakBitrate = governor.cap(for: index)
+                tiles[index].peakBitrate = cap(for: index)
                 applyAudio(); updateTranscription()
                 return
             }
@@ -649,8 +679,14 @@ final class BatmanController: NSObject {
         replacements[row].seconds = Date().timeIntervalSince(replacements[row].failedAt)
     }
 
+    /// Tiles hidden behind a large one load at the lowest quality; their own limit counts again on the way back.
+    private func cap(for index: Int) -> Double {
+        if let enlargedIndex, enlargedIndex != index { return BandwidthGovernor.ladder.last ?? 0 }
+        return governor.cap(for: index)
+    }
+
     private func applyCaps(_ indices: [Int]) {
-        for index in indices where tiles.indices.contains(index) { tiles[index].peakBitrate = governor.cap(for: index) }
+        for index in indices where tiles.indices.contains(index) { tiles[index].peakBitrate = cap(for: index) }
     }
 
     func toggleAudible(_ index: Int) {
@@ -690,11 +726,10 @@ final class BatmanController: NSObject {
 
     func toggleEnlarge(_ index: Int) {
         guard tiles.indices.contains(index) else { return }
-        focus(index)
-        enlargedIndex = enlargedIndex == index ? nil : index
+        if enlargedIndex == index { enlargedIndex = nil }
+        else { focus(index); enlargedIndex = index }
         governor.exempt = enlargedIndex
         layoutGrid()
-        applyCaps(Array(tiles.indices))
     }
 
     private func handleKey(_ event: NSEvent) -> Bool {
@@ -722,8 +757,27 @@ final class BatmanController: NSObject {
     /// Seconds an audible tile may take to show broadcast captions before live transcription takes over.
     static let broadcastCaptionGrace: TimeInterval = 8
 
+    /// Reads the channel directory once a tile outside the built-in list needs captions.
+    private func loadLanguagesIfNeeded() {
+        guard isActive, model.prefs.batmanCaptions, directoryLanguages == nil, languageTask == nil,
+              tiles.contains(where: { $0.channel != nil && $0.language.isEmpty }) else { return }
+        languageTask = Task { [weak self] in
+            guard let self else { return }
+            let languages = await model.directoryLanguages()
+            languageTask = nil
+            guard let languages else { return } // no directory yet: the next caption update asks again
+            directoryLanguages = languages
+            for tile in tiles where tile.language.isEmpty {
+                if let id = tile.channel?.id, let language = languages[id] { tile.learnLanguage(language) }
+            }
+            updateTranscription()
+        }
+    }
+
     private func updateTranscription() {
+        loadLanguagesIfNeeded()
         guard isActive, model.prefs.batmanCaptions, let index = audibleIndex, tiles.indices.contains(index),
+              !tiles[index].language.isEmpty || directoryLanguages != nil,
               tiles[index].legibleResolved, !tiles[index].receivedBroadcastCaption,
               let item = tiles[index].player.currentItem else {
             stopTranscription(); return
@@ -827,13 +881,14 @@ final class BatmanController: NSObject {
             }
             overrides[index] = channel.id
             self.model.prefs.batmanOverrides = overrides
-            let language = BatmanLineup.defaultEntries.first(where: { $0.id == channel.id })?.language ?? ""
+            let language = BatmanLineup.defaultEntries.first(where: { $0.id == channel.id })?.language
+                ?? self.directoryLanguages?[channel.id] ?? ""
             let region = self.region(for: channel.id) ?? "Custom"
             self.slots[index] = BatmanSlot(index: index, id: channel.id, region: region, language: language, isOverride: true)
             let flag = self.model.catalog.countries.first { $0.code == channel.country }?.flag ?? ""
             self.tiles[index].load(channel, language: language, flag: flag, captions: self.model.prefs.batmanCaptions,
                                    preferred: self.lastPlayed[channel.id], userPick: true)
-            self.tiles[index].peakBitrate = self.governor.cap(for: index)
+            self.tiles[index].peakBitrate = self.cap(for: index)
             self.applyAudio()
             self.updateTranscription()
             self.resolveLineup()

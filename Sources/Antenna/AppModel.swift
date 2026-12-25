@@ -357,6 +357,25 @@ final class AppModel: ObservableObject {
     }
 
     var availabilityDetails: DirectoryData?
+    var directoryStore: DirectoryStore?
+
+    /// The main language (listed first) of each channel in the directory, as "en". Loads the directory itself
+    /// when the guide was not open yet, off the main thread; nil when there is none.
+    func directoryLanguages() async -> [String: String]? {
+        let listed = catalog.channels, known = availabilityDetails, store = directoryStore
+        return await Task.detached(priority: .utility) {
+            var data = known
+            // The saved directory covers the channels listed when it was fetched, so it waits for the full list.
+            if data == nil, listed.count > Seed.channels.count { data = try? await store?.refresh(listed: listed) }
+            guard let data = data ?? store?.loadCached() else { return nil }
+            var codes: [String: String] = [:]
+            return data.details.compactMapValues { details in
+                guard let code = details.languages.first?.code else { return nil }
+                if codes[code] == nil { codes[code] = Locale(identifier: code).language.languageCode?.identifier ?? code }
+                return codes[code]
+            }
+        }.value
+    }
     private(set) var visibleAvailabilityRows: [String] = []
     private var activeAvailabilityRows: [String] = []
 
