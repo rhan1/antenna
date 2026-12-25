@@ -80,12 +80,13 @@ struct CastButton: NSViewRepresentable {
     var showsTitle = false
     var isSelfTest = false
     var scale: CGFloat = 1
+    var drawsIcon = true
     func makeCoordinator() -> Coordinator { Coordinator(session: session) }
     func makeNSView(context: Context) -> NSButton {
         let button = NSButton(title: "", target: context.coordinator, action: #selector(Coordinator.show(_:)))
         button.isBordered = false
         button.bezelStyle = .inline
-        button.image = NSImage(systemSymbolName: "airplay.video", accessibilityDescription: "Cast to a TV")
+        button.image = drawsIcon ? NSImage(systemSymbolName: "airplay.video", accessibilityDescription: "Cast to a TV") : nil
         button.imagePosition = showsTitle ? .imageLeading : .imageOnly
         button.font = .systemFont(ofSize: 12, weight: .semibold)
         button.contentTintColor = .white

@@ -716,3 +716,24 @@ final class AvailabilityTests: XCTestCase, @unchecked Sendable {
         XCTAssertNotNil(oneFailure.firstFailureAt)
     }
 }
+
+final class CheckOrderPublishTests: XCTestCase {
+    func testChangingOnlyTheCheckOrderAnnouncesNothing() async {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("antenna-order-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let rows = ["a", "b"].map { Channel(id: $0, name: $0, streams: [StreamSource(url: URL(string: "https://\($0).test/live.m3u8")!)]) }
+        let store = AvailabilityStore(cacheDirectory: folder, isSelfTest: true)
+        let updates = await store.updates()
+        await store.updateChannels(rows)
+        let listed = await store.publishCount
+        XCTAssertEqual(listed, 1)
+        await store.updateChannels(rows, onScreen: ["b"])
+        await store.updateChannels(rows, favorites: ["a"], activeFilter: ["b"])
+        let reordered = await store.publishCount
+        XCTAssertEqual(reordered, listed, "a new checking order was announced as a change")
+        await store.updateChannels(Array(rows.prefix(1)))
+        let shrunk = await store.publishCount
+        XCTAssertEqual(shrunk, listed + 1)
+        _ = updates
+    }
+}

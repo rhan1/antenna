@@ -26,6 +26,11 @@ final class GuideGridView: NSView {
     private var idleWork: DispatchWorkItem?
     private var dragState: (fromID: String, startY: CGFloat, currentY: CGFloat, active: Bool)?
     private var keyboardRow: Int?
+    /// The list as last laid out, to keep the first visible row in place when rows vanish.
+    private var shownRows: [Channel] = []
+    private var shownOrder = 0
+    private var shownFilter = 0
+    private var shownFavorites: [String] = []
 
     /// Start of the time axis: the current half hour.
     private(set) var axisStart = GuideGridView.halfHour(Date())
@@ -41,6 +46,7 @@ final class GuideGridView: NSView {
     init(guide: GuideModel) {
         self.guide = guide
         super.init(frame: .zero)
+        noteShownList()
         wantsLayer = true
         layerContentsRedrawPolicy = .onSetNeedsDisplay
         for s in [vScroller, hScroller] {
@@ -61,11 +67,20 @@ final class GuideGridView: NSView {
         Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
-                let h = Self.halfHour(Date())
-                if h != self.axisStart { self.axisStart = h; self.clampOffset() }
-                self.needsDisplay = true
+                self.moveAxis(to: Date())
             }
         }
+    }
+
+    /// The axis starts at the current half hour; a scrolled view stays on the times it shows.
+    func moveAxis(to now: Date) {
+        let h = Self.halfHour(now)
+        if h != axisStart {
+            offset.x -= CGFloat(h.timeIntervalSince(axisStart) / Self.slotSeconds) * Self.slotWidth
+            axisStart = h
+            clampOffset()
+        }
+        needsDisplay = true
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -117,10 +132,35 @@ final class GuideGridView: NSView {
         clampOffset()
     }
 
+    private func noteShownList() {
+        shownRows = rows
+        shownOrder = guide.orderRevision
+        shownFilter = guide.filterRevision
+        shownFavorites = app.favorites
+    }
+
+    /// A new order or a star moves rows on purpose; anything else must not move what is being read.
+    private func holdPosition() {
+        defer { noteShownList() }
+        if guide.filterRevision != shownFilter { offset.y = 0; return }
+        guard offset.y > 0, guide.orderRevision == shownOrder, app.favorites == shownFavorites else { return }
+        let first = Int(offset.y / Self.rowHeight)
+        guard shownRows.indices.contains(first), !(rows.indices.contains(first) && rows[first].id == shownRows[first].id) else { return }
+        let places = Dictionary(rows.enumerated().map { ($0.element.id, $0.offset) }, uniquingKeysWith: { a, _ in a })
+        for old in first..<shownRows.count {
+            guard let new = places[shownRows[old].id] else { continue }
+            offset.y += CGFloat(new - old) * Self.rowHeight
+            return
+        }
+    }
+
     private func dataChanged() {
+        // The arrows keep their place by channel, also after the header has let go of the clicked row.
+        let held = guide.selectedRowID ?? keyboardRow.flatMap { shownRows.indices.contains($0) ? shownRows[$0].id : nil }
+        holdPosition()
         let hidden = guide.hiddenCount
         headerTitle = Self.headerTitle(shown: guide.filteredRows.count - hidden, hidden: hidden)
-        if let sel = guide.selectedRowID, let i = rows.firstIndex(where: { $0.id == sel }) { keyboardRow = i } else { keyboardRow = nil }
+        keyboardRow = held.flatMap { id in rows.firstIndex { $0.id == id } }
         clampOffset()
         needsDisplay = true
         scheduleIdleWork()
@@ -383,12 +423,9 @@ final class GuideGridView: NSView {
                 m.draw(at: NSPoint(x: logoRect.midX - s.width / 2, y: logoRect.midY - s.height / 2), withAttributes: Self.monoAttrs)
             }
             let textX: CGFloat = 80, textW = Self.channelColumnWidth - textX - 18
-            let unavailable = app.availability.status(for: c)
             let nameAttrs = app.isChannelUnavailable(c) ? Self.subAttrs : Self.titleAttrs
             (c.name as NSString).draw(in: NSRect(x: textX, y: top + 9, width: textW, height: 17), withAttributes: nameAttrs)
-            let flag = guide.flag(c.country)
-            let sub = [flag, unavailable.label ?? guide.rowSubtitle(c)].filter { !$0.isEmpty }.joined(separator: " ")
-            (sub as NSString).draw(in: NSRect(x: textX, y: top + 28, width: textW, height: 15), withAttributes: Self.subAttrs)
+            (guide.rowLine(c) as NSString).draw(in: NSRect(x: textX, y: top + 28, width: textW, height: 15), withAttributes: Self.subAttrs)
             Self.separator.setFill()
             NSRect(x: 0, y: top + Self.rowHeight - 1, width: Self.channelColumnWidth, height: 1).fill()
         }
@@ -460,9 +497,11 @@ final class GuideGridView: NSView {
         let c = rows[i]
         guard event.clickCount == 1 else { return }
         if p.x < 32 { app.toggleFavorite(c.id); needsDisplay = true; return }
-        activateRow(i, program: program(at: p, row: i))
+        // A favorite's name can be dragged, so it plays on release.
         if p.x < Self.channelColumnWidth, guide.filter.favoritesOnly, app.isFavorite(c.id) {
             dragState = (c.id, p.y, p.y, false)
+        } else {
+            activateRow(i, program: program(at: p, row: i))
         }
         needsDisplay = true
     }
@@ -478,7 +517,12 @@ final class GuideGridView: NSView {
 
     override func mouseUp(with event: NSEvent) {
         defer { dragState = nil; needsDisplay = true }
-        guard let d = dragState, d.active, let to = dropIndex(atY: d.currentY) else { return }
+        guard let d = dragState else { return }
+        guard d.active else {
+            if let i = rows.firstIndex(where: { $0.id == d.fromID }) { activateRow(i) }
+            return
+        }
+        guard let to = dropIndex(atY: d.currentY) else { return }
         let favs = app.favorites
         guard let src = favs.firstIndex(of: d.fromID) else { return }
         // Map the drop row back to a position in the full favorites list.
@@ -564,7 +608,7 @@ final class GuideGridView: NSView {
         guide.selectedRowID = rows[i].id
         guide.selectedProgram = program
         scrollRowVisible(i)
-        if app.current?.id != rows[i].id { onPlay(rows[i]) }
+        onPlay(rows[i])
         needsDisplay = true
     }
 

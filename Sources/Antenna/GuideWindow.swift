@@ -86,6 +86,7 @@ final class GuideWindowController: NSObject, NSWindowDelegate {
     var isOpen: Bool { window.isVisible }
 
     func show(activate: Bool) {
+        guide.open()
         if activate && !Offscreen.isOn { window.makeKeyAndOrderFront(nil) } else { window.orderFrontRegardless() }
         window.makeFirstResponder(grid)
     }
@@ -109,6 +110,7 @@ final class GuideWindowController: NSObject, NSWindowDelegate {
         suppressPopOut = true
         window.orderOut(nil)
         suppressPopOut = false
+        guide.close()
     }
 
     private var suppressPopOut = false
@@ -236,16 +238,11 @@ struct GuideHeaderView: View {
     var popOut: () -> Void
     var toggleBatman: () -> Void = {}
 
-    private var selectedChannel: Channel? {
-        guard let id = guide.selectedRowID else { return nil }
-        return guide.rows.first { $0.id == id } ?? app.channel(id: id)
-    }
-
     var body: some View {
         GeometryReader { geo in
             let upNextWidth = min(250, max(170, geo.size.width * 0.34))
             HStack(alignment: .top, spacing: 20) {
-                if let sel = selectedChannel {
+                if let sel = guide.detailsChannel {
                     detailsPane(sel)
                 } else {
                     nowPlayingPane
@@ -330,9 +327,12 @@ struct GuideHeaderView: View {
     }
 
     private var castButton: some View {
-        CastButton(session: app.casting, showsTitle: true, isSelfTest: app.isSelfTest)
-            .frame(width: 64, height: 26)
-            .background(ChromeBackground(role: .header))
+        Label("Cast", systemImage: "airplay.video")
+            .chrome(.header)
+            .frame(height: 26)
+            .overlay {
+                CastButton(session: app.casting, isSelfTest: app.isSelfTest, drawsIcon: false)
+            }
     }
 
     private var batmanButton: some View {
