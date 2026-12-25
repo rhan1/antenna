@@ -21,6 +21,7 @@ class CatalogStoreCacheTest {
     @get:Rule val temporary = TemporaryFolder()
     private var requests = 0
     private var offline = false
+    private var badAnswer = false
     private val client = OkHttpClient.Builder().addInterceptor { chain ->
         requests++
         if (offline) throw UnknownHostException("Simulated offline refresh")
@@ -31,7 +32,7 @@ class CatalogStoreCacheTest {
             else -> "[]"
         }
         Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1)
-            .code(200).message("OK").body(body.toResponseBody()).build()
+            .code(if (badAnswer) 503 else 200).message("OK").body(body.toResponseBody()).build()
     }.build()
     private val binary get() = File(temporary.root, "built-v2.bin")
 
@@ -75,16 +76,16 @@ class CatalogStoreCacheTest {
         assertEquals(20, requests)
     }
 
-    @Test fun staleSnapshotRefreshesAndFailedRefreshIsLimitedToOncePerDay() = runBlocking {
+    @Test fun staleSnapshotRefreshesAndABadServerAnswerIsAskedOncePerDay() = runBlocking {
         val original = CatalogStore(temporary.root, client).refresh()
         val old = System.currentTimeMillis() - CatalogStore.REFRESH_MILLIS - 10_000
         val stale = original.copy(catalog = original.catalog.copy(fetchedAtMillis = old), directory = original.directory.copy(fetchedAtMillis = old))
         binary.outputStream().buffered().use { CatalogSnapshotCodec.write(stale, it) }
         File(temporary.root, "last-attempt").setLastModified(old)
-        offline = true
+        badAnswer = true
         val next = CatalogStore(temporary.root, client)
         assertTrue(next.needsRefresh())
-        assertTrue(runCatching { next.refresh() }.exceptionOrNull() is UnknownHostException)
+        assertTrue(runCatching { next.refresh() }.exceptionOrNull() is IllegalStateException)
         assertEquals(11, requests)
         assertEquals(stale, CatalogStore(temporary.root, client).refresh())
         assertEquals(11, requests)

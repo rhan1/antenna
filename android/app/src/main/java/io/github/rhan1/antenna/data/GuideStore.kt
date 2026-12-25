@@ -191,6 +191,6 @@ class GuideStore internal constructor(
         const val REFRESH = 24 * 60 * 60 * 1000L
         const val FAILURE_RETRY = 15 * 60 * 1000L
         const val LIMIT = 150L * 1024 * 1024
-        const val MAX_MEMORY_SOURCES = 8
+        const val MAX_MEMORY_SOURCES = 16
     }
 }

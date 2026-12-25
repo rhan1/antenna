@@ -117,7 +117,8 @@ fun AntennaApp(model: AntennaViewModel, activity: Activity) {
     val availabilityKey = if (filter.hideUnavailable || (filter.minQualityLines ?: 0) > 0) availabilityRevision else 0L
     val menuFilter = filter.copy(searchText = "")
     val menuOptions by produceState(emptyList<FilterOption>() to emptyList<FilterOption>(),
-        menuFilter, favorites.takeIf { filter.favoritesOnly }, catalog, directory, index, availabilityKey) {
+        // The counts need not follow every check: a new count about twice a minute while channels are being checked.
+        menuFilter, favorites.takeIf { filter.favoritesOnly }, catalog, directory, index, availabilityKey / 30) {
         value = guideMenuOptions(repository, menuFilter)
     }
     val rows by produceState(emptyList<Channel>(), filter, favorites, catalog, directory, index, availabilityKey, routingActive, guideOpen) {

@@ -8,6 +8,7 @@ import io.github.rhan1.antenna.core.DirectoryData
 import io.github.rhan1.antenna.core.DirectoryIndex
 import io.github.rhan1.antenna.core.Seed
 import java.io.File
+import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -67,10 +68,16 @@ class CatalogStore internal constructor(private val dir: File, private val clien
             dir.mkdirs()
             attemptFile.writeText("")
             val names = listOf("channels", "feeds", "streams", "logos", "categories", "countries", "regions", "subdivisions", "languages", "timezones")
-            val files = names.associateWith { name ->
-                File(dir, "$name.source.json").also {
-                    downloadFile(client, "https://iptv-org.github.io/api/$name.json", it)
+            val files = try {
+                names.associateWith { name ->
+                    File(dir, "$name.source.json").also {
+                        downloadFile(client, "https://iptv-org.github.io/api/$name.json", it)
+                    }
                 }
+            } catch (e: IOException) {
+                // No answer (offline) does not use up the day's try: the next return to the app asks again.
+                attemptFile.delete()
+                throw e
             }
             val now = System.currentTimeMillis()
             val catalog = withInputs(files, listOf("channels", "feeds", "streams", "logos", "categories", "countries")) {
