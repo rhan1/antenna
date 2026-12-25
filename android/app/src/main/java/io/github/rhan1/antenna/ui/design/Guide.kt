@@ -39,6 +39,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -461,18 +462,25 @@ private fun UniformSearchField(spec: Spec, text: String, modifier: Modifier, onC
     }
 }
 
+internal fun guideOffset(offset: Float, slotPx: Float, viewportPx: Int): Float =
+    offset.coerceIn(0f, (slotPx * (AXIS_SPAN / HALF_HOUR) - viewportPx).coerceAtLeast(0f))
+
 @Composable
 private fun GuideGrid(spec: Spec, rows: List<Channel>, playingId: String?, favorites: List<String>, repository: AntennaRepository, routingActive: Boolean,
     programs: Map<String, List<GuideProgram>>, clock: Long, state: LazyListState, onPlay: (Channel) -> Unit, onFavorite: (String) -> Unit, modifier: Modifier) {
     val axisStart = clock / HALF_HOUR * HALF_HOUR
     val density = LocalDensity.current
     val slotPx = with(density) { spec.slotWidth.toPx() }
+    val columnPx = with(density) { spec.channelColumnWidth.roundToPx() }
+    var viewportPx by remember { mutableIntStateOf(0) }
     var offsetX by remember { mutableFloatStateOf(0f) }
-    val maxOffset = slotPx * (AXIS_SPAN / HALF_HOUR)
-    val hScroll = rememberScrollableState { delta -> val old = offsetX; offsetX = (offsetX - delta).coerceIn(0f, maxOffset); old - offsetX }
+    val hScroll = rememberScrollableState { delta -> val old = offsetX; offsetX = guideOffset(offsetX - delta, slotPx, viewportPx); old - offsetX }
     val catalog by repository.catalog.collectAsState()
     val directory by repository.directory.collectAsState()
-    Column(modifier.fillMaxWidth().background(spec.gridColor).scrollable(hScroll, Orientation.Horizontal)) {
+    Column(modifier.fillMaxWidth().background(spec.gridColor).onSizeChanged {
+        viewportPx = (it.width - columnPx).coerceAtLeast(0)
+        offsetX = guideOffset(offsetX, slotPx, viewportPx)
+    }.scrollable(hScroll, Orientation.Horizontal)) {
         TimeAxis(spec, axisStart, clock, offsetX, slotPx, rows.size)
         Box(Modifier.weight(1f)) {
             LazyColumn(Modifier.fillMaxSize().testTag("guide-list"), state = state) {
