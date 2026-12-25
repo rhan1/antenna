@@ -48,7 +48,7 @@ final class RegionSettingsIntegration {
             try? await command.restore()
             guard generation == expected else { return }
             install(store)
-            if let channel = model.current { model.play(channel) }
+            if let channel = model.current { model.play(channel, reload: true) }
         }
     }
 

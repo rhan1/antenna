@@ -29,7 +29,7 @@ final class AppModel: ObservableObject {
         if let onRoutingOverride { onRoutingOverride(channelID, mode); return }
         regionRouter.settings.channelOverrides[channelID] = mode
         routingDidChange()
-        if current?.id == channelID, let current { play(current) }
+        if current?.id == channelID, let current { play(current, reload: true) }
     }
 
     var availabilityCheckStartedAt: Date?
@@ -195,9 +195,11 @@ final class AppModel: ObservableObject {
 
     // MARK: Playback
 
-    func play(_ original: Channel) {
+    /// Choosing the channel that is already running changes nothing; `reload` starts it over, for a new route.
+    func play(_ original: Channel, reload: Bool = false) {
         launchTask?.cancel()
         launchTask = nil
+        if !reload && isRunning(original.id) { return }
         var channel = original
         channel.streams = MPVEnginePolicy.streams(for: original, mpvAvailable: MPVEngine.isAvailable) {
             self.streamAvailability(original, stream: $0)
@@ -209,6 +211,16 @@ final class AppModel: ObservableObject {
         else { playerController.play(original) }
         applyAudio()
         refreshNowNext()
+    }
+
+    private func isRunning(_ id: String) -> Bool {
+        guard current?.id == id else { return false }
+        if casting.isActive { return casting.state != "idle" && casting.state != "stopped" }
+        guard playerController.channel?.id == id, !playerController.showsReloadButton else { return false }
+        switch playerController.phase {
+        case .loading, .playing, .stalled: return true
+        case .idle, .unavailable: return false
+        }
     }
 
     func play(id: String) {
