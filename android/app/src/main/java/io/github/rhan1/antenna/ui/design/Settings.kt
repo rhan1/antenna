@@ -36,7 +36,7 @@ import kotlinx.coroutines.launch
 
 internal const val APPROVED_SETTINGS_LOGIN_TEXT = true
 internal const val INCOMPLETE_LOGIN = "Enter both the username and the password."
-internal const val APPROVED_CUSTOM_PROXY_TEXT = false
+internal const val APPROVED_CUSTOM_PROXY_TEXT = true
 internal val SUPPORTED_PROXY_SCHEMES: List<ProxyScheme> = ProxyScheme.entries
 
 internal fun customProxyHint(

@@ -9,17 +9,13 @@ import java.net.Proxy
 
 class ProxySchemeHintTest {
     @Test fun customProxyHintMatchesOfferedSchemesWhenApproved() {
-        assertFalse("new text stays off until picture is approved", APPROVED_CUSTOM_PROXY_TEXT)
-        assertEquals(
-            "One HTTP or HTTPS proxy per country. SOCKS proxies are not supported.",
-            customProxyHint(),
-        )
-        val approved = customProxyHint(SUPPORTED_PROXY_SCHEMES, approvedText = true)
-        assertEquals("One HTTP, HTTPS or SOCKS5 proxy per country.", approved)
+        assertTrue("approved custom proxy hint is active", APPROVED_CUSTOM_PROXY_TEXT)
+        val shown = customProxyHint()
+        assertEquals("One HTTP, HTTPS or SOCKS5 proxy per country.", shown)
         SUPPORTED_PROXY_SCHEMES.forEach { scheme ->
-            assertTrue("hint must list offered scheme ${scheme.name}", approved.contains(scheme.name))
+            assertTrue("hint must list offered scheme ${scheme.name}", shown.contains(scheme.name))
         }
-        assertFalse("hint must not deny SOCKS when SOCKS5 is offered", approved.contains("not supported", ignoreCase = true))
+        assertFalse("hint must not deny SOCKS when SOCKS5 is offered", shown.contains("not supported", ignoreCase = true))
         assertEquals(
             "One HTTP or HTTPS proxy per country. SOCKS proxies are not supported.",
             customProxyHint(listOf(ProxyScheme.HTTP, ProxyScheme.HTTPS), approvedText = true),
