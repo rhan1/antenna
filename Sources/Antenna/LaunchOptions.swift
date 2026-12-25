@@ -15,6 +15,8 @@ struct LaunchOptions {
     var batmanViaButton = false
     var selfTestSeconds: Double?
     var offscreen = false
+    /// Self-test: ending without a picture is what the run is for.
+    var expectNoPicture = false
     var virtualScreen = CGSize(width: 1800, height: 1169)
     var muted = false
     var allowPrimaryDisplay = false
@@ -119,6 +121,7 @@ struct LaunchOptions {
             case "--batman-via-button": o.batmanViaButton = true
             case "--self-test": o.selfTestSeconds = value().flatMap(Double.init)
             case "--offscreen": o.offscreen = true
+            case "--expect-no-picture": o.expectNoPicture = true
             case "--virtual-screen":
                 if let v = value() {
                     let p = v.split(separator: ",").compactMap { Double($0.trimmingCharacters(in: .whitespaces)) }

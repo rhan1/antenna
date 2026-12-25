@@ -58,6 +58,7 @@ direct_channel = 'bloomberg-us'
 failed = False
 def emit(gate, ok, **values):
     global failed
+    ok = ok and not values.get('selfTestFailures')
     failed |= not ok
     print(json.dumps(dict(gate=gate, result='PASS' if ok else 'FAIL',
         control=control, **values), separators=(',', ':'), sort_keys=True), flush=True)
@@ -135,12 +136,15 @@ with tempfile.TemporaryDirectory(prefix='antenna-region-gates-') as scratch:
                 try: process.wait(timeout=5)
                 except subprocess.TimeoutExpired:
                     process.kill(); process.wait()
-        if process.returncode != 0 or not output.exists():
+        # Exit 1 is the app's own verdict: its result still says what each gate measured.
+        if process.returncode not in (0, 1) or not output.exists():
             return {'harnessError': 'App exited without a successful result', 'exitCode': process.returncode}, during
         try:
             result = json.loads(output.read_text())
         except Exception:
             return {'harnessError': 'App result is not valid JSON'}, during
+        if process.returncode != 0 and not result.get('selfTestFailures'):
+            return {'harnessError': 'App exited without a successful result', 'exitCode': process.returncode}, during
         for filename in ('catalog.json', 'catalog-mpv.json'):
             if not fixture and (directory / filename).exists():
                 cache = (directory / filename).read_bytes()
@@ -154,7 +158,8 @@ with tempfile.TemporaryDirectory(prefix='antenna-region-gates-') as scratch:
             'relayRunning', 'relayBytes', 'relayRecoveries', 'unavailable', 'unavailableReason',
             'playerRestarted', 'channelNameMatched', 'measurementSeconds', 'totalSecondsAdvanced',
             'guideDockedAndPoppedOut', 'guideOpen',
-            'stalls', 'stallSeconds', 'cpuSeconds', 'cpuPercent', 'meanRSSBytes', 'peakRSSBytes', 'harnessError')
+            'stalls', 'stallSeconds', 'cpuSeconds', 'cpuPercent', 'meanRSSBytes', 'peakRSSBytes', 'harnessError',
+            'selfTestFailures')
         result = {k: d[k] for k in keys if k in d}
         result['errors'] = errors(d.get('errors', []))
         return result
@@ -169,7 +174,7 @@ with tempfile.TemporaryDirectory(prefix='antenna-region-gates-') as scratch:
             ('provider-off', us_channel, 60, True, ()),
             ('guide-continuity', us_channel, 35, False, ('--open-guide', '--pop-out-at', '20'))]
         for label, channel, seconds, off, extra in gates:
-            d, during = run(label, seconds, channel, off, extra)
+            d, during = run(label, seconds, channel, off, extra + (('--expect-no-picture',) if off else ()))
             observations.append(during)
             if label == 'cnn-us': ok = routed(d, ('US',), us_channel) and d.get('secondsAdvanced', 0) >= 20
             elif label == 'bbc-gb': ok = routed(d, ('GB', 'UK'), gb_channel)
@@ -194,8 +199,9 @@ with tempfile.TemporaryDirectory(prefix='antenna-region-gates-') as scratch:
             safe = {k: row[k] for k in ('switch', 'country', 'route', 'routeCountry', 'playing', 'secondsAdvanced',
                 'firstAdvancingFrameSeconds', 'routeSetupSeconds', 'relayBytes', 'retryCount') if k in row}
             emit('switch-' + str(i + 1), ok, **safe, errors=errors(row.get('errors', [])))
-        # One failed switch is permitted by the aggregate requirement.
+        # One failed switch is permitted by the aggregate requirement, also when it is the last one.
         failed = False
+        d['selfTestFailures'] = [f for f in d.get('selfTestFailures', []) if f != 'no picture']
         emit('switches-total', len(rows) == 20 and successes >= 19 and d.get('muted') is True,
             attempts=len(rows), successes=successes, medianSeconds=statistics.median(timings) if timings else None,
             worstSeconds=max(timings) if timings else None, **summary(d))

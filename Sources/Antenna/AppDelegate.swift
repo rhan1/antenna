@@ -689,6 +689,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     private func runSelfTest() {
         let seconds = options.selfTestSeconds ?? 30
+        // A file left by an earlier run must not count as this run's screenshot.
+        for path in SelfTestVerdict.screenshots(options) { try? FileManager.default.removeItem(atPath: path) }
         if options.batman {
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
                 guard let self, !self.finishingSelfTest else { return }
@@ -1029,17 +1031,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             if let dock = applicationDockMenu(NSApp) { text += "\nDOCK MENU\n" + Self.dump(dock) }
             try? text.write(toFile: path, atomically: true, encoding: .utf8)
         }
+        let failures = SelfTestVerdict.failures(result, options: options, launchErrors: launchErrors)
+        result["selfTestFailures"] = failures
         if let out = options.out, let data = try? JSONSerialization.data(withJSONObject: result, options: [.prettyPrinted, .sortedKeys]) {
             try? data.write(to: URL(fileURLWithPath: out))
         }
         model.stopPlayback()
         model.prefs.defaults.synchronize()
-        let castFailed = !(result["castErrors"] as? [String] ?? []).isEmpty
         Task {
             await regionSettings?.shutdown()
             await model.casting.waitForStop()
             if let d = tempDataDir { try? FileManager.default.removeItem(at: d) }
-            exit(launchErrors.isEmpty && !castFailed ? 0 : 1)
+            exit(failures.isEmpty ? 0 : 1)
         }
     }
 
