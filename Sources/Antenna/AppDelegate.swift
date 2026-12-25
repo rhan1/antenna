@@ -345,6 +345,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         w.makeFirstResponder(root)
     }
 
+    @objc func openGuideSearch(_ sender: Any?) {
+        openGuide(sender)
+        guideController?.focusSearch()
+    }
+
     @objc func toggleGuide(_ sender: Any?) {
         if guideController?.isOpen == true { popOutPlayer() } else { openGuide(sender) }
     }
@@ -608,7 +613,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         menu.addItem(qs)
         // Round-1 shortcuts Cmd-L and Cmd-F open the guide too, without extra visible menu items.
         for key in ["l", "f"] {
-            let hidden = NSMenuItem(title: "Guide (\(key.uppercased()))", action: #selector(openGuide(_:)), keyEquivalent: key)
+            let hidden = NSMenuItem(title: "Guide (\(key.uppercased()))", action: key == "f" ? #selector(openGuideSearch(_:)) : #selector(openGuide(_:)), keyEquivalent: key)
             hidden.target = self
             hidden.isHidden = true
             hidden.allowsKeyEquivalentWhenHidden = true
