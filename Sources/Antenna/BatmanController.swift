@@ -48,6 +48,7 @@ final class BatmanController: NSObject {
     private(set) var grid = BatmanLayout.grid(for: .zero)
     private(set) var audibleIndex: Int?
     private(set) var enlargedIndex: Int?
+    private(set) var volume: Float = 1
     private(set) var proof = BatmanProof()
     private var displayID: NSNumber?
     private var before: BatmanNormalPlayerState?
@@ -148,8 +149,13 @@ final class BatmanController: NSObject {
             guard let pid = (note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.processIdentifier else { return }
             MainActor.assumeIsolated { self?.appActivated(pid) }
         }
+        volume = model.volume
         volumeObserver = model.$volume.dropFirst().sink { [weak self] _ in
-            DispatchQueue.main.async { self?.applyAudio() }
+            DispatchQueue.main.async {
+                guard let self else { return }
+                if !self.model.casting.isActive { self.volume = self.model.volume }
+                self.applyAudio()
+            }
         }
         let monitor = networkMonitor ?? (options.isSelfTest ? nil : SystemNetworkPathMonitor())
         self.networkMonitor = monitor
@@ -294,6 +300,8 @@ final class BatmanController: NSObject {
         wall.contentView = content
         root = content
         window = wall
+        model.isBatmanActive = true
+        volume = model.volume
         layoutGrid()
         if options.isSelfTest { wall.orderFrontRegardless(); wall.makeKey() }
         else if !Offscreen.isOn { wall.makeKeyAndOrderFront(nil); NSApp.activate() }
@@ -334,6 +342,7 @@ final class BatmanController: NSObject {
         wall.close()
         wall.handleKey = nil
         window = nil; root = nil
+        model.isBatmanActive = false
         audibleIndex = nil; enlargedIndex = nil
         governor.exempt = nil
         // Whatever the player did before the wall; a channel chosen on the wall may already be starting.
@@ -765,7 +774,7 @@ final class BatmanController: NSObject {
             // Forced-muted launches never open an output path; live captions read their own silent segment feed.
             tile.player.volume = 0
             tile.player.isMuted = true
-        } else { tile.player.volume = model.volume; tile.player.isMuted = false }
+        } else { tile.player.volume = volume; tile.player.isMuted = false }
     }
 
     func toggleEnlarge(_ index: Int) {
@@ -783,7 +792,16 @@ final class BatmanController: NSObject {
         case 53:
             if let index = enlargedIndex { toggleEnlarge(index) } else { exit("Esc") }
         case 126, 125:
-            if audibleIndex != nil { model.nudgeVolume(event.keyCode == 126 ? 0.05 : -0.05); applyAudio() }
+            if audibleIndex != nil {
+                let delta: Float = event.keyCode == 126 ? 0.05 : -0.05
+                if model.casting.isActive {
+                    volume = min(1, max(0, (volume + delta) * 100).rounded() / 100)
+                } else {
+                    model.nudgeVolume(delta)
+                    volume = model.volume
+                }
+                applyAudio()
+            }
         default:
             guard event.charactersIgnoringModifiers?.lowercased() == "c" else { return false }
             toggleCaptions()

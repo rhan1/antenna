@@ -1263,6 +1263,101 @@ final class BatmanWallAppTests: XCTestCase {
         XCTAssertTrue(restarted, "transcriptionKey stayed stuck on the same item after stop")
         XCTAssertTrue(tile.player.currentItem === item)
     }
+
+    func testVolumeKeysOnWallDoNotChangeCastTV() async throws {
+        let script = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("scripts/dev/fake-cast-receiver.py")
+        let readyFile = sandbox.folder.appendingPathComponent("cast-ready.json")
+        let logFile = sandbox.folder.appendingPathComponent("cast-log.jsonl")
+        let receiver = Process()
+        receiver.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
+        receiver.arguments = [script.path, "--host", "127.0.0.1", "--port", "0",
+                              "--ready-file", readyFile.path, "--log", logFile.path]
+        receiver.standardOutput = FileHandle.nullDevice
+        receiver.standardError = FileHandle.nullDevice
+        try receiver.run()
+        defer {
+            if receiver.isRunning { receiver.terminate() }
+            receiver.waitUntilExit()
+        }
+
+        let readyAppeared = await waitUntil(10) {
+            (try? Data(contentsOf: readyFile)).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }?["port"] != nil
+        }
+        XCTAssertTrue(readyAppeared, "fake cast receiver did not start")
+        let readyJSON = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: readyFile)) as? [String: Any])
+        let portNum = try XCTUnwrap(readyJSON["port"] as? Int)
+        let port = try XCTUnwrap(NWEndpoint.Port(rawValue: UInt16(portNum)))
+
+        func setVolumePayloads() -> [[String: Any]] {
+            guard let text = try? String(contentsOf: logFile, encoding: .utf8) else { return [] }
+            return text.split(separator: "\n").compactMap { line -> [String: Any]? in
+                guard let obj = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any],
+                      obj["event"] as? String == "cast_message",
+                      obj["direction"] as? String == "in",
+                      let payload = obj["payload"] as? [String: Any],
+                      payload["type"] as? String == "SET_VOLUME" else { return nil }
+                return payload
+            }
+        }
+
+        Offscreen.size = CGSize(width: 600, height: 400)
+        let channels = defaultCatalog()
+        let (model, ctrl, _) = makeController(channels: channels)
+        model.volume = 0.8
+        model.play(channels[0])
+        let tv = CastDevice(id: "test-tv", name: "Antenna Test TV", model: "Antenna Fake Cast Receiver",
+                            endpoint: .hostPort(host: "127.0.0.1", port: port))
+        model.casting.cast(to: tv)
+        let casting = await waitUntil(15) {
+            model.casting.isActive && model.casting.state == "playing" && !setVolumePayloads().isEmpty
+        }
+        XCTAssertTrue(casting, "cast session did not reach playing: state=\(model.casting.state) errors=\(model.casting.errors)")
+        try await Task.sleep(nanoseconds: 200_000_000)
+        let beforeWall = setVolumePayloads().count
+
+        ctrl.enter()
+        let wallReady = await waitUntil(15) { ctrl.tiles.count == 4 && ctrl.tiles[0].channel != nil }
+        XCTAssertTrue(wallReady)
+        ctrl.focus(0)
+
+        let down = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+            windowNumber: 0, context: nil, characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: 125))
+        let up = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+            windowNumber: 0, context: nil, characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: 126))
+        XCTAssertEqual(ctrl.window?.handleKey?(down), true)
+        XCTAssertEqual(ctrl.window?.handleKey?(down), true)
+        XCTAssertEqual(ctrl.window?.handleKey?(up), true)
+        model.toggleMute()
+        try await Task.sleep(nanoseconds: 300_000_000)
+
+        let duringWall = setVolumePayloads()
+        XCTAssertEqual(duringWall.count, beforeWall,
+                       "volume changes while the Batman wall is open sent SET_VOLUME to the TV: \(duringWall.dropFirst(beforeWall))")
+        XCTAssertEqual(model.volume, 0.8, accuracy: 0.001, "wall volume keys changed the casting volume")
+        XCTAssertEqual(ctrl.volume, 0.75, accuracy: 0.001, "wall volume keys did not change the wall tile volume")
+
+        // After leaving the wall, normal player volume changes reach the TV again.
+        ctrl.exit("done testing cast-19")
+        model.nudgeVolume(-0.05)
+        let afterWallSent = await waitUntil(5) { setVolumePayloads().count > beforeWall }
+        XCTAssertTrue(afterWallSent, "volume change after leaving the wall did not reach the TV")
+        let lastVol = (setVolumePayloads().last?["volume"] as? [String: Any])?["level"] as? Double
+        XCTAssertEqual(lastVol ?? -1, 0.75, accuracy: 0.01)
+
+        model.casting.stop()
+        await model.casting.waitForStop()
+
+        // Without casting, wall volume keys still update model.volume.
+        ctrl.enter()
+        let wallAgain = await waitUntil(15) { ctrl.tiles.count == 4 && ctrl.tiles[0].channel != nil }
+        XCTAssertTrue(wallAgain)
+        ctrl.focus(0)
+        XCTAssertEqual(ctrl.window?.handleKey?(down), true)
+        XCTAssertEqual(model.volume, 0.7, accuracy: 0.001)
+        XCTAssertEqual(ctrl.volume, 0.7, accuracy: 0.001)
+    }
 }
 
 /// Local loopback HLS server serving real AAC-in-fMP4 audio segments for HLSAudioFeed tests.

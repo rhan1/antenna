@@ -60,6 +60,8 @@ final class AppModel: ObservableObject {
     private let persistAudio: Bool
     /// True during `--self-test`: nothing may touch the real preferences.
     var isSelfTest = false
+    /// True while Batman mode is open: volume and mute changes must not go to a casting TV.
+    var isBatmanActive = false
     private var cancellables: Set<AnyCancellable> = []
     private var scheduleTimer: Timer?
 
@@ -281,7 +283,7 @@ final class AppModel: ObservableObject {
 
     private func applyAudio() {
         playerController.setAudio(muted: casting.isActive || muted, volume: volume)
-        casting.setAudio(muted: muted, volume: volume)
+        if !isBatmanActive { casting.setAudio(muted: muted, volume: volume) }
     }
 
     private struct AvailabilityPriorityKey: Equatable {
