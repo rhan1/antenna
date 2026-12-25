@@ -43,6 +43,22 @@ final class GuideHeaderAppTests: XCTestCase {
         XCTAssertNil(guide.detailsChannel)
     }
 
+    func testTheArrowsGoOnFromTheClickedRowAfterItIsLetGo() async throws {
+        let channels = (0..<8).map { testChannel("ch\($0)", deadURL) }
+        let model = sandbox.makeModel(channels: channels)
+        let (guide, controller) = await openGuide(model)
+        defer { controller.hideSilently() }
+        controller.grid.activateRow(3)
+        model.play(channels[6])
+        await settle()
+        guide.recompute()
+        await settle()
+        let down = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+            windowNumber: 0, context: nil, characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: 125))
+        controller.grid.keyDown(with: down)
+        XCTAssertEqual(guide.selectedRowID, "ch4", "Down left the clicked place")
+    }
+
     private struct Provider: RegionProxyProvider {
         let id = "test"; let displayName = "Test"
         func supportedCountries() async throws -> [String] { ["GB"] }

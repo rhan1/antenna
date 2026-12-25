@@ -155,10 +155,12 @@ final class GuideGridView: NSView {
     }
 
     private func dataChanged() {
+        // The arrows keep their place by channel, also after the header has let go of the clicked row.
+        let held = guide.selectedRowID ?? keyboardRow.flatMap { shownRows.indices.contains($0) ? shownRows[$0].id : nil }
         holdPosition()
         let hidden = guide.hiddenCount
         headerTitle = Self.headerTitle(shown: guide.filteredRows.count - hidden, hidden: hidden)
-        if let sel = guide.selectedRowID, let i = rows.firstIndex(where: { $0.id == sel }) { keyboardRow = i } else { keyboardRow = nil }
+        keyboardRow = held.flatMap { id in rows.firstIndex { $0.id == id } }
         clampOffset()
         needsDisplay = true
         scheduleIdleWork()
