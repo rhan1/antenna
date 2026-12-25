@@ -1138,6 +1138,14 @@ class CastReceiverServer:
                 self._media_state.player_state = "PLAYING"
                 payload = self._media_status_payload_locked(0)
             self._broadcast(conns, transport_id, NS_MEDIA, payload)
+        elif command == "stall":  # the running picture hangs on its loading circle, until "hold off" or a new LOAD
+            with self._state_lock:
+                if self._running_app is None or self._media_state is None:
+                    return
+                transport_id = self._running_app.transport_id
+                self._media_state.player_state = "BUFFERING"
+                payload = self._media_status_payload_locked(0)
+            self._broadcast(conns, transport_id, NS_MEDIA, payload)
         elif command == "volume":  # the TV's own remote
             with self._state_lock:
                 self._volume_level = float(value)
@@ -2423,7 +2431,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--control",
         action="store_true",
-        help="Read commands from stdin, one per line: vanish, refuse on|off, silent on|off, hold on|off, volume LEVEL, home, break-media. "
+        help="Read commands from stdin, one per line: vanish, refuse on|off, silent on|off, hold on|off, stall, volume LEVEL, home, break-media. "
         "The receiver stops when stdin closes.",
     )
     return parser

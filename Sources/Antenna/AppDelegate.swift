@@ -459,8 +459,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     @objc func reloadChannel(_ sender: Any?) {
-        guard !model.casting.isActive else { return }
-        model.playerController.reload()
+        if model.casting.isActive { model.casting.reload() }
+        else { model.playerController.reload() }
     }
     @objc func actualSize(_ sender: Any?) { resizePlayer(to: FrameRules.defaultSize) }
     @objc func doubleSize(_ sender: Any?) { resizePlayer(to: CGSize(width: FrameRules.defaultSize.width * 2, height: FrameRules.defaultSize.height * 2)) }

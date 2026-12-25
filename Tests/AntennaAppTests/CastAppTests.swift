@@ -411,4 +411,60 @@ final class CastAppTests: XCTestCase {
         next.playLaunchChannel()
         XCTAssertEqual(next.current?.id, "four")
     }
+
+    // cast-14
+    func testReloadStartsAHangingChannelAgainOnTheTV() async throws {
+        let app = try sandbox.launchApp(channels: [testChannel("one", server.url("one"))], start: "one")
+        let model = app.model!
+        model.casting.cast(to: tv.device)
+        let playing = await waitUntil(15) { model.casting.playsOnTV }
+        XCTAssertTrue(playing, "\(model.casting.state) \(model.casting.errors)")
+        tv.tell("stall")
+        let stalled = await waitUntil(5) { tv.count("control") == 1 }
+        XCTAssertTrue(stalled)
+
+        XCTAssertTrue(try pressCommand("r"))
+        let again = await waitUntil(10) { tv.loads == ["one", "one"] && model.casting.playsOnTV }
+        XCTAssertTrue(again, "\(tv.loads) \(model.casting.state) \(model.casting.errors)")
+        XCTAssertTrue(macIsQuiet(model), "\(model.playerController.phase)")
+        XCTAssertEqual(tv.count("client_connected"), 1)
+    }
+
+    // cast-14
+    func testHangingChannelIsReloadedOnceByItself() async throws {
+        let model = sandbox.makeModel()
+        await cast(testChannel("one", server.url("one")), model: model)
+        let shown = await waitUntil(5) { model.casting.playsOnTV }
+        XCTAssertTrue(shown)
+        let idle = sandbox.clock.pending
+
+        // A short hang is over before the time is up.
+        tv.tell("stall")
+        let noticed = await waitUntil(5) { sandbox.clock.pending == idle + 1 }
+        XCTAssertTrue(noticed, "nothing watches the hanging picture")
+        sandbox.clock.advance(by: 15)
+        tv.tell("hold off")
+        let over = await waitUntil(5) { sandbox.clock.pending == idle }
+        XCTAssertTrue(over)
+        sandbox.clock.advance(by: 15)
+        try await Task.sleep(nanoseconds: 300_000_000)
+        XCTAssertEqual(tv.loads, ["one"])
+
+        // A long one is reloaded; the TV hangs again at once and is left alone from then on.
+        tv.tell("hold on")
+        tv.tell("stall")
+        let hangs = await waitUntil(5) { sandbox.clock.pending == idle + 1 }
+        XCTAssertTrue(hangs)
+        sandbox.clock.advance(by: 19)
+        XCTAssertTrue(model.casting.playsOnTV)
+        sandbox.clock.advance(by: 2)
+        let again = await waitUntil(10) { tv.count("load_succeeded") == 2 && model.casting.state == "playing" }
+        XCTAssertTrue(again, "\(tv.loads) \(model.casting.state) \(model.casting.errors)")
+        try await Task.sleep(nanoseconds: 300_000_000)
+        sandbox.clock.advance(by: 60)
+        try await Task.sleep(nanoseconds: 300_000_000)
+        XCTAssertEqual(tv.loads, ["one", "one"], "only once by itself")
+        XCTAssertTrue(model.casting.isActive)
+        XCTAssertTrue(macIsQuiet(model))
+    }
 }

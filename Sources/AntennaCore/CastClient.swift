@@ -16,6 +16,8 @@ public final class CastClient {
     public var onLoaded: ((URL) -> Void)?
     /// The TV plays the media it had accepted; until then its screen can still be dark.
     public var onPlaying: ((URL) -> Void)?
+    /// Whether the accepted media waits on its loading circle, with every report of the TV.
+    public var onBuffering: ((Bool) -> Void)?
     public var onVolume: ((CastVolume) -> Void)?
     /// A stream that was playing on the TV failed; the TV stays connected.
     public var onStreamFailed: ((String) -> Void)?
@@ -582,6 +584,7 @@ public final class CastClient {
     }
 
     private func reportPlaying(_ item: CastMediaStatus.Item) {
+        onBuffering?(item.playerState == "BUFFERING")
         guard item.playerState == "PLAYING", let url = accepted else { return }
         accepted = nil
         onPlaying?(url)

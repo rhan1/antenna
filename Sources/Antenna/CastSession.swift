@@ -39,6 +39,11 @@ final class CastSession: ObservableObject {
     private var airPlayPlaying: AnyCancellable?
     private var playedSince: TimeInterval?
     private var playedOnTV = false
+    private static let hangLimit: TimeInterval = 20
+    /// Runs while the TV shows its loading circle.
+    private var hangReload: DispatchWorkItem?
+    private var reloadedHang = false
+    private var smoothSince: TimeInterval?
     private var suppressCallbacks = false
     private var browsing = false
     var isActive: Bool { destination != nil }
@@ -59,6 +64,7 @@ final class CastSession: ObservableObject {
             // Unexpected termination supplies onError synchronously. A canceled LOAD
             // can also emit stopped while a channel switch starts a replacement LOAD.
         }
+        client.onBuffering = { [weak self] waits in self?.pictureWaits(waits) }
         client.onError = { [weak self] reason in
             guard let self else { return }
             // A TV that waits for a channel closes its app after a while: no reason to start the Mac's sound.
@@ -89,9 +95,10 @@ final class CastSession: ObservableObject {
             } else if case .airPlay = self.destination { self.failed("The AirPlay route ended") }
         }
         airPlayPlaying = airPlay.player.publisher(for: \.timeControlStatus).receive(on: DispatchQueue.main).sink { [weak self] _ in
-            guard let self, case .airPlay = self.destination, self.sentURL != nil,
-                  self.airPlay.player.timeControlStatus == .playing else { return }
-            self.startedOnTV()
+            guard let self, case .airPlay = self.destination, self.sentURL != nil else { return }
+            let status = self.airPlay.player.timeControlStatus
+            self.pictureWaits(status == .waitingToPlayAtSpecifiedRate)
+            if status == .playing { self.startedOnTV() }
         }
         airPlay.onError = { [weak self] reason in self?.failed(reason) }
     }
@@ -163,7 +170,17 @@ final class CastSession: ObservableObject {
         if let channel = model.current { load(channel) }
     }
 
+    /// Reload Channel (Cmd-R) while casting: the TV starts the channel over.
+    func reload() {
+        if let channel = model.current { load(channel) }
+    }
+
     func load(_ channel: Channel) {
+        reloadedHang = false
+        startOver(channel)
+    }
+
+    private func startOver(_ channel: Channel) {
         let player = model.playerController
         let alreadyRouted = player.channel?.id == channel.id && player.route == "proxy"
         let streams = CastStreamPolicy.ordered(for: channel)
@@ -183,6 +200,7 @@ final class CastSession: ObservableObject {
         playsOnTV = false
         sentURL = nil
         hasNoVersion = false
+        stopWatchingPicture()
         loadTask = Task { [weak self] in
             var lastReason = reason
             while let self, !self.versions.isEmpty {
@@ -232,6 +250,32 @@ final class CastSession: ObservableObject {
             state = "playing"
         }
         return true
+    }
+
+    /// A picture that hangs on the TV is started over once by itself, and again only after it played well.
+    private func pictureWaits(_ waits: Bool) {
+        guard sentURL != nil else { return }
+        let player = model.playerController
+        guard waits else {
+            hangReload?.cancel(); hangReload = nil
+            if smoothSince == nil { smoothSince = player.uptime() }
+            return
+        }
+        if let since = smoothSince, player.uptime() - since >= PlaybackStateMachine.healthyPlayDuration { reloadedHang = false }
+        smoothSince = nil
+        guard hangReload == nil, !reloadedHang else { return }
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, self.isActive, let channel = self.model.current else { return }
+            self.reloadedHang = true
+            self.startOver(channel)
+        }
+        hangReload = work
+        player.runLater(Self.hangLimit, work)
+    }
+
+    private func stopWatchingPicture() {
+        hangReload?.cancel(); hangReload = nil
+        smoothSince = nil
     }
 
     private func startedOnTV() {
@@ -293,6 +337,7 @@ final class CastSession: ObservableObject {
         sentURL = nil
         hasNoVersion = false
         playedOnTV = false
+        stopWatchingPicture()
         state = "idle"
         suppressCallbacks = false
         if wasActive, resume { playHere() }
