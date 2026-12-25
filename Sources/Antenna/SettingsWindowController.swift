@@ -130,6 +130,13 @@ private final class SettingsWindow: NSWindow {
         do {
             var checked = configuration
             checked.routing.channelOverrides = store.routingSettings.channelOverrides
+            if checked.provider != .custom {
+                checked.customRows.removeAll { row in
+                    let draft = rowCredentials[row.id] ?? Draft()
+                    return !row.usesCredentials && draft.username.isEmpty && draft.password.isEmpty
+                        && (row.country + row.host).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                }
+            }
             if checked.provider == .nord && (!nordUsername.isEmpty || !nordPassword.isEmpty) {
                 guard !nordUsername.isEmpty, !nordPassword.isEmpty else {
                     status = "Enter both the service username and password."; return false
@@ -165,6 +172,9 @@ private final class SettingsWindow: NSWindow {
             configuration = store.configuration; nordUsername = ""; nordPassword = ""; rowCredentials = [:]
             status = "Saved."
             return true
+        } catch RegionSettingsError.invalid(let reason) {
+            status = reason
+            return false
         } catch {
             status = "Could not save settings. Check the values and try again."
             return false
