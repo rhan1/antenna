@@ -15,10 +15,14 @@ final class FullScreenController {
     private var savedAspect = NSSize.zero
     private var savedPresentation: NSApplication.PresentationOptions = []
     private var screenObserver: NSObjectProtocol?
+    private var appObserver: NSObjectProtocol?
+    private static let raisedLevel = NSWindow.Level(rawValue: NSWindow.Level.mainMenu.rawValue + 1)
 
     /// Integration hook: the manager can request the highest variant while true.
     /// Changing presentation itself never loads or replaces a player item.
     var onChange: (Bool) -> Void = { _ in }
+    /// Where another app's windows are; tests answer with their own.
+    var windowsOfApp: (pid_t) -> [CGRect] = RaisedWindowRule.windows(ofProcess:)
     var isFullScreen: Bool { savedFrame != nil }
     var floatingFrame: NSRect { savedFrame ?? window.frame }
 
@@ -33,10 +37,29 @@ final class FullScreenController {
         ) { [weak self] _ in
             MainActor.assumeIsolated { self?.fitDisplay() }
         }
+        appObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
+        ) { [weak self] note in
+            guard let pid = (note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.processIdentifier else { return }
+            MainActor.assumeIsolated { self?.appActivated(pid) }
+        }
     }
 
     deinit {
         if let screenObserver { NotificationCenter.default.removeObserver(screenObserver) }
+        if let appObserver { NSWorkspace.shared.notificationCenter.removeObserver(appObserver) }
+    }
+
+    private func appActivated(_ pid: pid_t) {
+        guard isFullScreen else { return }
+        let own = pid == ProcessInfo.processInfo.processIdentifier
+        let was = window.level == Self.raisedLevel
+        let raised = RaisedWindowRule.isRaised(was, screen: ScreenGeometry.topLeftRect(fromAppKit: window.frame),
+                                               frontIsThisApp: own, frontWindows: own ? [] : windowsOfApp(pid))
+        guard raised != was else { return }
+        window.level = raised ? Self.raisedLevel : .normal
+        // Lowering alone can leave the picture in front of the app that was switched to.
+        if raised { window.orderFront(nil) } else { window.orderBack(nil) }
     }
 
     func toggle() {
@@ -61,7 +84,7 @@ final class FullScreenController {
         root.isPlayerFullScreen = true
         // Cover the menu bar and Dock with the window level instead of NSApp.presentationOptions:
         // changing presentation options makes AppKit re-fit every window mid-frame-change and it traps (crash 2026-12-05).
-        window.level = NSWindow.Level(rawValue: NSWindow.Level.mainMenu.rawValue + 1)
+        window.level = Self.raisedLevel
         fit(screen)
         onChange(true)
     }
