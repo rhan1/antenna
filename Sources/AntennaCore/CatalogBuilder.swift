@@ -31,7 +31,9 @@ public enum CatalogBuilder {
         guard let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
               let scheme = components.scheme?.lowercased(), ["http", "https"].contains(scheme),
               let host = components.host, !host.isEmpty else { return false }
-        return (includeNonHLS || components.path.lowercased().hasSuffix(".m3u8")) && !isBareIPHost(url)
+        let path = components.path.lowercased()
+        // Neither player opens DASH: libmpv's ffmpeg is built without that reader.
+        return (includeNonHLS ? !path.hasSuffix(".mpd") : path.hasSuffix(".m3u8")) && !isBareIPHost(url)
     }
     public static func build(channels: Data, feeds: Data, streams: Data, logos: Data, categories: Data, countries: Data, fetchedAt: Date?, includeNonHLS: Bool = false) throws -> Catalog {
         let stations = try decode(Station.self, channels)

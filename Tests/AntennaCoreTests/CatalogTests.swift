@@ -22,6 +22,15 @@ final class CatalogTests: XCTestCase {
         for id in ["good", "upper"] { XCTAssertNotNil(c.channel(id: id + "@main")) }
         print("FILTER non-m3u8: RED dropped " + ["mpd", "index", "query"].map { "\($0)@main=\(c.channel(id: $0 + "@main") == nil)" }.joined(separator: " ") + " GREEN kept " + ["good", "upper"].map { "\($0)@main=\(c.channel(id: $0 + "@main") != nil)" }.joined(separator: " "))
     }
+    // playback-7
+    func testDASHLinksStayOutOfTheListWithTheSecondPlayer() throws {
+        let channels = #"[{"id":"dash"},{"id":"both"},{"id":"video"}]"#
+        let streams = #"[{"channel":"dash","url":"https://a.test/x.mpd"},{"channel":"dash","url":"https://a.test/y.MPD?token=x"},{"channel":"both","url":"https://a.test/z.mpd","quality":"1080p"},{"channel":"both","url":"https://a.test/z.m3u8","quality":"720p"},{"channel":"video","url":"https://a.test/live.ts"}]"#
+        let c = try CatalogBuilder.build(channels: Data(channels.utf8), feeds: Data("[]".utf8), streams: Data(streams.utf8), logos: Data("[]".utf8), categories: Data("[]".utf8), countries: Data("[]".utf8), fetchedAt: nil, includeNonHLS: true)
+        XCTAssertNil(c.channel(id: "dash@main"), "no player here opens DASH")
+        XCTAssertEqual(c.channel(id: "both@main")?.streams.map(\.url.absoluteString), ["https://a.test/z.m3u8"])
+        XCTAssertNotNil(c.channel(id: "video@main"), "other formats stay listed")
+    }
     func testIPHosts() throws {
         let c = try build(#"[{"id":"v4"},{"id":"v6"},{"id":"host"},{"id":"nip"}]"#, #"[{"channel":"v4","url":"http://23.237.104.106:8080/x.m3u8"},{"channel":"v6","url":"http://[2001:db8::1]/x.m3u8"},{"channel":"host","url":"https://example.com/x.m3u8"},{"channel":"nip","url":"https://1.2.3.4.nip.io/x.m3u8"}]"#)
         XCTAssertNil(c.channel(id: "v4@main")); XCTAssertNil(c.channel(id: "v6@main")); XCTAssertNotNil(c.channel(id: "host@main")); XCTAssertNotNil(c.channel(id: "nip@main"))

@@ -223,5 +223,5 @@ Cast proof hooks are `--cast-to "Antenna Test TV"`, `--cast-switch <channel>`, a
 
 ## Known limits
 
-- Without mpv installed, HEVC-in-TS streams cannot be decoded by AVFoundation, so such channels fall back to an H.264 stream where one exists (typically 1080p) and non-HLS streams are not listed. 4K needs roughly 10 Mbps of steady bandwidth.
+- Without mpv installed, HEVC-in-TS streams cannot be decoded by AVFoundation, so such channels fall back to an H.264 stream where one exists (typically 1080p) and non-HLS streams are not listed. DASH (`.mpd`) streams are never listed, because neither player opens them. 4K needs roughly 10 Mbps of steady bandwidth.
 - iptv-org streams are community-maintained; some are geo-blocked or offline. A channel that cannot start shows "Channel unavailable" with a Retry button.
