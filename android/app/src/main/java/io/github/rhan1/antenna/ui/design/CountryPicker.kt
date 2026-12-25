@@ -56,13 +56,14 @@ internal fun CountryPicker(spec: Spec, options: List<CountryMatcher.Option>, sel
 @Composable
 private fun PickerBody(spec: Spec, options: List<CountryMatcher.Option>, selectedCode: String?, onPick: (String?) -> Unit, sheetShown: Boolean) {
     var query by remember { mutableStateOf("") }
-    var highlighted by remember { mutableIntStateOf(-1) }
+    val initial = remember { options.indexOfFirst { it.code == selectedCode } }
+    var highlighted by remember { mutableIntStateOf(initial) }
     val rows = remember(options, query) { CountryMatcher.rank(options, query) }
     val focus = remember { FocusRequester() }
     var searchFocused by remember { mutableStateOf(false) }
     val keyboard = LocalSoftwareKeyboardController.current
     val window = LocalWindowInfo.current
-    val list = rememberLazyListState()
+    val list = rememberLazyListState(initialFirstVisibleItemIndex = initial + 1)
     val submit: () -> Unit = {
         if (query.isEmpty() && highlighted < 0) onPick(null)
         else rows.getOrNull(highlighted)?.let { onPick(it.code) }
@@ -124,7 +125,7 @@ private fun PickerBody(spec: Spec, options: List<CountryMatcher.Option>, selecte
 
 @Composable
 private fun PickerRow(spec: Spec, label: String, selected: Boolean, highlighted: Boolean, code: String, onClick: () -> Unit) {
-    val active = selected || highlighted
+    val active = highlighted
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("country-row-$code").clip(RoundedCornerShape(8.dp))
         .background(if (active) AntennaColors.teal else Color.Transparent).clickable(onClick = onClick)
         .padding(horizontal = 8.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {

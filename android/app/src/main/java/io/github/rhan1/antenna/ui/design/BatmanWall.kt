@@ -363,7 +363,7 @@ internal fun BatmanWall(model: AntennaViewModel, activity: Activity, onExit: () 
 /** Searchable replacement channel sheet styled to match CountryPicker. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun BatmanChannelPicker(
+internal fun BatmanChannelPicker(
     spec: Spec,
     model: AntennaViewModel,
     flagsByCode: Map<String, String>,
@@ -509,6 +509,13 @@ private fun BatmanChannelPickerBody(
             }
         }
     }
+    var opened by remember { mutableStateOf(false) }
+    LaunchedEffect(channels) {
+        if (!opened && channels.isNotEmpty()) {
+            opened = true
+            if (query.isEmpty()) highlighted = channels.indexOfFirst { it.id == selectedId }
+        }
+    }
     LaunchedEffect(highlighted, channels) {
         if (highlighted in channels.indices) list.animateScrollToItem(highlighted)
     }
@@ -516,7 +523,7 @@ private fun BatmanChannelPickerBody(
 
 @Composable
 private fun BatmanPickerRow(spec: Spec, label: String, selected: Boolean, highlighted: Boolean, id: String, onClick: () -> Unit) {
-    val active = selected || highlighted
+    val active = highlighted
     Row(
         Modifier
             .fillMaxWidth()
