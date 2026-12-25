@@ -17,8 +17,7 @@ final class AppModel: ObservableObject {
 
     func isChannelUnavailable(_ channel: Channel) -> Bool {
         let status = availability.status(for: channel)
-        if status == .blocked, channel.country != nil, regionRouter.provider != nil,
-           regionRouter.settings.mode(forChannel: channel.id) != .off { return false }
+        if status == .blocked, regionRouter.canRoute(channel) { return false }
         return status.isUnavailable
     }
     func visibleChannels(_ channels: [Channel]) -> [Channel] {

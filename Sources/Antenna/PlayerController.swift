@@ -419,8 +419,7 @@ final class PlayerController: ObservableObject {
         lastHTTPStatus = status
         unavailableReason = "Not available in your region"
         onPlaybackObservation?(stream, false, false, lastHTTPStatus)
-        if let router = regionRouter, router.provider != nil,
-           router.settings.mode(forChannel: channel.id) != .off,
+        if let router = regionRouter, router.canRoute(channel),
            routedAttempts.insert(stream.url).inserted {
             load(streamIndex: currentStreamIndex, directFailureStatus: lastHTTPStatus)
         } else { apply(machine.handle(.unplayable(message))) }

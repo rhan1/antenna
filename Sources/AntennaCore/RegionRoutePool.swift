@@ -30,7 +30,8 @@ public final class RegionRoutePool: @unchecked Sendable {
                 settings: settings, idleTimeout: idleTimeout, makeRelay: makeRelay))
             entry.task?.cancel()
             // Coalesce the initial public-country lookup across simultaneously starting tiles.
-            if countryLookup == nil, provider != nil, settings.mode(forChannel: channel.id) != .off {
+            if countryLookup == nil, let provider, channel.country.map({ provider.covers(normalizedCountryCode($0)) }) == true,
+               settings.mode(forChannel: channel.id) != .off {
                 countryLookup = Task { [country] in await country.current() }
             }
             let lookup = countryLookup, router = entry.router

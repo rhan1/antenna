@@ -119,7 +119,7 @@ final class FakeSOCKS: @unchecked Sendable {
     private let playlist = StreamSource(url: URL(string: "http://stream.invalid/live/index.m3u8")!)
 
     private func router(_ port: Int, scheme: String = "socks5", country: String = "GB",
-                        login: (String, String)? = nil) throws -> RegionRouter {
+                        login: (String, String)? = nil, lan: String? = nil) throws -> RegionRouter {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("antenna-socks-\(UUID().uuidString)")
         let store = try RegionSettingsStore(dataDirectory: folder)
         if let login { try store.credentialStore.save(key: country, username: login.0, password: login.1) }
@@ -127,7 +127,7 @@ final class FakeSOCKS: @unchecked Sendable {
             customRows: [.init(country: country, host: "127.0.0.1", port: port, scheme: scheme, usesCredentials: login != nil)]))
         let lookups = lookups
         return RegionRouter(provider: try store.makeProvider(), country: CurrentCountryProvider(fetcher: { lookups.ask() }),
-                            settings: store.routingSettings)
+                            settings: store.routingSettings, lanIPv4: lan)
     }
 
     private func get(_ url: URL, timeout: TimeInterval = 20) async throws -> (Int, String) {
@@ -276,6 +276,33 @@ final class FakeSOCKS: @unchecked Sendable {
 
     @Test func httpsRowWithoutLogin() async throws { try await httpsProxyRow(nil) }
     @Test func httpsRowWithLogin() async throws { try await httpsProxyRow(("user-example", "pass-example")) }
+
+    @Test func countryWithoutARowIsTriedFromHere() async throws {
+        let router = try router(1, scheme: "http", country: "FR")
+        defer { router.stop() }
+        let result = await router.playableURL(for: playlist, channel: channel, directFailureStatus: 403)
+        #expect(result.route.route == .direct)
+        #expect(result.route.failure == nil)
+        #expect(result.url == playlist.url)
+        #expect(!router.relayIsRunning)
+        #expect(lookups.asked == 0)
+    }
+
+    private func castGoesThrough(_ scheme: String) async throws {
+        let socks = try FakeSOCKS()
+        let http = try ProxyHTTPTransportTests.Fixture(reply: "HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\npass")
+        defer { socks.stop(); http.stop() }
+        let router = try router(scheme == "socks5" ? socks.port : http.port, scheme: scheme, lan: "127.0.0.1")
+        defer { router.stop() }
+        let result = await router.playableURL(for: StreamSource(url: URL(string: "http://stream.invalid/s.ts")!),
+                                              channel: channel, forCasting: true)
+        #expect(result.route.failure == nil)
+        #expect(result.url.port != nil)
+        #expect(try await get(result.url).1 == (scheme == "socks5" ? "data:/s.ts" : "pass"))
+    }
+
+    @Test func castingThroughAnHTTPRow() async throws { try await castGoesThrough("http") }
+    @Test func castingThroughASOCKSRow() async throws { try await castGoesThrough("socks5") }
 
     @Test func savedSettingsFromBeforeStillLoad() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("antenna-socks-\(UUID().uuidString)")

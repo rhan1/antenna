@@ -224,14 +224,14 @@ final class RegionRoutingTests: XCTestCase {
         XCTAssertNil(r)
     }
 
-    func testRouterMissingServerFailsWithoutDirectBypass() async throws {
+    func testRouterTriesACountryWithoutARowFromHere() async throws {
         let parsed = try CustomProxyProvider.parse(Self.customJSON)
         let router = RegionRouter(provider: CustomProxyProvider(parsed: parsed), country: CurrentCountryProvider(fetcher: { "VN" }),
                                   settings: RegionRoutingSettings(activeProviderID: "custom", defaultMode: .always), idleTimeout: 5)
         let st = StreamSource(url: URL(string: "https://example.com/a.m3u8")!)
         let r = await router.playableURL(for: st, channel: Channel(id: "j", name: "J", country: "JP", streams: []))
-        XCTAssertEqual(r.url, st.url); XCTAssertEqual(r.route.route, .viaProxy("JP")); XCTAssertFalse(router.relayIsRunning)
-        XCTAssertEqual(r.route.failure, "No server for Japan from Custom proxies")
+        XCTAssertEqual(r.url, st.url); XCTAssertEqual(r.route.route, .direct); XCTAssertFalse(router.relayIsRunning)
+        XCTAssertNil(r.route.failure)
         let us = await router.playableURL(for: st, channel: Channel(id: "u", name: "U", country: "US", streams: []))
         XCTAssertEqual(us.route.route, .viaProxy("US")); XCTAssertTrue(router.relayIsRunning)
         router.stop()

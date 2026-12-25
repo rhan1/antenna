@@ -15,7 +15,7 @@ import Foundation
 ///   looked up by the proxy).
 /// - `credentialKey` (optional): a country key in the separate private credentials file.
 ///   Credentials are never read from this proxy table.
-/// The first valid row for a country wins. A country with no row yields nil (the app plays direct).
+/// The first valid row for a country wins. A country with no row yields nil and is not covered (the app plays direct).
 public struct CustomProxyProvider: RegionProxyProvider {
     public let id = "custom"
     public let displayName = "Custom proxies"
@@ -69,6 +69,11 @@ public struct CustomProxyProvider: RegionProxyProvider {
             out.rows.append(Row(country: cc, host: host, port: port, scheme: scheme, credentialKey: r.credentialKey))
         }
         return out
+    }
+
+    public func covers(_ countryCode: String) -> Bool {
+        let cc = normalizedCountryCode(countryCode)
+        return parsed.rows.contains { $0.country == cc } || parsed.rejected[cc] != nil
     }
 
     public func proxy(for countryCode: String) async throws -> ProxyConfig? {

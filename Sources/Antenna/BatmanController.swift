@@ -536,8 +536,7 @@ final class BatmanController: NSObject {
     }
 
     private func canRoute(_ channel: Channel) -> Bool {
-        routePool != nil && model.regionRouter.settings.mode(forChannel: channel.id) != .off
-            && !(model.regionRouter.provider is SystemVPNProvider) && channel.country?.count == 2
+        routePool != nil && model.regionRouter.canRoute(channel) && !(model.regionRouter.provider is SystemVPNProvider)
     }
 
     private func availabilityBlocked(_ channel: Channel) -> Bool {

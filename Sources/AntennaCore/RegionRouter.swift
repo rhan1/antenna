@@ -78,6 +78,13 @@ public final class RegionRouter: @unchecked Sendable {
 
     public var relayIsRunning: Bool { lock.lock(); defer { lock.unlock() }; return relay != nil }
 
+    /// True when a refused or blocked channel can be tried through another route.
+    public func canRoute(_ channel: Channel) -> Bool {
+        guard let provider, settings.mode(forChannel: channel.id) != .off, let country = channel.country,
+              country.count == 2 else { return false }
+        return provider.covers(normalizedCountryCode(country))
+    }
+
     /// - Parameters:
     ///   - streams: availability of all the channel's streams (for the policy); defaults to unknown.
     ///   - directFailureStatus: HTTP status of a direct attempt that just failed, if any.
@@ -98,6 +105,12 @@ public final class RegionRouter: @unchecked Sendable {
             guard stopRelay(for: generation) else { return canceled() }
             if let leaveSystemRoute { await leaveSystemRoute() }
             return (stream.url, RouteDecision(route: .direct, reason: "Region routing is off"))
+        }
+        guard prov.covers(normalizedCountryCode(rawCountry)) else {
+            guard stopRelay(for: generation) else { return canceled() }
+            if let leaveSystemRoute { await leaveSystemRoute() }
+            return (stream.url, RouteDecision(route: .direct,
+                reason: "No proxy for \(RegionRoutingPolicy.countryName(rawCountry))"))
         }
         var input = RegionRoutingInput(channelCountry: rawCountry, streams: streams,
             currentCountry: nil, mode: mode, hasProvider: true,

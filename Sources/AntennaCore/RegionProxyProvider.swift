@@ -18,11 +18,14 @@ public protocol RegionProxyProvider: Sendable {
     func proxy(for countryCode: String) async throws -> ProxyConfig?
     /// ISO alpha-2 codes this provider can exit in. An empty list means "unknown" (e.g. CLI-driven VPNs).
     func supportedCountries() async throws -> [String]
+    /// False when this provider can never have an exit in `countryCode`: a channel from there is tried from here.
+    func covers(_ countryCode: String) -> Bool
     /// A channel failed or was reloaded on this server: offer the country's other servers first from now on.
     func serverFailed(_ server: ProxyConfig, for countryCode: String)
 }
 
 public extension RegionProxyProvider {
+    func covers(_ countryCode: String) -> Bool { true }
     func serverFailed(_ server: ProxyConfig, for countryCode: String) {}
 }
 
