@@ -629,7 +629,7 @@ private fun ChannelLogo(spec: Spec, channel: Channel) {
 }
 
 @Composable
-private fun ProgramStrip(spec: Spec, hasGuide: Boolean, programs: List<GuideProgram>, axisStart: Long, clock: Long, offsetX: Float, slotPx: Float, modifier: Modifier) {
+internal fun ProgramStrip(spec: Spec, hasGuide: Boolean, programs: List<GuideProgram>, axisStart: Long, clock: Long, offsetX: Float, slotPx: Float, modifier: Modifier) {
     val density = LocalDensity.current
     BoxWithConstraints(modifier.clipToBounds().background(AntennaColors.background).drawBehind {
         drawRect(AntennaColors.separator, Offset(0f, size.height - .5.dp.toPx()), Size(size.width, .5.dp.toPx()))
@@ -647,10 +647,14 @@ private fun ProgramStrip(spec: Spec, hasGuide: Boolean, programs: List<GuideProg
             val live = clock >= p.startMillis && clock < p.stopMillis
             val left = with(density) { x0.toDp() } + spec.d(2f)
             val width = with(density) { (x1 - x0).toDp() } - spec.d(4f)
+            val textStart = with(density) { (-x0).coerceAtLeast(0f).toDp() } + spec.d(10f)
+            val textEnd = spec.d(8f)
+            val textRoom = minOf(width, maxWidth - left) - textStart - textEnd
             Column(Modifier.offset(x = left).width(width).fillMaxHeight().padding(vertical = spec.d(4f)).clip(RoundedCornerShape(spec.d(spec.cellRadius)))
                 .background(if (live) AntennaColors.teal.copy(alpha = .24f) else spec.cellColor)
-                .padding(start = (with(density) { (-x0).coerceAtLeast(0f).toDp() }) + spec.d(10f), end = spec.d(8f)),
+                .padding(start = textStart, end = textEnd),
                 verticalArrangement = Arrangement.Center) {
+                if (textRoom < spec.d(28f)) return@Column
                 Text(p.title, color = Color.White, fontSize = spec.t(13f), fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 val startsBefore = p.startMillis < axisStart
                 val label = if (live && startsBefore) "${shortTime(p.startMillis)} – ${timeLabel(p.stopMillis)}"

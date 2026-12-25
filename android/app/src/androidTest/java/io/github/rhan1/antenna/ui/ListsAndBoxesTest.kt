@@ -1,16 +1,23 @@
 package io.github.rhan1.antenna.ui
 
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.*
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.github.rhan1.antenna.core.CountryMatcher
 import io.github.rhan1.antenna.core.GuideFilterState
+import io.github.rhan1.antenna.core.guide.GuideProgram
 import io.github.rhan1.antenna.ui.design.AntennaColors
 import io.github.rhan1.antenna.ui.design.BatmanChannelPicker
 import io.github.rhan1.antenna.ui.design.CountryPicker
+import io.github.rhan1.antenna.ui.design.ProgramStrip
 import io.github.rhan1.antenna.ui.design.Spec
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -111,5 +118,22 @@ class ListsAndBoxesTest {
         compose.waitUntil("chosen channel in view", 15_000) { exists("batman-picker-row-$chosen") }
         compose.onNodeWithTag("batman-picker-row-$chosen").assertIsDisplayed()
         assertTrue("chosen channel is highlighted at opening", lit("batman-picker-row-$chosen"))
+    }
+
+    @Test fun veryShortProgramsStayEmpty() {
+        val minute = 60_000L
+        fun program(title: String, from: Int, to: Int) = GuideProgram(title = title, startMillis = from * minute, stopMillis = to * minute)
+        val programs = listOf(program("Ends soon", -20, 4), program("Long show", 4, 34), program("Tiny show", 34, 39), program("Ten minutes", 39, 49))
+        compose.runOnUiThread {
+            compose.activity.setContent {
+                val spec = Spec()
+                val slotPx = with(LocalDensity.current) { spec.slotWidth.toPx() }
+                ProgramStrip(spec, true, programs, 0L, 10 * minute, 0f, slotPx, Modifier.fillMaxWidth().height(64.dp))
+            }
+        }
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("Long show").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Ten minutes").assertExists()
+        compose.onNodeWithText("Tiny show").assertDoesNotExist()
+        compose.onNodeWithText("Ends soon").assertDoesNotExist()
     }
 }
