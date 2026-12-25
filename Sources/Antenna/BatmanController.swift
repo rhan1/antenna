@@ -576,6 +576,17 @@ final class BatmanController: NSObject {
         return model.catalog.countries.first { $0.code == country }?.name
     }
 
+    /// Reload Channel on the wall: the tile you hear and every dead tile. A tile already getting another channel is left alone.
+    func reloadTiles() {
+        guard isActive, isNetworkAvailable else { return }
+        for tile in tiles where tile.channel != nil && replacementTasks[tile.index] == nil
+            && (tile.index == audibleIndex || tile.unavailable) { tile.reload() }
+        if tiles.contains(where: { $0.unavailable && $0.channel == nil }) {
+            playableCache = playableCache.filter { $0.value.status != .dead }
+            resolveLineup()
+        }
+    }
+
     private func replaceExhausted(_ index: Int) {
         guard isActive, isNetworkAvailable, tiles.indices.contains(index), replacementTasks[index] == nil,
               let old = tiles[index].channel else { return }

@@ -372,16 +372,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     @objc func toggleFavoriteCurrent(_ sender: Any?) {
-        if let c = model.current { model.toggleFavorite(c.id) }
+        if batmanController?.isActive != true, let c = model.current { model.toggleFavorite(c.id) }
     }
 
     @objc func playFavoriteItem(_ sender: NSMenuItem) {
         model.playFavorite(sender.tag)
+        batmanController?.exit("favorite")
         if playerWindow?.isVisible != true && guideController?.isOpen != true { showPlayerWindow(activate: true) }
     }
 
     @objc func playPinnedItem(_ sender: NSMenuItem) {
         model.playPinned(sender.tag)
+        batmanController?.exit("pin")
         if playerWindow?.isVisible != true && guideController?.isOpen != true { showPlayerWindow(activate: true) }
     }
 
@@ -392,6 +394,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     @objc func togglePlayerFullScreen(_ sender: Any?) {
+        guard batmanController?.isActive != true else { return }
         if guideController?.isOpen == true { popOutPlayer() }
         fullScreenController?.toggle()
     }
@@ -438,6 +441,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     @objc func reloadChannel(_ sender: Any?) {
+        if let wall = batmanController, wall.isActive { wall.reloadTiles(); return }
         guard !model.casting.isActive else { return }
         model.playerController.reload()
     }
@@ -445,7 +449,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     @objc func doubleSize(_ sender: Any?) { resizePlayer(to: CGSize(width: FrameRules.defaultSize.width * 2, height: FrameRules.defaultSize.height * 2)) }
 
     private func resizePlayer(to size: CGSize) {
-        guard let w = playerWindow else { return }
+        guard let w = playerWindow, batmanController?.isActive != true else { return }
         fullScreenController?.exit()
         let f = w.frame
         w.setFrame(NSRect(x: f.minX, y: f.maxY - size.height, width: size.width, height: size.height), display: true, animate: false)

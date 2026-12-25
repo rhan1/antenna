@@ -707,4 +707,60 @@ final class BatmanWallAppTests: XCTestCase {
         XCTAssertFalse(wall.isActive, "Settings open behind the wall")
         XCTAssertTrue(NSApp.windows.contains { $0.title == "Settings" && $0.isVisible })
     }
+
+    func testChannelShortcutsLeaveTheWallAndPlayThatChannel() async throws {
+        let channels = ["start", "p1", "p2", "f1", "f2", "f3"].map { testChannel($0, server.url($0)) }
+        ["f1", "f2", "f3"].forEach(Preferences(defaults: sandbox.defaults).toggleFavorite)
+        let (app, model, wall) = try launchWithWall(channels, pins: ["p1", "p2"])
+        let sessions = model.playerController.playSessionCount
+
+        XCTAssertTrue(try pressCommand("2"))
+        XCTAssertFalse(wall.isActive, "Cmd-2 stays on the wall")
+        XCTAssertEqual(model.current?.id, "p2")
+        XCTAssertEqual(model.playerController.playSessionCount, sessions + 1, "the picked channel starts once, the old one not at all")
+        let pinPlays = await waitUntil(15) { model.playerController.phase == .playing(stream: 0) }
+        XCTAssertTrue(pinPlays, "\(model.playerController.phase)")
+        XCTAssertEqual(model.playerController.channel?.id, "p2")
+
+        app.toggleBatmanMode(nil)
+        XCTAssertTrue(wall.isActive)
+        XCTAssertTrue(try pressCommand("3")) // no third pin: the third favorite
+        XCTAssertFalse(wall.isActive)
+        XCTAssertEqual(model.playerController.channel?.id, "f3")
+    }
+
+    func testReloadStarAndFullScreenOnTheWallLeaveTheHiddenPlayerAlone() async throws {
+        let hls = try await ControllableHLS.start(copying: server)
+        ctrlServer = hls
+        let ids = ["CNNInternational.us@NorthAmerica", "ImagenTV.mx@SD", "RecordNews.br@SD", "BBCNews.uk@NorthAmerica"]
+        let (app, model, wall) = try launchWithWall([testChannel("start", server.url("start"))] + ids.map { testChannel($0, hls.url($0)) })
+        let up = await waitUntil { wall.tiles.count == 4 && wall.tiles.allSatisfy(\.isPlaying) }
+        XCTAssertTrue(up)
+        let sessions = model.playerController.playSessionCount
+        let frame = NSApp.windows.first { $0 is PlayerWindow && $0.isVisible }?.frame
+
+        wall.tiles[1].markUnavailable()
+        wall.focus(3)
+        let before = ids.map(hls.playlistRequests)
+        let items = wall.tiles.map(\.player.currentItem)
+        let favorites = model.favorites
+        XCTAssertTrue(try pressCommand("r"))
+        let reloaded = await waitUntil(15) {
+            wall.tiles[1].isPlaying && wall.tiles[3].isPlaying && wall.tiles[3].player.currentItem !== items[3]
+                && hls.playlistRequests(ids[1]) > before[1] && hls.playlistRequests(ids[3]) > before[3]
+        }
+        XCTAssertTrue(reloaded, "Cmd-R reloads neither the dead tile nor the one you hear")
+        XCTAssertFalse(wall.tiles[1].unavailable)
+        XCTAssertTrue(wall.tiles[0].player.currentItem === items[0] && wall.tiles[2].player.currentItem === items[2],
+                      "healthy silent tiles play on")
+        XCTAssertEqual(model.playerController.playSessionCount, sessions, "the hidden player is not started")
+
+        _ = try pressCommand("d")
+        XCTAssertEqual(model.favorites, favorites, "Cmd-D stars the hidden channel")
+        app.togglePlayerFullScreen(nil)
+        XCTAssertEqual(app.fullScreenController?.isFullScreen, false)
+        app.doubleSize(nil)
+        XCTAssertEqual(NSApp.windows.first { $0 is PlayerWindow && $0.isVisible }?.frame, frame)
+        XCTAssertTrue(wall.isActive)
+    }
 }
