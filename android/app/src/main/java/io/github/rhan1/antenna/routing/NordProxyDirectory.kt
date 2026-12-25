@@ -17,6 +17,7 @@ class NordProxyDirectory(
     private val baseUrl: String = "https://api.nordvpn.com/",
     private val clock: () -> Long = System::currentTimeMillis,
     private val connectCheck: (String, Int) -> Boolean = ::tlsReachable,
+    private val port: Int = 89,
 ) {
     private val json = Json { ignoreUnknownKeys = true }
     private val servers = mutableMapOf<String, Pair<Long, List<NordServer>>>()
@@ -41,8 +42,8 @@ class NordProxyDirectory(
                 .addQueryParameter("filters[country_id]", id.toString()).addQueryParameter("limit", "5").build()
             parseNordServers(get(url.toString())).also { synchronized(servers) { servers[cc] = now to it } }
         }
-        val host = list.firstOrNull { connectCheck(it.host, 89) }?.host ?: error("No reachable NordVPN proxy for $cc")
-        ProxyConfig(host, 89, ProxyScheme.HTTPS, username, password)
+        val host = list.firstOrNull { connectCheck(it.host, port) }?.host ?: error("No reachable NordVPN proxy for $cc")
+        ProxyConfig(host, port, ProxyScheme.HTTPS, username, password)
     }
     fun invalidate(country: String) { synchronized(servers) { servers.remove(normalizedCountryCode(country)) } }
     companion object {

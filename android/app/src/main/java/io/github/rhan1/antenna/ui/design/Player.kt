@@ -100,7 +100,7 @@ internal fun Player(
         }, update = {
             it.player = player.exoPlayer
             it.keepScreenOn = state.status == PlaybackStatus.Playing || state.status == PlaybackStatus.Loading || state.status is PlaybackStatus.Connecting
-        }, modifier = if (fullScreen) Modifier.align(Alignment.Center).aspectRatio(videoAspectRatio)
+        }, onRelease = { it.player = null }, modifier = if (fullScreen) Modifier.align(Alignment.Center).aspectRatio(videoAspectRatio)
             else Modifier.fillMaxSize())
         Box(Modifier.fillMaxSize().pointerInput(Unit) {
             detectTapGestures { barVisible = !barVisible; barVersion++ }
