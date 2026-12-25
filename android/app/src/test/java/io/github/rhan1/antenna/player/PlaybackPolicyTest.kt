@@ -7,14 +7,18 @@ import org.junit.Test
 class PlaybackPolicyTest {
     @Test fun regionStatusesRouteOrFail() {
         for (status in listOf(401, 403, 451)) {
-            assertEquals(PlaybackAction.RouteThrough("US"), PlaybackPolicy.decide(Route.ViaProxy("US"), status, FailureKind.HTTP, 0, 2, 0))
-            assertEquals(PlaybackAction.Unavailable(PlaybackPolicy.REGION), PlaybackPolicy.decide(Route.Direct, status, FailureKind.HTTP, 0, 2, 0))
+            assertEquals(PlaybackAction.NextStream, PlaybackPolicy.decide(Route.ViaProxy("US"), status, FailureKind.HTTP, 0, 2, 0))
+            assertEquals(PlaybackAction.NextStream, PlaybackPolicy.decide(Route.Direct, status, FailureKind.HTTP, 0, 2, 0))
+            assertEquals(PlaybackAction.RouteThrough("US"), PlaybackPolicy.decide(Route.ViaProxy("US"), status, FailureKind.HTTP, 1, 2, 0))
+            assertEquals(PlaybackAction.Unavailable(PlaybackPolicy.REGION), PlaybackPolicy.decide(Route.Direct, status, FailureKind.HTTP, 1, 2, 0))
         }
     }
     @Test fun ordinaryFailuresAdvanceOrFail() {
         for ((status, kind) in listOf(404 to FailureKind.HTTP, null to FailureKind.OTHER)) {
             assertEquals(PlaybackAction.NextStream, PlaybackPolicy.decide(Route.Direct, status, kind, 0, 2, 0))
-            assertEquals(PlaybackAction.Unavailable(PlaybackPolicy.STREAM), PlaybackPolicy.decide(Route.Direct, status, kind, 1, 2, 0))
+            assertEquals(PlaybackAction.SameStream, PlaybackPolicy.decide(Route.Direct, status, kind, 1, 2, 0, retries = 2))
+            assertEquals(PlaybackAction.SameStream, PlaybackPolicy.decide(Route.Direct, status, kind, 0, 2, 0, played = true))
+            assertEquals(PlaybackAction.Unavailable(PlaybackPolicy.STREAM), PlaybackPolicy.decide(Route.Direct, status, kind, 1, 2, 0, retries = 3))
         }
     }
     @Test fun routedFailuresRetryOnce() {

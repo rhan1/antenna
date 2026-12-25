@@ -1,7 +1,6 @@
 package io.github.rhan1.antenna.ui
 
 import android.app.Application
-import android.os.SystemClock
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.rhan1.antenna.AntennaLog
@@ -14,6 +13,7 @@ import io.github.rhan1.antenna.player.AntennaPlayer
 import io.github.rhan1.antenna.player.NetworkMonitor
 import io.github.rhan1.antenna.player.SystemNetworkMonitor
 import io.github.rhan1.antenna.player.PlaybackStatus
+import io.github.rhan1.antenna.player.PlayerParts
 import io.github.rhan1.antenna.routing.AppStreamRouter
 import io.github.rhan1.antenna.routing.RoutingSettingsStore
 import kotlinx.coroutines.Job
@@ -24,19 +24,14 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 
 /** Owns one app session, including the channel that Player.stop deliberately clears. */
-class AntennaViewModel @JvmOverloads constructor(application: Application, private val networkMonitor: NetworkMonitor = SystemNetworkMonitor(application)) : AndroidViewModel(application) {
+class AntennaViewModel @JvmOverloads constructor(application: Application, private val networkMonitor: NetworkMonitor = SystemNetworkMonitor(application),
+    private val parts: PlayerParts = PlayerParts(), makeRouter: (RoutingSettingsStore) -> AppStreamRouter = { AppStreamRouter(application, it) }) : AndroidViewModel(application) {
     val repository = AntennaRepository(application)
     val prefs = repository.prefs
     val routingSettings = RoutingSettingsStore(application)
-    val router = AppStreamRouter(application, routingSettings)
+    val router = makeRouter(routingSettings)
     val player = AntennaPlayer(application, router, repository.availability::availability,
-        { id, succeeded, status ->
-            repository.availability.recordPlayback(id, succeeded, status)
-            if (succeeded && launchResolver?.shouldRecordPlaying(id) == true) {
-                prefs.lastChannelId = id
-                prefs.noteWatched(id)
-            }
-        }, viewModelScope)
+        ::notePlayback, viewModelScope, parts = parts)
     private val mutableCurrent = MutableStateFlow<Channel?>(null)
     val current = mutableCurrent.asStateFlow()
     private var configured = false
@@ -54,10 +49,18 @@ class AntennaViewModel @JvmOverloads constructor(application: Application, priva
     private var pendingReload: Job? = null
     private var sampledPosition: Long? = null
 
+    internal fun notePlayback(id: String, succeeded: Boolean, status: Int?) {
+        repository.availability.recordPlayback(id, succeeded && status == null, status)
+        if (succeeded && launchResolver?.shouldRecordPlaying(id) == true) {
+            prefs.lastChannelId = id
+            prefs.noteWatched(id)
+        }
+    }
+
     private fun startRecovery() {
         if (!started || released || wallOpen || recoveryJob != null) return
         networkMonitor.start { snapshot ->
-            if (started && !released && !wallOpen) perform(recovery.pathChanged(snapshot, SystemClock.elapsedRealtime()))
+            if (started && !released && !wallOpen) perform(recovery.pathChanged(snapshot, parts.now()))
         }
         recoveryJob = viewModelScope.launch {
             while (true) {
@@ -73,7 +76,7 @@ class AntennaViewModel @JvmOverloads constructor(application: Application, priva
         pendingReload?.cancel(); pendingReload = null
         sampledPosition = null
         mutableShowReload.value = false
-        recovery.observe(FeedPhase.IDLE, false, SystemClock.elapsedRealtime())
+        recovery.observe(FeedPhase.IDLE, false, parts.now())
     }
 
     private fun observeRecovery() {
@@ -81,13 +84,13 @@ class AntennaViewModel @JvmOverloads constructor(application: Application, priva
         val position = player.streamPositionMs()
         val advancing = sampledPosition?.let { position > it } == true
         sampledPosition = position
-        val phase = when (state.status) {
+        val phase = if (state.pausedByOther) FeedPhase.PAUSED else when (state.status) {
             PlaybackStatus.Idle -> FeedPhase.IDLE
             PlaybackStatus.Loading, is PlaybackStatus.Connecting -> FeedPhase.LOADING
             PlaybackStatus.Playing -> if (state.isPlaying) FeedPhase.PLAYING else FeedPhase.STALLED
             is PlaybackStatus.Unavailable -> FeedPhase.UNAVAILABLE
         }
-        val now = SystemClock.elapsedRealtime()
+        val now = parts.now()
         perform(recovery.observe(phase, advancing, now))
         mutableShowReload.value = recovery.showsButton(now)
     }
@@ -97,10 +100,10 @@ class AntennaViewModel @JvmOverloads constructor(application: Application, priva
             pendingReload?.cancel()
             pendingReload = viewModelScope.launch {
                 delay(action.after)
-                if (started && !released && !wallOpen) mutableCurrent.value?.let {
+                if (started && !released && !wallOpen && !player.state.value.pausedByOther) mutableCurrent.value?.let {
                     recovery.automaticReloadRan()
                     sampledPosition = null
-                    player.play(it)
+                    player.play(it, automatic = true)
                     observeRecovery()
                 }
             }

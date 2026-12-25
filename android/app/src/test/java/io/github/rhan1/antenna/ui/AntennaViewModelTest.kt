@@ -1,0 +1,136 @@
+package io.github.rhan1.antenna.ui
+
+import io.github.rhan1.antenna.core.Channel
+import io.github.rhan1.antenna.core.NetworkPathSnapshot
+import io.github.rhan1.antenna.core.StreamSource
+import io.github.rhan1.antenna.core.StreamStatus
+import io.github.rhan1.antenna.player.*
+import io.github.rhan1.antenna.routing.AppStreamRouter
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestCoroutineScheduler
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Assert.*
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+/** Runs the app's real view model, player, recovery rule and saved results on a fake clock. */
+@OptIn(ExperimentalCoroutinesApi::class)
+class AntennaViewModelTest {
+    @get:Rule val folder = TemporaryFolder()
+    private val clock = TestCoroutineScheduler()
+    private val engine = FakeEngine { clock.currentTime }
+    private val network = FakeNetwork()
+    private lateinit var model: AntennaViewModel
+    private val channel = Channel("test", "Test", country = "US", streams = listOf(StreamSource("a")))
+    private val wifi = NetworkPathSnapshot(true, listOf("wifi"))
+    private val down = NetworkPathSnapshot(false, emptyList())
+
+    private class FakeNetwork : NetworkMonitor {
+        private var handler: ((NetworkPathSnapshot) -> Unit)? = null
+        override fun start(onChange: (NetworkPathSnapshot) -> Unit) { handler = onChange }
+        override fun stop() { handler = null }
+        fun push(snapshot: NetworkPathSnapshot) { handler?.invoke(snapshot) }
+    }
+
+    @Before fun begin() {
+        Dispatchers.setMain(StandardTestDispatcher(clock))
+        val application = TestApplication(folder.root)
+        // The country lookup goes to a closed port on this machine, never to the internet.
+        model = AntennaViewModel(application, network, engine.parts) { AppStreamRouter(application, it, countryUrl = "http://127.0.0.1:1/") }
+    }
+    @After fun end() { model.release(); Dispatchers.resetMain() }
+    private fun pass(seconds: Long) { clock.advanceTimeBy(seconds * 1000); clock.runCurrent() }
+    private fun playing() { model.start(); network.push(wifi); model.play(channel); engine.pictureArrives(); pass(15) }
+
+    // tablet-7
+    @Test fun anotherAppKeepsTheSoundItTook() {
+        playing()
+        engine.otherAppTakesTheSound(); pass(60)
+        assertEquals("no automatic start", 1, engine.opened.size)
+        assertFalse(engine.playWhenReady)
+        assertTrue("the Reload button is there", model.showReload.value)
+        network.push(NetworkPathSnapshot(true, listOf("cellular"))); pass(10)
+        engine.fails(connectionError()); pass(30)
+        assertEquals("neither a new network nor an error takes the sound back", 1, engine.opened.size)
+        model.reload()
+        assertTrue(engine.playWhenReady)
+        engine.pictureArrives()
+        assertTrue(model.player.state.value.isPlaying)
+    }
+    @Test fun aCallPausesAndThePictureComesBackByItself() {
+        playing()
+        engine.call(true); pass(60)
+        assertEquals(1, engine.opened.size)
+        engine.call(false); pass(2)
+        assertEquals(1, engine.opened.size)
+        assertTrue(model.player.state.value.isPlaying)
+        assertFalse(model.showReload.value)
+    }
+    @Test fun mutedNeverAsksForTheSound() {
+        playing()
+        assertTrue(engine.asksForSound)
+        model.toggleMute()
+        assertFalse(engine.asksForSound)
+        engine.otherAppTakesTheSound()
+        assertTrue(model.player.state.value.isPlaying)
+        model.toggleMute()
+        assertTrue(engine.asksForSound)
+    }
+    // keep: a real freeze still repairs itself
+    @Test fun aRealFreezeStillReloadsOnce() {
+        playing()
+        engine.runsDry(); pass(9)
+        assertEquals(2, engine.opened.size)
+    }
+
+    // playback-2 / tablet-10
+    @Test fun aChannelThatDiedWithoutANetworkComesBackOnce() {
+        playing()
+        network.push(down)
+        repeat(4) { engine.fails(connectionError()); pass(1) }
+        assertTrue(model.player.state.value.status is PlaybackStatus.Unavailable)
+        val before = engine.opened.size
+        pass(600); assertEquals(before, engine.opened.size)
+        network.push(wifi); pass(2)
+        assertEquals(before + 1, engine.opened.size)
+        engine.pictureArrives(); pass(60)
+        assertEquals(before + 1, engine.opened.size)
+    }
+
+    @Test fun openedBeforeTheNetworkIsReady() {
+        model.start(); network.push(down); model.play(channel)
+        repeat(4) { engine.fails(connectionError()); pass(1) }
+        pass(30)
+        val before = engine.opened.size
+        network.push(wifi); pass(2)
+        assertEquals(before + 1, engine.opened.size)
+    }
+
+    // tablet-22
+    @Test fun aRoutedSuccessIsSavedAsBlockedHereAndStillCountsAsWatched() {
+        model.configureLaunch(muted = true, channelId = null)
+        model.start(); model.play(channel)
+        model.notePlayback("test", true, 403)
+        assertEquals(StreamStatus.BLOCKED, model.repository.availability.availability(channel).single().status)
+        assertEquals("test", model.prefs.lastChannelId)
+        assertEquals("test", model.prefs.recents.recents.value.first())
+    }
+
+    // tablet-23
+    @Test fun theAutomaticReloadKeepsTheSofterPictureAndAPickDoesNot() {
+        playing()
+        fun fixed() = engine.selector.parameters.forceHighestSupportedBitrate
+        assertTrue(fixed())
+        engine.runsDry(); pass(9)
+        assertEquals(2, engine.opened.size)
+        assertFalse(fixed())
+        model.play(channel)
+        assertTrue(fixed())
+    }
+}
