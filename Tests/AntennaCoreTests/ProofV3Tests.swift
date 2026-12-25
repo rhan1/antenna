@@ -42,6 +42,12 @@ final class ProofV3Tests: XCTestCase {
         XCTAssertEqual(Set(expected).subtracting(actual), [])
     }
 
+    func testBloombergOriginalsFavoriteHasTheListingOfItsOtherEdition() throws {
+        let map = try GuideMap.load(from: Self.repoRoot.appendingPathComponent("Resources/guide-map.json"))
+        let favorite = try XCTUnwrap(Seed.channels.first { $0.id == "bloomberg-originals" })
+        XCTAssertEqual(map.matchingRows(for: favorite).map { "\($0.source)|\($0.sourceChannel)" }, ["SU|USAJ30000041W"])
+    }
+
     func testGuideMapFeedMatchingRedGreen() {
         let map = GuideMap(rows: [
             GuideMap.Row(iptvChannel: "BloombergTV.us", feed: "Plus", source: "SG", sourceChannel: "GBBA3300033C2"),
