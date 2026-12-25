@@ -20,6 +20,9 @@ public final class CatalogStore: @unchecked Sendable {
     private let directory: URL
     private let fetcher: any CatalogFetcher
     private let now: @Sendable () -> Date
+    private let lock = NSLock()
+    /// Date of the saved list, so asking for its age never reads the whole file again.
+    private var savedAt: Date?
     private var cacheURL: URL { directory.appendingPathComponent(includeNonHLS ? "catalog-mpv.json" : "catalog.json") }
     public init(cacheDirectory: URL, fetcher: any CatalogFetcher, now: @escaping @Sendable () -> Date = Date.init, includeNonHLS: Bool = false) {
         self.includeNonHLS = includeNonHLS
@@ -28,11 +31,13 @@ public final class CatalogStore: @unchecked Sendable {
     private func readCache() -> Catalog? {
         guard let data = try? Data(contentsOf: cacheURL) else { return nil }
         let decoder = JSONDecoder(); decoder.dateDecodingStrategy = .iso8601
-        return try? decoder.decode(Catalog.self, from: data)
+        guard let catalog = try? decoder.decode(Catalog.self, from: data) else { return nil }
+        lock.withLock { savedAt = catalog.fetchedAt }
+        return catalog
     }
     public func loadCached() -> Catalog { Seed.merge(seed: Seed.channels, into: readCache() ?? Catalog(channels: [])) }
     public func needsRefresh() -> Bool {
-        guard let date = readCache()?.fetchedAt else { return true }
+        guard let date = lock.withLock({ savedAt }) ?? readCache()?.fetchedAt else { return true }
         return now().timeIntervalSince(date) > 24 * 60 * 60
     }
     public func refresh(force: Bool = false) async throws -> Catalog {
@@ -48,6 +53,7 @@ public final class CatalogStore: @unchecked Sendable {
         let data = try encoder.encode(catalog)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         try data.write(to: cacheURL, options: .atomic)
+        lock.withLock { savedAt = catalog.fetchedAt }
         return Seed.merge(seed: Seed.channels, into: catalog)
     }
 }

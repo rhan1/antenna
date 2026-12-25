@@ -31,7 +31,8 @@ public struct GuideMap: Codable, Hashable, Sendable {
     }
 
     // Note: iptv-org feeds.json lists two feeds for BloombergOriginals.us ("SD" and "US"),
-    // so guide-map.json keeps the doc's "SD" feed rather than collapsing it to null.
+    // so guide-map.json has one row for each rather than collapsing them to null: both carry the same programs
+    // (picture and listing compared 2026-12-25). Other editions stay without a listing.
     public let rows: [Row]
     private let rowsByChannel: [String: [Row]]
 

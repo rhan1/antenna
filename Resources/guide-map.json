@@ -35,6 +35,13 @@
     "method": "verified"
   },
   {
+    "iptvChannel": "BloombergOriginals.us",
+    "feed": "US",
+    "source": "SU",
+    "sourceChannel": "USAJ30000041W",
+    "method": "verified"
+  },
+  {
     "iptvChannel": "CNNInternational.us",
     "feed": null,
     "source": "O",

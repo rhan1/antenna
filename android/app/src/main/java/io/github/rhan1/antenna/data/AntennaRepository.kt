@@ -81,12 +81,17 @@ class AntennaRepository(context: Context, online: () -> Boolean = { true }) {
         return null
     }
     suspend fun programs(channel: Channel, fromMillis: Long, toMillis: Long): List<GuideProgram> {
+        val result = mutableListOf<GuideProgram>()
+        var end = fromMillis
         for (row in guideMap.matchingRows(channel)) {
-            val programs = guides.programs(row.source, row.sourceChannel)
-                .filter { it.stopMillis > fromMillis && it.startMillis < toMillis }
-            if (programs.isNotEmpty()) return programs
+            if (end >= toMillis) break
+            val later = guides.programs(row.source, row.sourceChannel)
+                .filter { it.stopMillis > end && it.startMillis < toMillis }
+            // No overlap where one source hands over to the next.
+            result += if (result.isEmpty()) later else later.map { it.copy(startMillis = maxOf(it.startMillis, end)) }
+            end = maxOf(end, later.maxOfOrNull { it.stopMillis } ?: end)
         }
-        return emptyList()
+        return result
     }
     fun filtered(
         filter: GuideFilterState,

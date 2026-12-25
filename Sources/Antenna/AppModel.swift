@@ -62,6 +62,8 @@ final class AppModel: ObservableObject {
     var isSelfTest = false
     private var cancellables: Set<AnyCancellable> = []
     private var scheduleTimer: Timer?
+    private(set) var catalogTimer: Timer?
+    nonisolated(unsafe) private var wakeObserver: NSObjectProtocol?
 
     init(prefs: Preferences, store: CatalogStore, schedule: ScheduleService, logos: LogoCache, forceMuted: Bool, availabilityStore: AvailabilityStore) {
         self.availabilityStore = availabilityStore
@@ -118,6 +120,7 @@ final class AppModel: ObservableObject {
         }
         if !availabilityStore.isSelfTest {
             startNetworkMonitor(SystemNetworkPathMonitor())
+            startCatalogRefreshes()
         }
         willTerminateObserver = NotificationCenter.default.addObserver(
             forName: NSApplication.willTerminateNotification, object: nil, queue: nil
@@ -135,6 +138,7 @@ final class AppModel: ObservableObject {
 
     deinit {
         if let willTerminateObserver { NotificationCenter.default.removeObserver(willTerminateObserver) }
+        if let wakeObserver { NSWorkspace.shared.notificationCenter.removeObserver(wakeObserver) }
     }
 
     private func startAvailabilityCheckingIfNeeded() {
@@ -161,6 +165,20 @@ final class AppModel: ObservableObject {
 
     private(set) var catalogRefreshTask: Task<Void, Never>?
     private var launchTask: Task<Void, Never>?
+
+    /// Asks for a due channel list every 30 minutes and after the Mac wakes.
+    func startCatalogRefreshes() {
+        let timer = Timer.scheduledTimer(withTimeInterval: 30 * 60, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.refreshCatalogIfNeeded() }
+        }
+        timer.tolerance = 60
+        catalogTimer = timer
+        wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in self?.refreshCatalogIfNeeded() }
+        }
+    }
 
     /// Background refresh, at most once per 24 h (the store decides).
     func refreshCatalogIfNeeded(force: Bool = false) {
@@ -261,7 +279,10 @@ final class AppModel: ObservableObject {
         let store = availabilityStore
         monitor?.start { [weak self] snapshot in
             Task { @MainActor [weak self] in
-                self?.isNetworkOnline = snapshot.satisfied
+                guard let self else { return }
+                let returned = snapshot.satisfied && !self.isNetworkOnline
+                self.isNetworkOnline = snapshot.satisfied
+                if returned { self.refreshCatalogIfNeeded() }
             }
             Task { await store.setOnline(snapshot.satisfied) }
         }

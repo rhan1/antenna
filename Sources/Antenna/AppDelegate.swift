@@ -279,6 +279,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     /// Moves the live picture from the floating window into the guide (same player, same video output) and hides the floating window.
     @objc func openGuide(_ sender: Any?) {
         let g = ensureGuide()
+        model.refreshCatalogIfNeeded()
         Task { await model.availabilityStore.setGuideOpen(true) }
         if g.isOpen, g.dockedView != nil { g.show(activate: !options.isSelfTest); return }
         if playerWindow == nil { showPlayerWindow(activate: false) }

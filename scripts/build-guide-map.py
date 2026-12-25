@@ -8,7 +8,7 @@ Enumerates:
   - Every country file listed by https://www.open-epg.com/app/epgfetch.php
 
 Matches against the live iptv-org public catalog using Antenna's exact listing rules:
-  1. Keeps the 17 hand-verified mappings ("method": "verified"), which always win conflicts.
+  1. Keeps the 18 hand-verified mappings ("method": "verified"), which always win conflicts.
   2. "method": "id"   — source channel ID (length >= 8) appears verbatim with
                         non-alphanumeric boundaries in an iptv-org stream URL.
   3. "method": "name" — normalized name AND normalized country are equal and
@@ -49,7 +49,7 @@ LEGACY_URL_TO_CODE = {
     "https://www.open-epg.com/files/unitedkingdom.xml.gz": "O",
 }
 
-# The 17 hand-verified source channel mappings.
+# The 18 hand-verified source channel mappings.
 # Kept intact and always win conflicts against automated rows.
 VERIFIED_ROWS: list[dict[str, Any]] = [
     {"iptvChannel": "BloombergTV.us", "feed": "Plus", "source": "SG", "sourceChannel": "GBBA3300033C2", "method": "verified"},
@@ -57,6 +57,7 @@ VERIFIED_ROWS: list[dict[str, Any]] = [
     {"iptvChannel": "BloombergTV.us", "feed": "Plus", "source": "PG", "sourceChannel": "61559552dd585f0007321eca", "method": "verified"},
     {"iptvChannel": "BloombergTV.us", "feed": "Europe", "source": "XG", "sourceChannel": "64305451fc3be5947773c339-61d73ab0a7b7c7f703418516", "method": "verified"},
     {"iptvChannel": "BloombergOriginals.us", "feed": "SD", "source": "SU", "sourceChannel": "USAJ30000041W", "method": "verified"},
+    {"iptvChannel": "BloombergOriginals.us", "feed": "US", "source": "SU", "sourceChannel": "USAJ30000041W", "method": "verified"},
     {"iptvChannel": "CNNInternational.us", "feed": None, "source": "O", "sourceChannel": "CNNInternational.uk", "method": "verified"},
     {"iptvChannel": "BBCNews.uk", "feed": None, "source": "O", "sourceChannel": "BBCNews.uk", "method": "verified"},
     {"iptvChannel": "AlJazeera.qa", "feed": "English", "source": "O", "sourceChannel": "AlJazeeraEnglish.uk", "method": "verified"},
