@@ -128,7 +128,8 @@ public actor AvailabilityStore {
 
     public func snapshot() -> AvailabilitySnapshot {
         AvailabilitySnapshot(records: disk.records, streamIDsByChannel: streamsByChannel.mapValues { $0.map(\.id) },
-                             hideUnavailable: disk.hideUnavailable, verifiedResolutions: disk.verifiedResolutions ?? [:])
+                             hideUnavailable: disk.hideUnavailable, verifiedResolutions: disk.verifiedResolutions ?? [:],
+                             asOf: now())
     }
 
     /// Initial snapshot plus changes; buffering keeps a busy grid from accumulating old snapshots.
@@ -201,9 +202,11 @@ public actor AvailabilityStore {
     public func verifiedLines(for channel: Channel) -> Int? { snapshot().verifiedLines(for: channel) }
 
     public func setGuideOpen(_ open: Bool) {
+        let wasOpen = guideOpen
         if guideOpen && !open { guideClosedAt = now() }
         guideOpen = open
         if isPaused { flush() }
+        else if open && !wasOpen, !observers.isEmpty { publishNow(at: now()) }
     }
 
     public func setOnline(_ online: Bool) {
@@ -263,8 +266,10 @@ public actor AvailabilityStore {
                                                      isGeoBlocked: stream.isGeoBlocked)
             disk.records[stream.id] = AvailabilityPolicy.recordingProbe(status, in: old, at: date)
         } else {
-            disk.records[stream.id] = AvailabilityRecord(status: old.status, checkedAt: old.checkedAt,
-                                                         firstFailureAt: old.firstFailureAt ?? date)
+            let baseStatus = AvailabilityPolicy.effectiveStatus(of: old, at: date)
+            let pendingFirst = old.firstFailureAt.flatMap { date.timeIntervalSince($0) < AvailabilityPolicy.unavailableExpiryInterval ? $0 : nil }
+            disk.records[stream.id] = AvailabilityRecord(status: baseStatus, checkedAt: old.checkedAt,
+                                                         firstFailureAt: pendingFirst ?? date)
         }
         noteChange(immediatePublish: false)
     }

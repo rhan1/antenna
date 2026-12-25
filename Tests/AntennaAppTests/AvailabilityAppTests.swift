@@ -115,4 +115,39 @@ final class AvailabilityAppTests: XCTestCase {
         let snap = await reloaded.snapshot()
         XCTAssertEqual(snap.status(for: extraRow), .ok, "willTerminateNotification did not flush pending availability state to disk")
     }
+
+    func testWeeksOldUnavailableMarksShowAgainInAppModel() async {
+        let clock = AppAvailabilityClock()
+        let fetcher = AppAvailabilityFetcher()
+        let offlineURL = URL(string: "https://offline.test/live.m3u8")!
+        let blockedURL = URL(string: "https://blocked.test/live.m3u8")!
+        await fetcher.set(offlineURL, status: 404)
+        await fetcher.set(blockedURL, status: 403)
+        let offline = testChannel("old-offline", offlineURL)
+        let blocked = testChannel("old-blocked", blockedURL)
+        let channels = [offline, blocked]
+
+        let store = AvailabilityStore(cacheDirectory: sandbox.folder, fetcher: fetcher, isSelfTest: true, checkAvailability: true, now: { clock.now() })
+        let model = sandbox.makeModel(channels: channels, availabilityStore: store)
+        model.updateAvailabilityPriorities()
+        let subscribed = await waitUntil(5) { model.availability.streamIDsByChannel["old-offline"] != nil }
+        XCTAssertTrue(subscribed, "model did not receive initial channel availability map")
+        await store.setGuideOpen(true)
+        _ = await store.runDueChecks()
+        clock.advance(30)
+        _ = await store.runDueChecks()
+        await store.flush()
+        let hidden = await waitUntil(5) { model.visibleChannels(channels).isEmpty }
+        XCTAssertTrue(hidden, "channels should be hidden right after confirmed failures")
+
+        // Close guide, advance 4 days without checking, then reopen guide.
+        await store.setGuideOpen(false)
+        clock.advance(4 * 86400)
+        await store.setGuideOpen(true)
+        let visibleAgain = await waitUntil(1) { model.visibleChannels(channels).map(\.id) == ["old-offline", "old-blocked"] }
+        XCTAssertTrue(visibleAgain, "expired marks stayed hidden in AppModel: \(model.visibleChannels(channels).map(\.id))")
+        XCTAssertFalse(model.isChannelUnavailable(offline))
+        XCTAssertFalse(model.isChannelUnavailable(blocked))
+        XCTAssertEqual(model.streamAvailability(blocked, stream: blocked.streams[0]).first?.status, .unknown)
+    }
 }

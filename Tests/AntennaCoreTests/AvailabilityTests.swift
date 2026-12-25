@@ -681,4 +681,68 @@ final class AvailabilityTests: XCTestCase, @unchecked Sendable {
         let prunedSnap = await reloaded.snapshot()
         XCTAssertEqual(prunedSnap.records.count, 5, "records for gone channels should be dropped, left \(prunedSnap.records.count)")
     }
+
+    func testUnavailableMarksOlderThanThreeDaysExpireToUnknown() async throws {
+        let clock = AvailabilityTestClock(), fetcher = AvailabilityTestFetcher(), dir = directory()
+        let deadStream = stream("dead", host: "a.test")
+        let blockedStream = stream("blocked", host: "b.test")
+        let okStream = stream("ok", host: "c.test")
+        let dead = channel("dead", [deadStream])
+        let blocked = channel("blocked", [blockedStream])
+        let ok = channel("ok", [okStream])
+        let rows = [dead, blocked, ok]
+        await fetcher.set(deadStream, status: 404)
+        await fetcher.set(blockedStream, status: 403)
+        await fetcher.set(okStream, status: 200)
+
+        let store = store(fetcher, clock, directory: dir)
+        await store.updateChannels(rows)
+        await store.setGuideOpen(true)
+        _ = await store.runDueChecks()
+        clock.advance(30)
+        _ = await store.runDueChecks()
+        await store.setGuideOpen(false)
+        await store.flush()
+
+        var snap = await store.snapshot()
+        XCTAssertEqual(snap.status(for: dead), .offline)
+        XCTAssertEqual(snap.status(for: blocked), .blocked)
+        XCTAssertEqual(snap.status(for: ok), .ok)
+        XCTAssertEqual(snap.visibleChannels(rows).map(\.id), ["ok"])
+
+        // Guide stays closed past grace period so no checks run; just under 3 days marks still hold.
+        clock.advance(3 * 86400 - 60)
+        let paused = await store.isPaused
+        XCTAssertTrue(paused)
+        let ranWhilePaused = await store.runDueChecks()
+        XCTAssertEqual(ranWhilePaused, 0)
+        snap = await store.snapshot()
+        XCTAssertEqual(snap.status(for: dead), .offline)
+        XCTAssertEqual(snap.status(for: blocked), .blocked)
+        XCTAssertEqual(snap.visibleChannels(rows).map(\.id), ["ok"])
+
+        // At 3 days and weeks later (without reaching these channels in the check queue),
+        // offline and blocked marks expire to unknown so channels show again, while ok stays ok.
+        clock.advance(60)
+        snap = await store.snapshot()
+        XCTAssertEqual(snap.status(for: dead), .unknown, "3-day-old offline mark should expire to unknown")
+        XCTAssertEqual(snap.status(for: blocked), .unknown, "3-day-old blocked mark should expire to unknown")
+        XCTAssertEqual(snap.status(for: ok), .ok)
+        XCTAssertEqual(snap.visibleChannels(rows).map(\.id), ["dead", "blocked", "ok"])
+
+        // Same after 14 days and a cold reload from disk.
+        clock.advance(11 * 86400)
+        let reloaded = self.store(fetcher, clock, directory: dir)
+        await reloaded.updateChannels(rows)
+        let reloadedSnap = await reloaded.snapshot()
+        XCTAssertEqual(reloadedSnap.status(for: dead), .unknown, "weeks-old offline mark should not hide channel")
+        XCTAssertEqual(reloadedSnap.status(for: blocked), .unknown, "weeks-old blocked mark should not hide channel")
+        XCTAssertEqual(reloadedSnap.status(for: ok), .ok)
+        XCTAssertEqual(reloadedSnap.visibleChannels(rows).map(\.id), ["dead", "blocked", "ok"])
+
+        // A single new failure after expiry must not immediately resurrect the old offline mark without confirmation.
+        let oneFailure = AvailabilityPolicy.recordingProbe(.offline, in: reloadedSnap.records[deadStream.id]!, at: clock.now())
+        XCTAssertEqual(oneFailure.status, .unknown, "first failure after expiry must stay unknown pending confirmation")
+        XCTAssertNotNil(oneFailure.firstFailureAt)
+    }
 }

@@ -290,7 +290,7 @@ final class AppModel: ObservableObject {
     func streamAvailability(_ channel: Channel, stream: StreamSource) -> [StreamAvailability] {
         let entries = AvailabilityStream.streams(for: channel, details: availabilityDetails?.details[channel.id])
         return entries.filter { $0.source.url == stream.url }.map {
-            StreamAvailability(status: StreamStatus(rawValue: availability.records[$0.id]?.status.rawValue ?? "unknown") ?? .unknown,
+            StreamAvailability(status: StreamStatus(rawValue: availability.status(forStreamID: $0.id).rawValue) ?? .unknown,
                                labels: $0.isGeoBlocked ? ["Geo-blocked"] : [])
         }
     }
