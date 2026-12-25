@@ -2,11 +2,30 @@ import Foundation
 import Network
 import Security
 
+/// The TV cannot play this stream. The connection to the TV stays open for the next one.
+public struct CastStreamFailure: LocalizedError, Sendable {
+    let message: String
+    public var errorDescription: String? { message }
+    public init(_ message: String) { self.message = message }
+}
+
 @MainActor
 public final class CastClient {
     public var onState: ((String) -> Void)?
     public var onError: ((String) -> Void)?
     public var onLoaded: ((URL) -> Void)?
+    /// The TV plays the media it had accepted; until then its screen can still be dark.
+    public var onPlaying: ((URL) -> Void)?
+    /// Whether the accepted media waits on its loading circle, with every report of the TV.
+    public var onBuffering: ((Bool) -> Void)?
+    public var onVolume: ((CastVolume) -> Void)?
+    /// A stream that was playing on the TV failed; the TV stays connected.
+    public var onStreamFailed: ((String) -> Void)?
+    /// A session that ran on the TV is over: somebody ended it there, or the broken connection could not be
+    /// picked up again. Replaces `onError` in that case.
+    public var onLostContact: ((String) -> Void)?
+    /// Connected again, but the TV had given up on the stream meanwhile.
+    public var onPictureLost: (() -> Void)?
 
     private enum State: String { case connecting, playing, stopped }
 
@@ -21,6 +40,13 @@ public final class CastClient {
         let transportID: String
     }
 
+    /// The session a broken connection left running on the TV.
+    private struct Rejoin {
+        let receiver: Receiver
+        let mediaSessionID: Int?
+        let deadline: SuspendingClock.Instant
+    }
+
     @MainActor
     private final class PendingLoad {
         let token: UUID
@@ -29,6 +55,7 @@ public final class CastClient {
         var requestID: Int?
         var mediaSessionID: Int?
         var timeout: Task<Void, Never>?
+        var isCanceled: Bool { continuation == nil }
 
         init(token: UUID, media: CastMedia, continuation: CheckedContinuation<Void, Error>) {
             self.token = token
@@ -54,6 +81,9 @@ public final class CastClient {
         let senderID = "sender-" + UUID().uuidString.lowercased()
         var launchRequestID: Int?
         var receiver: Receiver?
+        var rejoin: Rejoin?
+        var rejoinTask: Task<Void, Never>?
+        var rejoinRequestID: Int?
         var pending: PendingLoad?
         var activeMediaSessionID: Int?
         var lastLoadRequestID = 0
@@ -65,28 +95,52 @@ public final class CastClient {
 
         init(connection: NWConnection) { self.connection = connection }
 
+        convenience init(endpoint: NWEndpoint) {
+            let tls = NWProtocolTLS.Options()
+            // Cast receivers use device certificates outside system trust. Scope the exception to this connection.
+            // Swift inherits this callback's MainActor isolation.
+            // Network must invoke it on the main queue, including the TLS handshake.
+            sec_protocol_options_set_verify_block(tls.securityProtocolOptions, { _, _, complete in
+                complete(true)
+            }, .main)
+            let parameters = NWParameters(tls: tls, tcp: NWProtocolTCP.Options())
+            self.init(connection: NWConnection(to: endpoint, using: parameters))
+        }
+
         func nextRequestID() -> Int {
             defer { nextID += 1 }
             return nextID
         }
     }
 
+    /// The heartbeat's clock, which counts sleep; a test replaces it to let the Mac "sleep".
+    var now: () -> ContinuousClock.Instant = { ContinuousClock.now }
+    /// How long a TV that dropped out is tried again; time asleep does not count.
+    var reconnectWindow: Duration = .seconds(60)
+    private static let reconnectPause: Duration = .seconds(1)
+    private static let reconnectTry: Duration = .seconds(6)
     private static let commandTimeout: Duration = .seconds(25)
     private static let receiverID = CastCommand.receiverID
     private var session: Session?
     private var state: State = .stopped
-    private var desiredVolume: CastCommand.Volume?
+    /// Accepted by the TV, but not yet reported as playing.
+    private var accepted: URL?
+    private var volume: CastVolume?
+    /// While our own change is on its way, the TV still reports the level from before.
+    private var volumeRequestID: Int?
     private var pendingStops: [ObjectIdentifier: NWConnection] = [:]
 
     public init() {}
 
     isolated deinit {
         session?.heartbeatTask?.cancel()
+        session?.rejoinTask?.cancel()
         session?.connection.cancel()
         for connection in pendingStops.values { connection.cancel() }
     }
 
     /// Connects and returns once the TV accepts the media in a playing or buffering state.
+    /// Throws `CastStreamFailure` when the TV refuses the media and stays connected.
     public func cast(to device: CastDevice, media: CastMedia) async throws {
         try Task.checkCancellation()
         try Self.validate(media)
@@ -94,16 +148,7 @@ public final class CastClient {
             try await queue(media, on: session, start: false)
             return
         }
-        let tls = NWProtocolTLS.Options()
-        // Cast receivers use device certificates outside system trust. Scope the exception to this connection.
-        // Swift inherits this callback's MainActor isolation from cast(to:media:).
-        // Network must invoke it on the main queue, including the TLS handshake.
-        sec_protocol_options_set_verify_block(tls.securityProtocolOptions, { _, _, complete in
-            complete(true)
-        }, .main)
-        let parameters = NWParameters(tls: tls, tcp: NWProtocolTCP.Options())
-        let connection = NWConnection(to: device.endpoint, using: parameters)
-        try await queue(media, on: Session(connection: connection), start: true)
+        try await queue(media, on: Session(endpoint: device.endpoint), start: true)
     }
 
     /// Replaces the channel in the current receiver session.
@@ -114,10 +159,17 @@ public final class CastClient {
         try await queue(media, on: session, start: false)
     }
 
-    public func setVolume(level: Double, muted: Bool) {
-        guard level.isFinite else { return }
-        desiredVolume = CastCommand.Volume(level: min(1, max(0, level)), muted: muted)
-        if let session, session.launchRequestID != nil { sendVolume(on: session) }
+    /// Only for a key the user pressed: a cast that starts or changes channel leaves the TV's volume alone.
+    public func setVolume(level: Double? = nil, muted: Bool? = nil) {
+        guard let session, session.launchRequestID != nil, var changed = volume else { return }
+        if let level { changed.level = min(1, max(0, level)) }
+        if let muted { changed.muted = muted }
+        let requestID = session.nextRequestID()
+        volumeRequestID = requestID
+        volume = changed
+        send(.init(type: "SET_VOLUME", requestId: requestID, volume: .init(level: level.map { _ in changed.level }, muted: muted)),
+             on: .receiver, to: Self.receiverID, using: session)
+        onVolume?(changed)
     }
 
     public func stop() {
@@ -158,28 +210,34 @@ public final class CastClient {
                 session.pending?.resolve(.failure(CancellationError()))
                 let pending = PendingLoad(token: token, media: media, continuation: continuation)
                 session.pending = pending
-                pending.timeout = Task { [weak self, weak session] in
-                    do { try await Task.sleep(for: Self.commandTimeout) } catch { return }
-                    guard let self, let session, session.pending?.token == token else { return }
-                    let reason = session.receiver == nil
-                        ? "The TV did not start the Cast receiver" : "The TV did not start the Cast stream"
-                    self.end(session, failure: Failure(reason), stopReceiver: true)
-                }
+                armTimeout(pending)
                 if start { beginConnection(session) }
                 publish(.connecting)
                 if self.session === session, session.pending === pending, let receiver = session.receiver {
                     sendLoad(pending, receiver: receiver, on: session)
                 }
             }
-        } onCancel: { [weak self, weak session] in
+        } onCancel: { [weak self] in
             Task { @MainActor in
-                guard let self, let session, let pending = session.pending, pending.token == token else { return }
-                if session.activeMediaSessionID == nil {
-                    self.end(session, stopReceiver: true)
-                } else {
-                    // A LOAD already sent to the TV may still play. Keep tracking it until the next command.
-                    pending.finishWaiting(.failure(CancellationError()))
-                }
+                guard let self, let pending = self.session?.pending, pending.token == token else { return }
+                // A LOAD already sent to the TV may still play. Keep tracking it until the next command.
+                // Before that the TV goes on starting, for the next media.
+                pending.finishWaiting(.failure(CancellationError()))
+            }
+        }
+    }
+
+    private func armTimeout(_ pending: PendingLoad) {
+        let token = pending.token
+        pending.timeout?.cancel()
+        pending.timeout = Task { [weak self] in
+            do { try await Task.sleep(for: Self.commandTimeout) } catch { return }
+            // A reconnect has its own limit and starts this one again.
+            guard let self, let session = self.session, session.pending?.token == token, session.rejoin == nil else { return }
+            if session.receiver == nil {
+                self.end(session, failure: Failure("The TV did not start the Cast receiver"), stopReceiver: true)
+            } else {
+                self.streamFailed(session, "The TV did not start the Cast stream")
             }
         }
     }
@@ -191,7 +249,8 @@ public final class CastClient {
                 switch state {
                 case .ready: self.connectionReady(session)
                 case .failed(let error): self.connectionFailed(session, error)
-                case .cancelled: self.end(session, failure: Failure("The Cast connection closed"))
+                case .waiting(let error) where session.rejoin != nil: self.connectionFailed(session, error)
+                case .cancelled: self.connectionLost(session, Failure("The Cast connection closed"))
                 default: break
                 }
             }
@@ -204,32 +263,84 @@ public final class CastClient {
         read(session)
         startHeartbeat(session)
         send(.connect, on: .connection, to: Self.receiverID, using: session)
-        send(.init(type: "GET_STATUS", requestId: session.nextRequestID()),
-             on: .receiver, to: Self.receiverID, using: session)
+        let statusID = session.nextRequestID()
+        send(.init(type: "GET_STATUS", requestId: statusID), on: .receiver, to: Self.receiverID, using: session)
+        if session.rejoin != nil {
+            session.launchRequestID = statusID
+            return
+        }
         let requestID = session.nextRequestID()
         session.launchRequestID = requestID
         send(.init(type: "LAUNCH", requestId: requestID, appId: CastCommand.defaultMediaReceiver),
              on: .receiver, to: Self.receiverID, using: session)
-        sendVolume(on: session)
     }
 
     private func connectionFailed(_ session: Session, _ error: NWError) {
-        end(session, failure: Failure("The Cast connection failed (\(error.localizedDescription))"))
+        connectionLost(session, Failure("The Cast connection failed (\(error.localizedDescription))"))
+    }
+
+    /// The line broke, which says nothing about the TV: it plays on. Connect again and join the same session.
+    private func connectionLost(_ session: Session, _ failure: Failure) {
+        guard self.session === session else { return }
+        let rejoin = session.rejoin ?? session.receiver.map {
+            Rejoin(receiver: $0, mediaSessionID: session.activeMediaSessionID,
+                   deadline: SuspendingClock.now.advanced(by: reconnectWindow))
+        }
+        guard let rejoin, SuspendingClock.now < rejoin.deadline else {
+            end(session, failure: failure)
+            return
+        }
+        let next = Session(endpoint: session.connection.endpoint)
+        next.rejoin = rejoin
+        next.pending = session.pending
+        next.pending?.requestID = nil
+        next.pending?.mediaSessionID = nil
+        session.pending = nil
+        self.session = next
+        volumeRequestID = nil
+        session.heartbeatTask?.cancel()
+        session.rejoinTask?.cancel()
+        session.connection.stateUpdateHandler = nil
+        session.connection.cancel()
+        next.rejoinTask = Task { [weak self, weak next] in
+            do { try await Task.sleep(for: Self.reconnectPause) } catch { return }
+            if let self, let next, self.session === next { self.beginConnection(next) }
+            do { try await Task.sleep(for: Self.reconnectTry) } catch { return }
+            if let self, let next, next.rejoin != nil { self.connectionLost(next, failure) }
+        }
+    }
+
+    private func rejoined(_ session: Session, _ rejoin: Rejoin) {
+        session.rejoin = nil
+        session.rejoinTask?.cancel()
+        session.receiver = rejoin.receiver
+        send(.connect, on: .connection, to: rejoin.receiver.transportID, using: session)
+        if let pending = session.pending {
+            session.activeMediaSessionID = rejoin.mediaSessionID
+            armTimeout(pending)
+            sendLoad(pending, receiver: rejoin.receiver, on: session)
+        } else if let mediaSessionID = rejoin.mediaSessionID {
+            session.activeMediaSessionID = mediaSessionID
+            let requestID = session.nextRequestID()
+            session.rejoinRequestID = requestID
+            send(.init(type: "GET_STATUS", requestId: requestID, sessionId: rejoin.receiver.sessionID),
+                 on: .media, to: rejoin.receiver.transportID, using: session)
+        }
     }
 
     private func startHeartbeat(_ session: Session) {
         let clock = session.clock
-        let start = clock.now
+        let start = now()
         session.heartbeatStart = start
         session.heartbeatTask = Task { [weak self, weak session] in
             while let deadline = session?.heartbeat.nextDeadline {
                 do { try await clock.sleep(until: start.advanced(by: deadline)) } catch { return }
                 guard let self, let session, self.session === session else { return }
-                switch session.heartbeat.poll(at: start.duration(to: clock.now)) {
+                switch session.heartbeat.poll(at: start.duration(to: self.now())) {
                 case .ping:
                     self.send(.init(type: "PING"), on: .heartbeat, to: Self.receiverID, using: session)
                 case .timedOut:
-                    self.end(session, failure: Failure("The TV stopped responding to Cast heartbeats"))
+                    self.connectionLost(session, Failure("The TV stopped responding to Cast heartbeats"))
                     return
                 case .wait: break
                 }
@@ -243,12 +354,6 @@ public final class CastClient {
         pending.requestID = requestID
         send(.load(pending.media, requestID: requestID, sessionID: receiver.sessionID),
              on: .media, to: receiver.transportID, using: session)
-    }
-
-    private func sendVolume(on session: Session) {
-        guard let desiredVolume else { return }
-        send(.init(type: "SET_VOLUME", requestId: session.nextRequestID(), volume: desiredVolume),
-             on: .receiver, to: Self.receiverID, using: session)
     }
 
     private func send(_ command: CastCommand, on namespace: CastNamespace, to destination: String, using session: Session) {
@@ -282,7 +387,7 @@ public final class CastClient {
                 guard let data, data.count == size else {
                     let reason = eof && (data?.isEmpty ?? true) && bodyLength == nil
                         ? "The Cast connection closed" : "The TV sent a truncated Cast frame"
-                    self.end(session, failure: Failure(reason))
+                    self.connectionLost(session, Failure(reason))
                     return
                 }
                 do {
@@ -294,7 +399,7 @@ public final class CastClient {
                         try self.handle(CastMessage.decodeBody(data), on: session)
                         guard self.session === session else { return }
                         if eof {
-                            self.end(session, failure: Failure("The Cast connection closed"))
+                            self.connectionLost(session, Failure("The Cast connection closed"))
                         } else {
                             self.read(session)
                         }
@@ -320,14 +425,15 @@ public final class CastClient {
         switch namespace {
         case .connection where fromReceiver || fromTransport:
             if try decoder.decode(CastReply.self, from: json).type == "CLOSE" {
-                end(session, failure: Failure("The TV closed the Cast session"))
+                // A TV also says this to a Mac it has not heard from; joining again shows whether the app still runs.
+                connectionLost(session, Failure("The TV closed the Cast session"))
             }
         case .heartbeat where fromReceiver:
             switch try decoder.decode(CastReply.self, from: json).type {
             case "PING": send(.init(type: "PONG"), on: .heartbeat, to: message.sourceID, using: session)
             case "PONG":
                 if let start = session.heartbeatStart {
-                    session.heartbeat.recordPong(at: start.duration(to: session.clock.now))
+                    session.heartbeat.recordPong(at: start.duration(to: now()))
                 }
             default: break
             }
@@ -341,7 +447,22 @@ public final class CastClient {
         }
     }
 
+    private func volumeReported(_ reported: CastReceiverStatus.Volume?, by reply: CastReply) {
+        if let volumeRequestID {
+            guard reply.requestId == volumeRequestID else { return }
+            self.volumeRequestID = nil
+        }
+        guard let level = reported?.level ?? volume?.level else { return }
+        let value = CastVolume(level: level, muted: reported?.muted ?? volume?.muted ?? false)
+        guard value != volume else { return }
+        volume = value
+        onVolume?(value)
+    }
+
     private func handleReceiver(_ reply: CastReply, json: Data, decoder: JSONDecoder, on session: Session) throws {
+        let volumeReport = reply.type == "RECEIVER_STATUS"
+            ? try decoder.decode(CastReceiverStatus.self, from: json).status.volume : nil
+        volumeReported(volumeReport, by: reply)
         guard let launchID = session.launchRequestID,
               reply.isUnsolicited || (reply.requestId ?? 0) >= launchID else { return }
         switch reply.type {
@@ -356,13 +477,21 @@ public final class CastClient {
                     end(session, failure: Failure("The TV stopped the Cast receiver"))
                     return
                 }
+            } else if let rejoin = session.rejoin {
+                guard applications.contains(where: {
+                    $0.sessionId == rejoin.receiver.sessionID && $0.transportId == rejoin.receiver.transportID
+                }) else {
+                    end(session, failure: Failure("The TV stopped the Cast receiver"))
+                    return
+                }
+                rejoined(session, rejoin)
             } else if let app = applications.first(where: { $0.appId == CastCommand.defaultMediaReceiver }),
                       let sessionID = app.sessionId, !sessionID.isEmpty,
                       let transportID = app.transportId, !transportID.isEmpty {
                 let receiver = Receiver(sessionID: sessionID, transportID: transportID)
                 session.receiver = receiver
                 send(.connect, on: .connection, to: receiver.transportID, using: session)
-                if let pending = session.pending { sendLoad(pending, receiver: receiver, on: session) }
+                if let pending = session.pending, !pending.isCanceled { sendLoad(pending, receiver: receiver, on: session) }
             }
         case "LAUNCH_ERROR", "INVALID_REQUEST":
             if session.receiver == nil, reply.requestId == launchID || reply.isUnsolicited {
@@ -382,23 +511,39 @@ public final class CastClient {
             if let pending = session.pending, let requestID = pending.requestID {
                 handlePendingStatus(items, reply: reply, pending: pending, requestID: requestID, on: session)
             } else if let mediaSessionID = session.activeMediaSessionID {
+                if let requestID = session.rejoinRequestID, reply.requestId == requestID {
+                    session.rejoinRequestID = nil
+                    let item = items.first { $0.mediaSessionId == mediaSessionID }
+                    if items.isEmpty || item?.playerState == "IDLE" && Self.isStreamFault(item?.idleReason) {
+                        session.activeMediaSessionID = nil
+                        onPictureLost?()
+                        return
+                    }
+                }
                 if let item = items.first(where: { $0.mediaSessionId == mediaSessionID }) {
-                    if item.playerState == "IDLE" {
+                    reportPlaying(item)
+                    if item.playerState == "IDLE", Self.isStreamFault(item.idleReason) {
+                        streamFailed(session, Self.idleFailure(item.idleReason).message)
+                    } else if item.playerState == "IDLE" {
                         end(session, failure: Self.idleFailure(item.idleReason), stopReceiver: true)
                     }
                 } else if items.isEmpty {
                     end(session, failure: Failure("The TV stopped Cast playback"), stopReceiver: true)
                 }
             }
-        case "LOAD_FAILED", "LOAD_CANCELLED", "INVALID_REQUEST":
+        case "LOAD_FAILED", "INVALID_REQUEST":
+            if let requestID = session.pending?.requestID, requestID == reply.requestId {
+                streamFailed(session, "The TV rejected the Cast stream")
+            }
+        case "LOAD_CANCELLED":
             if let requestID = session.pending?.requestID, requestID == reply.requestId {
                 end(session, failure: Failure("The TV rejected the Cast stream"), stopReceiver: true)
             }
         case "STOP", "MEDIA_ERROR":
             let mediaSessionID = session.pending?.mediaSessionID ?? session.activeMediaSessionID
             if reply.mediaSessionId == nil || reply.mediaSessionId == mediaSessionID {
-                let message = reply.type == "STOP" ? "The TV stopped Cast playback" : "The TV could not play the Cast stream"
-                end(session, failure: Failure(message), stopReceiver: reply.type == "MEDIA_ERROR")
+                if reply.type == "STOP" { end(session, failure: Failure("The TV stopped Cast playback")) }
+                else { streamFailed(session, "The TV could not play the Cast stream") }
             }
         default: break
         }
@@ -424,14 +569,35 @@ public final class CastClient {
             send(.init(type: "GET_STATUS", requestId: session.nextRequestID(), sessionId: receiver.sessionID,
                        mediaSessionId: item.mediaSessionId), on: .media, to: receiver.transportID, using: session)
             publish(.playing)
+            accepted = pending.media.url
             if self.session === session { onLoaded?(pending.media.url) }
+            if self.session === session { reportPlaying(item) }
         case "IDLE":
             // Some receivers (AirScreen on Android) report IDLE with no idleReason right after LOAD,
             // before BUFFERING. Only an IDLE with a reason ends a pending LOAD; the command timeout covers the rest.
             guard item.idleReason != nil else { return }
-            end(session, failure: Self.idleFailure(item.idleReason), stopReceiver: true)
+            if Self.isStreamFault(item.idleReason) { streamFailed(session, Self.idleFailure(item.idleReason).message) }
+            else { end(session, failure: Self.idleFailure(item.idleReason), stopReceiver: true) }
         default: break
         }
+    }
+
+    private func reportPlaying(_ item: CastMediaStatus.Item) {
+        onBuffering?(item.playerState == "BUFFERING")
+        guard item.playerState == "PLAYING", let url = accepted else { return }
+        accepted = nil
+        onPlaying?(url)
+    }
+
+    /// The stream itself gave up; any other reason means somebody at the TV ended it.
+    private static func isStreamFault(_ idleReason: String?) -> Bool { idleReason == "ERROR" || idleReason == "FINISHED" }
+
+    private func streamFailed(_ session: Session, _ message: String) {
+        let wasPlaying = session.pending == nil && session.activeMediaSessionID != nil
+        session.activeMediaSessionID = nil
+        session.pending?.resolve(.failure(CastStreamFailure(message)))
+        session.pending = nil
+        if wasPlaying { onStreamFailed?(message) }
     }
 
     private static func idleFailure(_ reason: String?) -> Failure {
@@ -452,7 +618,10 @@ public final class CastClient {
     private func end(_ session: Session, failure: Failure? = nil, stopReceiver: Bool = false, publishStop: Bool = true) {
         guard self.session === session else { return }
         self.session = nil
+        volume = nil
+        volumeRequestID = nil
         session.heartbeatTask?.cancel()
+        session.rejoinTask?.cancel()
         session.connection.stateUpdateHandler = nil
         if stopReceiver, session.launchRequestID != nil {
             stopAndClose(session)
@@ -462,7 +631,9 @@ public final class CastClient {
         session.pending?.resolve(.failure(failure as Error? ?? CancellationError()))
         session.pending = nil
         if publishStop { publish(.stopped) }
-        if let failure, self.session == nil { onError?(failure.message) }
+        if let failure, self.session == nil {
+            if session.receiver == nil && session.rejoin == nil { onError?(failure.message) } else { onLostContact?(failure.message) }
+        }
     }
 
     private func stopAndClose(_ session: Session) {
@@ -472,7 +643,7 @@ public final class CastClient {
                 frames.append(frame)
             }
         }
-        if let receiver = session.receiver {
+        if let receiver = session.receiver ?? session.rejoin?.receiver {
             if let mediaSessionID = session.pending?.mediaSessionID ?? session.activeMediaSessionID {
                 append(.init(type: "STOP", requestId: session.nextRequestID(), sessionId: receiver.sessionID,
                              mediaSessionId: mediaSessionID), on: .media, to: receiver.transportID)

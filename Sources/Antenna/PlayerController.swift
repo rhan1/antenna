@@ -77,6 +77,8 @@ final class PlayerController: ObservableObject {
     private func rememberSecondPlayer(for stream: StreamSource) {
         if engineName == "mpv", mpvOnlyStreams.contains(currentStreamIndex) { knownEngines[stream.url] = .mpv }
     }
+    /// The version whose picture was last seen here; stopping for a cast keeps it.
+    var shownStream: StreamSource? { observedSuccess ? currentStream : nil }
     private var currentStream: StreamSource? {
         guard let channel, channel.streams.indices.contains(currentStreamIndex) else { return nil }
         return channel.streams[currentStreamIndex]
@@ -280,9 +282,9 @@ final class PlayerController: ObservableObject {
 
     /// Cancel all retries and frame production without discarding the current channel or region provider.
     func suspendForCasting() {
+        pendingReload?.cancel(); pendingReload = nil
         apply(machine.handle(.stop))
-        player.isMuted = true
-        mpvEngine?.setAudio(muted: true, volume: 0)
+        setAudio(muted: true, volume: audioVolume)
     }
 
     // MARK: - State machine plumbing

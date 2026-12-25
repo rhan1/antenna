@@ -738,7 +738,7 @@ final class BatmanController: NSObject {
         case 53:
             if let index = enlargedIndex { toggleEnlarge(index) } else { exit("Esc") }
         case 126, 125:
-            if audibleIndex != nil { model.nudgeVolume(event.keyCode == 126 ? 0.05 : -0.05); applyAudio() }
+            if audibleIndex != nil { model.nudgeVolume(event.keyCode == 126 ? 0.05 : -0.05, onTV: false); applyAudio() }
         default:
             guard event.charactersIgnoringModifiers?.lowercased() == "c" else { return false }
             toggleCaptions()

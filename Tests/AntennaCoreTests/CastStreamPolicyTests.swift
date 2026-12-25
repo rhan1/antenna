@@ -111,4 +111,32 @@ import Testing
         let ranked = CastStreamPolicy.preferred(for: makeChannel(streams: [cleanUnknown, advertised720]))
         #expect(ranked == advertised720)
     }
+
+    // cast-20
+    @Test(arguments: [
+        "/livemaster/w4kz7pki62_nts_tv/playlist.m3u8",
+        "/streams/in/YuppTV/ZeeTeluguHD.m3u8",
+        "/ptnr-yupptv/title-zee24kalak/v1/3.m3u8",
+        "/hls/iptv_providers/fhvtgifbqbcjp0g19mdd76t18tpalu4k.m3u8",
+        "/live/S62628868/uhdWBlkC1AoO/playlist.m3u8",
+        "/dvr/rewind-21600.m3u8",
+    ])
+    func acceptsMarksThatAreOnlyPartOfAWord(path: String) {
+        let stream = StreamSource(url: URL(string: "https://streams.invalid\(path)")!, quality: "1080p")
+        #expect(CastStreamPolicy.preferred(for: makeChannel(streams: [stream])) == stream)
+    }
+
+    // cast-20
+    @Test(arguments: [
+        ("/live/test_stingray_iconcerts_hd_hevc50/playlist.m3u8", nil),
+        ("/cnl/cl_h265/cl_h265.m3u8", nil),
+        ("/Clarity_4K.m3u8", nil),
+        ("/live/3840x2160p50/index.m3u8", nil),
+        ("/live/main.m3u8", "FunBox UHD"),
+        ("/live/main.m3u8", "Sport 1 (2160p)"),
+    ] as [(String, String?)])
+    func stillRefusesMarksThatAreWholeWords(path: String, title: String?) {
+        let stream = StreamSource(url: URL(string: "https://streams.invalid\(path)")!, title: title)
+        #expect(CastStreamPolicy.preferred(for: makeChannel(streams: [stream])) == nil)
+    }
 }

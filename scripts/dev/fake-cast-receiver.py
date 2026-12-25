@@ -69,7 +69,7 @@ USER_AGENT = "AntennaFakeCastReceiver/1.0"
 
 USAGE_TEXT = (
     "%(prog)s [--host IP] [--port PORT] [--log PATH] [--ready-file PATH]\n"
-    "       [--advertise] [--reject-load] [--end-after SECONDS]\n"
+    "       [--advertise] [--reject-load] [--end-after SECONDS] [--control]\n"
     'Fake Castv2 Default Media Receiver ("Antenna Test TV") for local HLS tests.'
 )
 
@@ -1111,6 +1111,75 @@ class CastReceiverServer:
         self._active_load_transport_id: Optional[str] = None
         self._end_timer: Optional[threading.Timer] = None
         self._connections: dict[int, CastConnection] = {}
+        self.refuse_connections = False
+        self.silent = False
+        self.hold_loads = False
+        self.hold_launch = False
+        self._held_launches: list[tuple[CastConnection, CastMessage]] = []
+
+    def control(self, line: str) -> None:
+        """One command of --control: what the owner of the TV or a bad network does."""
+        command, _, value = line.strip().partition(" ")
+        with self._state_lock:
+            conns = list(self._connections.values())
+        self.logger.log("control", command=command, value=value)
+        if command == "vanish":  # the connection breaks without a CLOSE; the picture plays on
+            for conn in conns:
+                conn.close()
+        elif command == "refuse":  # new connections are dropped at once
+            self.refuse_connections = value == "on"
+        elif command == "silent":  # new connections are taken and never answered
+            self.silent = value == "on"
+        elif command == "hold":  # a slow start: a loaded stream stays BUFFERING until "hold off"
+            with self._state_lock:
+                self.hold_loads = value == "on"
+                if self.hold_loads or self._running_app is None or self._media_state is None \
+                        or self._media_state.player_state != "BUFFERING":
+                    return
+                transport_id = self._running_app.transport_id
+                self._media_state.player_state = "PLAYING"
+                payload = self._media_status_payload_locked(0)
+            self._broadcast(conns, transport_id, NS_MEDIA, payload)
+        elif command == "hold-launch":  # the TV app opens slowly: LAUNCH is answered at "hold-launch off"
+            with self._state_lock:
+                self.hold_launch = value == "on"
+                held = [] if self.hold_launch else self._held_launches
+                if not self.hold_launch:
+                    self._held_launches = []
+            for conn, msg in held:
+                self._handle_receiver(conn, msg, json.loads(msg.payload_utf8 or "{}"), "LAUNCH")
+        elif command == "stall":  # the running picture hangs on its loading circle, until "hold off" or a new LOAD
+            with self._state_lock:
+                if self._running_app is None or self._media_state is None:
+                    return
+                transport_id = self._running_app.transport_id
+                self._media_state.player_state = "BUFFERING"
+                payload = self._media_status_payload_locked(0)
+            self._broadcast(conns, transport_id, NS_MEDIA, payload)
+        elif command == "volume":  # the TV's own remote
+            with self._state_lock:
+                self._volume_level = float(value)
+            self._broadcast(conns, RECEIVER_PLATFORM_ID, NS_RECEIVER, self.receiver_status_payload(0))
+        elif command == "home":  # the TV's own remote leaves the app
+            with self._state_lock:
+                self._running_app = None
+                self._media_state = None
+            self._broadcast(conns, RECEIVER_PLATFORM_ID, NS_RECEIVER, self.receiver_status_payload(0))
+        elif command == "break-media":  # the running stream fails
+            with self._state_lock:
+                if self._running_app is None or self._media_state is None:
+                    return
+                transport_id = self._running_app.transport_id
+                self._media_state.player_state = "IDLE"
+                self._media_state.idle_reason = "ERROR"
+                payload = self._media_status_payload_locked(0)
+                self._media_state = None
+            self._broadcast(conns, transport_id, NS_MEDIA, payload)
+
+    @staticmethod
+    def _broadcast(conns: list[CastConnection], source_id: str, namespace: str, payload: dict[str, Any]) -> None:
+        for conn in conns:
+            conn.send_json(source_id=source_id, destination_id="*", namespace=namespace, payload=payload)
 
     def register_connection(self, conn: CastConnection) -> int:
         with self._state_lock:
@@ -1341,6 +1410,9 @@ class CastReceiverServer:
                 return
 
             with self._state_lock:
+                if self.hold_launch:
+                    self._held_launches.append((conn, msg))
+                    return
                 if (
                     self._running_app is None
                     or self._running_app.app_id != DEFAULT_MEDIA_RECEIVER_APP_ID
@@ -1881,7 +1953,7 @@ class CastReceiverServer:
             self._media_state = MediaPlaybackState(
                 media_session_id=media_session_id,
                 media=media,
-                player_state="PLAYING" if autoplay else "PAUSED",
+                player_state="BUFFERING" if self.hold_loads else "PLAYING" if autoplay else "PAUSED",
                 idle_reason=None,
                 playback_rate=1.0 if autoplay else 0.0,
                 current_time=0.0,
@@ -2369,6 +2441,12 @@ def build_arg_parser() -> argparse.ArgumentParser:
         metavar="SECONDS",
         help="RED control: emit IDLE/FINISHED this many seconds after entering PLAYING.",
     )
+    parser.add_argument(
+        "--control",
+        action="store_true",
+        help="Read commands from stdin, one per line: vanish, refuse on|off, silent on|off, hold on|off, hold-launch on|off, stall, volume LEVEL, home, break-media. "
+        "The receiver stops when stdin closes.",
+    )
     return parser
 
 
@@ -2439,6 +2517,14 @@ def main(argv: Optional[list[str]] = None) -> int:
             stop_event=stop_event,
         )
 
+        if args.control:
+            def read_commands() -> None:
+                for line in sys.stdin:
+                    receiver_server.control(line)
+                stop_event.set()
+
+            threading.Thread(target=read_commands, daemon=True, name="control").start()
+
         if args.advertise:
             bonjour_proc = start_bonjour_advertisement(bound_port, logger)
 
@@ -2475,6 +2561,14 @@ def main(argv: Optional[list[str]] = None) -> int:
 
             def handle_accepted(client_sock: socket.socket, client_peer: Any) -> None:
                 tls_sock: Optional[ssl.SSLSocket] = None
+                if receiver_server is not None and receiver_server.refuse_connections:
+                    logger.log("connection_refused", peer=str(client_peer))
+                    client_sock.close()
+                    return
+                if receiver_server is not None and receiver_server.silent:
+                    stop_event.wait()
+                    client_sock.close()
+                    return
                 try:
                     client_sock.settimeout(5.0)
                     tls_sock = ssl_ctx.wrap_socket(client_sock, server_side=True)

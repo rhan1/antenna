@@ -110,13 +110,7 @@ final class AppModel: ObservableObject {
         playerController.onPlaybackObservation = { [weak self] stream, succeeded, routed, httpStatus in
             guard let self else { return }
             if succeeded { self.startAvailabilityCheckingIfNeeded() }
-            if succeeded && !self.watchRecorded, let id = self.current?.id {
-                self.watchRecorded = true
-                self.prefs.noteWatched(id)
-                self.recents = self.prefs.recents
-                try? self.popularityHistory.noteWatched(id)
-                self.popularityRevision += 1
-            }
+            if succeeded, let id = self.current?.id { self.noteWatched(id) }
             // Play through the region server says nothing about the link from here.
             guard !routed, succeeded || self.isNetworkOnline else { return }
             let detail = self.availabilityDetails?.details[self.current?.id ?? ""]
@@ -237,6 +231,16 @@ final class AppModel: ObservableObject {
         refreshNowNext()
     }
 
+    /// The current channel really played, here or on the TV: counted once per choice.
+    func noteWatched(_ id: String) {
+        guard !watchRecorded else { return }
+        watchRecorded = true
+        prefs.noteWatched(id)
+        recents = prefs.recents
+        try? popularityHistory.noteWatched(id)
+        popularityRevision += 1
+    }
+
     private func isRunning(_ id: String) -> Bool {
         guard current?.id == id else { return false }
         if casting.isActive { return casting.state != "idle" && casting.state != "stopped" }
@@ -310,21 +314,27 @@ final class AppModel: ObservableObject {
     }
 
     func resumeIfStopped() {
-        guard !casting.isActive else { return }
+        guard !casting.isActive, !casting.stoppedOnTV else { return }
         guard let c = current else { playLaunchChannel(); return }
         if !playerController.hasActivePlayback { play(c) }
     }
 
-    /// Muted, or turned all the way down.
-    var isSilent: Bool { muted || volume == 0 }
+    /// Muted, or turned all the way down; the TV's own state while a Chromecast plays.
+    var isSilent: Bool {
+        if let tv = casting.tvVolume { return tv.muted || tv.level == 0 }
+        return muted || volume == 0
+    }
 
     func toggleMute() {
+        if casting.controlsTVVolume { casting.toggleMute(); return }
         guard volume == 0 else { muted.toggle(); return }
         volume = 1
         muted = false
     }
 
-    func nudgeVolume(_ delta: Float) {
+    /// `onTV: false` is the Batman wall, whose sound comes from this Mac even during a cast.
+    func nudgeVolume(_ delta: Float, onTV: Bool = true) {
+        if onTV, casting.controlsTVVolume { casting.nudgeVolume(delta); return }
         volume = min(1, max(0, (volume + delta) * 100).rounded() / 100)
     }
 
