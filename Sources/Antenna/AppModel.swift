@@ -282,7 +282,10 @@ final class AppModel: ObservableObject {
                 guard let self else { return }
                 let returned = snapshot.satisfied && !self.isNetworkOnline
                 self.isNetworkOnline = snapshot.satisfied
-                if returned { self.refreshCatalogIfNeeded() }
+                if returned {
+                    self.logos.retryFailed()
+                    self.refreshCatalogIfNeeded()
+                }
             }
             Task { await store.setOnline(snapshot.satisfied) }
         }
