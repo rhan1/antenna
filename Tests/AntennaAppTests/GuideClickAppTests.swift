@@ -3,7 +3,7 @@ import AppKit
 import XCTest
 @testable import Antenna
 
-/// Clicks on the rows of the real guide.
+/// Clicks and drags on the rows of the real guide.
 @MainActor
 final class GuideClickAppTests: XCTestCase {
     private var sandbox: AppSandbox!
@@ -57,5 +57,31 @@ final class GuideClickAppTests: XCTestCase {
         XCTAssertEqual(model.playerController.playSessionCount, sessions + 1, "the click did not try again")
         try click(controller.grid, row: 2)
         XCTAssertEqual(model.playerController.playSessionCount, sessions + 1, "a click restarted a channel that is starting")
+    }
+
+    func testDraggingAFavoriteMovesItWithoutPlayingIt() async throws {
+        let model = sandbox.makeModel(channels: channels)
+        for id in ["ch0", "ch1", "ch2"] { model.toggleFavorite(id) }
+        let (guide, controller) = await openGuide(model)
+        defer { controller.hideSilently() }
+        guide.filter.favoritesOnly = true
+        await settle()
+        XCTAssertEqual(guide.rows.map(\.id), ["ch0", "ch1", "ch2"])
+        let grid = controller.grid
+        model.play(channels[0])
+
+        grid.mouseDown(with: try mouse(.leftMouseDown, grid, row: 2))
+        XCTAssertEqual(model.current?.id, "ch0", "the press alone switched the channel")
+        grid.mouseDragged(with: try mouse(.leftMouseDragged, grid, row: 0, down: -20))
+        grid.mouseUp(with: try mouse(.leftMouseUp, grid, row: 0, down: -20))
+        XCTAssertEqual(model.favorites.filter { $0.hasPrefix("ch") }, ["ch2", "ch0", "ch1"])
+        XCTAssertEqual(model.current?.id, "ch0", "the drag switched the channel")
+        await settle()
+
+        grid.mouseDown(with: try mouse(.leftMouseDown, grid, row: 2))
+        XCTAssertEqual(model.current?.id, "ch0", "the channel started before the button was released")
+        grid.mouseUp(with: try mouse(.leftMouseUp, grid, row: 2))
+        XCTAssertEqual(model.current?.id, "ch1", "a plain click no longer plays")
+        XCTAssertEqual(guide.selectedRowID, "ch1")
     }
 }

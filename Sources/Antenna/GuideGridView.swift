@@ -497,9 +497,11 @@ final class GuideGridView: NSView {
         let c = rows[i]
         guard event.clickCount == 1 else { return }
         if p.x < 32 { app.toggleFavorite(c.id); needsDisplay = true; return }
-        activateRow(i, program: program(at: p, row: i))
+        // A favorite's name can be dragged, so it plays on release.
         if p.x < Self.channelColumnWidth, guide.filter.favoritesOnly, app.isFavorite(c.id) {
             dragState = (c.id, p.y, p.y, false)
+        } else {
+            activateRow(i, program: program(at: p, row: i))
         }
         needsDisplay = true
     }
@@ -515,7 +517,12 @@ final class GuideGridView: NSView {
 
     override func mouseUp(with event: NSEvent) {
         defer { dragState = nil; needsDisplay = true }
-        guard let d = dragState, d.active, let to = dropIndex(atY: d.currentY) else { return }
+        guard let d = dragState else { return }
+        guard d.active else {
+            if let i = rows.firstIndex(where: { $0.id == d.fromID }) { activateRow(i) }
+            return
+        }
+        guard let to = dropIndex(atY: d.currentY) else { return }
         let favs = app.favorites
         guard let src = favs.firstIndex(of: d.fromID) else { return }
         // Map the drop row back to a position in the full favorites list.
