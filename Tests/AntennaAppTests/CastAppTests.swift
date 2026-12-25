@@ -706,6 +706,21 @@ final class CastAppTests: XCTestCase {
         XCTAssertTrue(menuTitles(model).contains("Searching for TVs…"), "\(menuTitles(model))")
     }
 
+    // cast-21: route detection costs much power, and the system's AirPlay picker searches by itself.
+    func testSearchForTVsLeavesAirPlayRouteDetectionOff() {
+        let model = sandbox.makeModel()
+        model.casting.discovery.serviceType = "_antennatest._tcp"
+        model.isSelfTest = false // the app as he runs it
+        model.casting.discover()
+        model.isSelfTest = true
+        let detectors = Mirror(reflecting: model.casting.airPlay).children.compactMap { $0.value as? AVRouteDetector }
+        XCTAssertFalse(detectors.contains { $0.isRouteDetectionEnabled }, "AirPlay is searched for all the time")
+        XCTAssertNotNil(model.casting.discovery.browser, "the Chromecast search stays")
+        XCTAssertTrue(menuTitles(model).contains("AirPlay…"))
+        model.casting.airPlay.stop()
+        model.casting.shutdown()
+    }
+
     private func hasCastSleepAssertion() -> Bool {
         var ref: Unmanaged<CFDictionary>?
         guard IOPMCopyAssertionsByProcess(&ref) == kIOReturnSuccess,

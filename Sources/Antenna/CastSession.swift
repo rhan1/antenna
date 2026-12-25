@@ -120,8 +120,6 @@ final class CastSession: ObservableObject {
 
     func discover() {
         discovery.start()
-        // AVRouteDetector may initiate system discovery. Self-tests use only the fake Cast receiver.
-        if !model.isSelfTest { airPlay.startDiscovery() }
     }
 
     static func compatibleStream(for channel: Channel) -> StreamSource? {
@@ -419,7 +417,7 @@ final class CastSession: ObservableObject {
 
     func shutdown() {
         stop(resume: false)
-        discovery.stop(); airPlay.stopDiscovery(); airPlay.stop()
+        discovery.stop(); airPlay.stop()
         noticeTask?.cancel()
     }
 
