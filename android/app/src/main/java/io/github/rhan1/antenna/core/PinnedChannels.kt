@@ -10,7 +10,9 @@ object PinnedChannels {
     const val capacity = 4
 
     /** Pins an unpinned channel at the end (a fifth pin replaces the oldest) or unpins a pinned one. */
-    fun toggled(id: String, pinned: List<String>): List<String> = if (id in pinned) pinned - id else normalized(pinned + id)
+    /** Pins whose channel no longer [exists] are dropped first when the new pin needs room. */
+    fun toggled(id: String, pinned: List<String>, exists: (String) -> Boolean = { true }): List<String> =
+        if (id in pinned) pinned - id else normalized((if (pinned.size < capacity) pinned else pinned.filter(exists)) + id)
 
     /** No duplicates; when there are too many, the newest stay. */
     fun normalized(pinned: List<String>): List<String> = pinned.distinct().takeLast(capacity)
@@ -26,5 +28,5 @@ class PinnedChannelsStore(private val storage: PopularityKeyValue, private val k
         mutablePinned.value = PinnedChannels.normalized(value)
         storage.put(key, Json.encodeToString(mutablePinned.value))
     }
-    fun toggle(id: String) = set(PinnedChannels.toggled(id, mutablePinned.value))
+    fun toggle(id: String, exists: (String) -> Boolean = { true }) = set(PinnedChannels.toggled(id, mutablePinned.value, exists))
 }

@@ -1,6 +1,7 @@
 import AVFoundation
 import AntennaCore
 import AppKit
+import Combine
 import CoreGraphics
 import SwiftUI
 
@@ -11,11 +12,12 @@ struct FailingFetcher: CatalogFetcher {
 }
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelegate, NSMenuItemValidation {
     let options: LaunchOptions
     private(set) var model: AppModel!
     private var playerWindow: PlayerWindow?
     private var rootView: PlayerRootView?
+    private var channelStarts: AnyCancellable?
     private(set) var fullScreenController: FullScreenController?
     var fullScreenProof: FullScreenProof?
     private var fullScreenMenuItem: NSMenuItem?
@@ -221,6 +223,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 self?.fullScreenMenuItem?.title = active ? "Exit Full Screen" : "Enter Full Screen"
             }
             fullScreenController = fullScreen
+            // A channel started while the player is closed brings the window back: no sound without a picture.
+            channelStarts = model.$current.dropFirst().sink { [weak self] _ in
+                DispatchQueue.main.async { self?.showPlayerForStartedChannel() }
+            }
             if let p = options.pointer { root.simulatedPointer = p }
         }
         guard let w = playerWindow else { return }
@@ -231,6 +237,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             w.orderFrontRegardless()
         }
         w.makeFirstResponder(rootView)
+    }
+
+    private func showPlayerForStartedChannel() {
+        guard let w = playerWindow, !w.isVisible, guideController?.isOpen != true, batmanController?.isActive != true,
+              model.playerController.hasActivePlayback || model.casting.isActive else { return }
+        if w.isMiniaturized { w.deminiaturize(nil) }
+        showPlayerWindow(activate: false)
     }
 
     func windowWillClose(_ notification: Notification) {
@@ -324,12 +337,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         root.autoresizingMask = [.width, .height]
         w.contentView = root
         if let f = frameBeforeDock {
-            let displayAttached = NSScreen.screens.contains {
-                ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber) == displayBeforeDock
-            }
-            let restored = displayAttached || options.isSelfTest ? f : ScreenGeometry.appKitRect(fromTopLeft:
-                FrameRules.launchFrame(saved: nil, displays: ScreenGeometry.displays))
-            w.setFrame(restored, display: false)
+            w.setFrame(fullScreenController?.restoredFrame(f, on: displayBeforeDock) ?? f, display: false)
         }
         g.hideSilently()
         if options.isSelfTest { guidePoppedForProof = true }
@@ -365,7 +373,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             }
         }
         let quality = guideController?.window.isKeyWindow == true ? guideController?.guide.filter.minQualityLines : nil
-        quickSwitchController?.show(on: screen, qualityMinimum: quality)
+        // Full screen raises the player above the menu bar; the search box goes one layer above it, as on the Batman wall.
+        let level: NSWindow.Level = fullScreenController?.isFullScreen == true
+            ? NSWindow.Level(rawValue: NSWindow.Level.mainMenu.rawValue + 2) : .floating
+        quickSwitchController?.show(on: screen, level: level, qualityMinimum: quality)
     }
 
     @objc func toggleFavoriteCurrent(_ sender: Any?) {
@@ -383,7 +394,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     @objc func toggleMuteItem(_ sender: Any?) { model.toggleMute() }
-    @objc func showSettings(_ sender: Any?) { regionSettings?.show() }
+    @objc func showSettings(_ sender: Any?) {
+        regionSettings?.show()
+        // Full screen lies above ordinary windows: Settings on that screen would be hidden behind it.
+        if fullScreenController?.isFullScreen == true, let picture = playerWindow?.frame,
+           let settings = regionSettings?.controller?.window, settings.frame.intersects(picture) {
+            fullScreenController?.exit()
+        }
+    }
 
     @objc func togglePlayerFullScreen(_ sender: Any?) {
         if guideController?.isOpen == true { popOutPlayer() }
@@ -439,13 +457,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     @objc func doubleSize(_ sender: Any?) { resizePlayer(to: CGSize(width: FrameRules.defaultSize.width * 2, height: FrameRules.defaultSize.height * 2)) }
 
     private func resizePlayer(to size: CGSize) {
-        guard let w = playerWindow else { return }
+        guard let w = playerWindow, guideController?.isOpen != true else { return }
         fullScreenController?.exit()
         let f = w.frame
-        w.setFrame(NSRect(x: f.minX, y: f.maxY - size.height, width: size.width, height: size.height), display: true, animate: false)
+        var sized = NSRect(x: f.minX, y: f.maxY - size.height, width: size.width, height: size.height)
+        func overlap(_ d: DisplayInfo) -> CGFloat {
+            let i = d.frame.intersection(ScreenGeometry.topLeftRect(fromAppKit: f))
+            return i.isNull ? 0 : i.width * i.height
+        }
+        if let screen = fullScreenController?.displays().filter({ overlap($0) > 0 }).max(by: { overlap($0) < overlap($1) }) {
+            sized = ScreenGeometry.appKitRect(fromTopLeft: FrameRules.fitted(ScreenGeometry.topLeftRect(fromAppKit: sized), on: screen))
+        }
+        w.setFrame(sized, display: true, animate: false)
     }
 
     // MARK: Menus
+
+    func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        // The player lives in the guide then; its own window is hidden and gets its old frame back.
+        if item.action == #selector(actualSize(_:)) || item.action == #selector(doubleSize(_:)) { return guideController?.isOpen != true }
+        return true
+    }
 
     private func buildMainMenu() {
         let main = NSMenu()
@@ -483,8 +515,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
         let viewItem = NSMenuItem()
         let view = NSMenu(title: "View")
-        view.addItem(withTitle: "Actual Size (668 x 376)", action: #selector(actualSize(_:)), keyEquivalent: "0")
-        view.addItem(withTitle: "Double Size", action: #selector(doubleSize(_:)), keyEquivalent: "")
+        view.addItem(withTitle: "Actual Size (668 x 376)", action: #selector(actualSize(_:)), keyEquivalent: "0").target = self
+        view.addItem(withTitle: "Double Size", action: #selector(doubleSize(_:)), keyEquivalent: "").target = self
         view.addItem(.separator())
         let reload = view.addItem(withTitle: "Reload Channel", action: #selector(reloadChannel(_:)), keyEquivalent: "r")
         reload.target = self
@@ -597,7 +629,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
         for item in favoriteItems(withShortcuts: false) { menu.addItem(item) }
         menu.addItem(.separator())
-        let mute = NSMenuItem(title: model.muted ? "Unmute" : "Mute", action: #selector(toggleMuteItem(_:)), keyEquivalent: "")
+        let mute = NSMenuItem(title: model.isSilent ? "Unmute" : "Mute", action: #selector(toggleMuteItem(_:)), keyEquivalent: "")
         mute.target = self
         menu.addItem(mute)
         let guide = NSMenuItem(title: "Guide…", action: #selector(openGuide(_:)), keyEquivalent: "")

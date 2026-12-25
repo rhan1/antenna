@@ -13,14 +13,25 @@ final class FullScreenController {
     private var savedFrame: NSRect?
     private var savedDisplay: NSNumber?
     private var savedAspect = NSSize.zero
-    private var savedPresentation: NSApplication.PresentationOptions = []
     private var screenObserver: NSObjectProtocol?
+    private var appObserver: NSObjectProtocol?
+    private static let raisedLevel = NSWindow.Level(rawValue: NSWindow.Level.mainMenu.rawValue + 1)
 
     /// Integration hook: the manager can request the highest variant while true.
     /// Changing presentation itself never loads or replaces a player item.
     var onChange: (Bool) -> Void = { _ in }
+    /// Where another app's windows are; tests answer with their own.
+    var windowsOfApp: (pid_t) -> [CGRect] = RaisedWindowRule.windows(ofProcess:)
+    /// Whether a screen is still plugged in (nil: the window was on no screen), and the screens there are now.
+    var isAttached: (NSNumber?) -> Bool = { id in
+        id == nil || NSScreen.screens.contains { ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber) == id }
+    }
+    var displays: () -> [DisplayInfo] = { ScreenGeometry.displays }
+    /// Off-screen places are never remembered.
+    var savesFrame: () -> Bool = { !Offscreen.isOn }
+    /// Where the player stands in for a place on a screen that is gone; it is not remembered until it is moved.
+    private var standIn: NSRect?
     var isFullScreen: Bool { savedFrame != nil }
-    var floatingFrame: NSRect { savedFrame ?? window.frame }
 
     init(window: PlayerWindow, root: PlayerRootView, prefs: Preferences, selfTest: Bool, allowPrimaryDisplay: Bool = false) {
         self.window = window
@@ -33,10 +44,29 @@ final class FullScreenController {
         ) { [weak self] _ in
             MainActor.assumeIsolated { self?.fitDisplay() }
         }
+        appObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
+        ) { [weak self] note in
+            guard let pid = (note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.processIdentifier else { return }
+            MainActor.assumeIsolated { self?.appActivated(pid) }
+        }
     }
 
     deinit {
         if let screenObserver { NotificationCenter.default.removeObserver(screenObserver) }
+        if let appObserver { NSWorkspace.shared.notificationCenter.removeObserver(appObserver) }
+    }
+
+    private func appActivated(_ pid: pid_t) {
+        guard isFullScreen else { return }
+        let own = pid == ProcessInfo.processInfo.processIdentifier
+        let was = window.level == Self.raisedLevel
+        let raised = RaisedWindowRule.isRaised(was, screen: ScreenGeometry.topLeftRect(fromAppKit: window.frame),
+                                               frontIsThisApp: own, frontWindows: own ? [] : windowsOfApp(pid))
+        guard raised != was else { return }
+        window.level = raised ? Self.raisedLevel : .normal
+        // Lowering alone can leave the picture in front of the app that was switched to.
+        if raised { window.orderFront(nil) } else { window.orderBack(nil) }
     }
 
     func toggle() {
@@ -51,9 +81,8 @@ final class FullScreenController {
         savedFrame = window.frame
         savedDisplay = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber
         savedAspect = window.contentAspectRatio
-        savedPresentation = NSApp.presentationOptions
         // This is the same persisted floating frame used by the guide handoff.
-        if !Offscreen.isOn { prefs.savedFrame = ScreenGeometry.topLeftRect(fromAppKit: window.frame) }
+        if savesFrame(), window.frame != standIn { prefs.savedFrame = ScreenGeometry.topLeftRect(fromAppKit: window.frame) }
         window.isPlayerFullScreen = true // suppress frame persistence before any resize notifications
         window.contentAspectRatio = .zero
         window.hasShadow = false
@@ -61,18 +90,14 @@ final class FullScreenController {
         root.isPlayerFullScreen = true
         // Cover the menu bar and Dock with the window level instead of NSApp.presentationOptions:
         // changing presentation options makes AppKit re-fit every window mid-frame-change and it traps (crash 2026-12-05).
-        window.level = NSWindow.Level(rawValue: NSWindow.Level.mainMenu.rawValue + 1)
+        window.level = Self.raisedLevel
         fit(screen)
         onChange(true)
     }
 
     func exit() {
         guard let savedFrame else { return }
-        let displayAttached = NSScreen.screens.contains {
-            ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber) == savedDisplay
-        }
-        let frame = displayAttached || selfTest ? savedFrame : ScreenGeometry.appKitRect(fromTopLeft:
-            FrameRules.launchFrame(saved: nil, displays: ScreenGeometry.displays))
+        let frame = restoredFrame(savedFrame, on: savedDisplay)
         // Keep isPlayerFullScreen true until the exact floating geometry is restored.
         root.fullScreenSafeInsets = .init()
         root.isPlayerFullScreen = false
@@ -84,11 +109,21 @@ final class FullScreenController {
         window.isPlayerFullScreen = false
         self.savedFrame = nil
         savedDisplay = nil
-        if !Offscreen.isOn { prefs.savedFrame = ScreenGeometry.topLeftRect(fromAppKit: frame) }
+        if savesFrame(), frame != standIn { prefs.savedFrame = ScreenGeometry.topLeftRect(fromAppKit: frame) }
         root.needsLayout = true
         root.layoutSubtreeIfNeeded()
         window.makeFirstResponder(root)
         onChange(false)
+    }
+
+    /// Where the small player goes back to.
+    func restoredFrame(_ frame: NSRect, on display: NSNumber?) -> NSRect {
+        let screens = displays()
+        guard !isAttached(display), let main = screens.first(where: \.isMain) ?? screens.first else { return frame }
+        let moved = ScreenGeometry.appKitRect(fromTopLeft:
+            FrameRules.fitted(ScreenGeometry.topLeftRect(fromAppKit: frame), on: main))
+        standIn = moved
+        return moved
     }
 
     private func fitDisplay() {

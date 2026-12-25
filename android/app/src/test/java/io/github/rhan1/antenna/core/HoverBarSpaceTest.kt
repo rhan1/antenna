@@ -25,6 +25,12 @@ class HoverBarSpaceTest {
         assertPlan(4, 378f, 800f, pills, 420f, true)
     }
 
+    @Test fun aShortProgramNameShowsWhenItFits() {
+        assertPlan(1, 60f, 330f, listOf(90f), 60f, false)
+        assertPlan(1, 60f, 330f, listOf(90f), 60f, true)
+        assertPlan(1, 0f, 140f, listOf(90f), 60f, false) // 40 left: does not fit
+    }
+
     @Test fun missingGuideDoesNotReserveSpace() {
         assertPlan(3, 0f, 330f, pills, 0f, true)
     }

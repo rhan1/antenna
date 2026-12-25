@@ -27,7 +27,7 @@ object HoverBarSpace {
         val pillsWidth = shown.sumOf { pillWidths[it].toDouble() }.toFloat() + maxOf(0, count - 1) * spacing
         var textWidth = width - pillsWidth - if (count > 0) gap else 0f
         textWidth = if (nowNextFirst) minOf(maxOf(textBudget, textWidth), textIdeal) else minOf(textWidth, textIdeal)
-        if (textWidth < minNowNext || textIdeal <= 0) textWidth = 0f
+        if (textWidth < minOf(minNowNext, textIdeal) || textIdeal <= 0) textWidth = 0f
         return Plan(shown, maxOf(0f, textWidth))
     }
 }

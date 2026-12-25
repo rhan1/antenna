@@ -12,6 +12,8 @@ final class PlayerWindow: NSWindow {
 
     static let cornerRadius: CGFloat = 10
     var isPlayerFullScreen = false
+    /// Minimizing moves a picture into the Dock, so tests replace it.
+    lazy var miniaturizeWindow: (Any?) -> Void = { [unowned self] in miniaturize($0) }
 
     init(frame: NSRect) {
         super.init(contentRect: frame, styleMask: [.borderless, .resizable, .miniaturizable], backing: .buffered, defer: false)
@@ -30,6 +32,13 @@ final class PlayerWindow: NSWindow {
 
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { true }
+
+    // AppKit's own Close and Minimize press the title bar buttons, which a borderless window does not have.
+    override func performClose(_ sender: Any?) { close() }
+    override func performMiniaturize(_ sender: Any?) { miniaturizeWindow(sender) }
+    override func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        item.action == #selector(performClose(_:)) || item.action == #selector(performMiniaturize(_:)) || super.validateMenuItem(item)
+    }
 }
 
 // MARK: - Coordinate helpers
@@ -52,7 +61,8 @@ enum ScreenGeometry {
 
     static var displays: [DisplayInfo] {
         NSScreen.screens.map {
-            DisplayInfo(name: $0.localizedName, frame: topLeftRect(fromAppKit: $0.frame), isMain: $0.frame.origin == .zero)
+            DisplayInfo(name: $0.localizedName, frame: topLeftRect(fromAppKit: $0.frame), isMain: $0.frame.origin == .zero,
+                        visible: topLeftRect(fromAppKit: $0.visibleFrame))
         }
     }
 
@@ -183,17 +193,18 @@ final class PlayerRootView: NSView {
     // MARK: Overlays
 
     func updateOverlays(animated: Bool) {
-        muteButton.muted = model.muted
-        muteButton.isHidden = !HoverZone.showsMuteButton(pointerInside: pointerInside, muted: model.muted)
+        muteButton.muted = model.isSilent
+        muteButton.isHidden = !HoverZone.showsMuteButton(pointerInside: pointerInside, muted: model.isSilent)
         castHost.isHidden = !model.casting.isActive && model.casting.notice == nil
         videoView.isHidden = model.casting.isActive
         unavailableHost.isHidden = model.casting.isActive || model.casting.notice != nil || (!model.playerController.showsReloadButton && !model.playerController.showsLoading && model.playerController.connectingCountry == nil)
         let overPicture = videoView.showsPicture
         if unavailableHost.rootView.overPicture != overPicture { unavailableHost.rootView.overPicture = overPicture }
         let safe = isPlayerFullScreen ? FullScreenLayout.safeRect(in: bounds, insets: fullScreenSafeInsets) : bounds
-        let safePointer = pointer.map { CGPoint(x: $0.x - safe.minX, y: $0.y - safe.minY) }
+        // The strip beside the notch lies above the safe area and belongs to the bar.
+        let safePointer = pointer.map { CGPoint(x: $0.x - safe.minX, y: max(0, $0.y - safe.minY)) }
         let wantBar = !isDocked && pointerInside && HoverZone.showsBar(at: safePointer, in: safe.size)
-        overlayState.barShown = wantBar
+        barHost.isHidden = isDocked // a see-through bar still takes clicks
         if wantBar {
             fadeWork?.cancel()
             fadeWork = nil
@@ -335,7 +346,6 @@ final class PlayerRootView: NSView {
 
 /// Shared overlay flags for SwiftUI views.
 final class OverlayState: ObservableObject {
-    @Published var barShown = false
     @Published var isFullScreen = false
 }
 
@@ -531,11 +541,11 @@ struct HoverBarView: View {
                 Text(model.current?.name ?? "")
                     .font(.system(size: 12 * scale, weight: .semibold))
                     .lineLimit(1)
-                    .fixedSize()
+                    .truncationMode(.tail)
             }
             .buttonStyle(.plain)
             .help("Quick switch (⌘K)")
-            .layoutPriority(3)
+            .layoutPriority(2)
             if let tag = model.playerController.routeTag {
                 Text(tag).font(.system(size: 10 * scale)).foregroundStyle(.white.opacity(0.75)).lineLimit(1).fixedSize()
             }

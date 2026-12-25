@@ -29,6 +29,16 @@ class PinnedChannelsTest {
         assertEquals(listOf("b", "c", "d", "e"), PinnedChannels.normalized(listOf("a", "a", "b", "c", "d", "e")))
     }
 
+    @Test fun aVanishedPinGivesWayBeforeALiveOne() {
+        val store = PinnedChannelsStore(Memory())
+        store.set(listOf("a", "b", "gone", "c"))
+        store.toggle("d") { it != "gone" }
+        assertEquals(listOf("a", "b", "c", "d"), store.pinned.value)
+        store.set(listOf("a", "gone"))
+        store.toggle("d") { it != "gone" } // there is room: the pin is kept
+        assertEquals(listOf("a", "gone", "d"), store.pinned.value)
+    }
+
     @Test fun pinsPersistAndLeaveOtherSettingsAlone() {
         val memory = Memory()
         memory.put("favorites", "[\"a\",\"x\"]")

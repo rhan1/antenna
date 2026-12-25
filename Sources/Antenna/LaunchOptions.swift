@@ -35,8 +35,6 @@ struct LaunchOptions {
     var captureAt: Double?
     var showBrowser = false
     var browserSearch: String?
-    var browserSection: String?
-    var browserSelect: String?
     var captureBrowser: String?
     var dumpMenus: String?
     var offlineCatalog = false
@@ -154,8 +152,6 @@ struct LaunchOptions {
             case "--capture-at": o.captureAt = value().flatMap(Double.init)
             case "--show-browser": o.showBrowser = true
             case "--browser-search": o.browserSearch = value()
-            case "--browser-section": o.browserSection = value()
-            case "--browser-select": o.browserSelect = value()
             case "--capture-browser": o.captureBrowser = value()
             case "--open-guide": o.openGuide = true
             case "--guide-open-at": o.guideOpenAt = value().flatMap(Double.init)

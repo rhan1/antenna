@@ -215,7 +215,7 @@ fun AntennaApp(model: AntennaViewModel, activity: Activity) {
     // A pin saved from the offline list can resolve to the catalog's id for the same channel: compare resolved ids, unpin the saved one.
     val pinnedChannels = pinned.mapNotNull { id -> repository.channel(id) }.distinctBy { it.id }
     val pinnedIds = pinnedChannels.map { it.id } + pinned
-    val togglePin: (String) -> Unit = { id -> model.prefs.pins.toggle(pinned.firstOrNull { it == id || repository.channel(it)?.id == id } ?: id) }
+    val togglePin: (String) -> Unit = { id -> model.prefs.pins.toggle(pinned.firstOrNull { it == id || repository.channel(it)?.id == id } ?: id) { !repository.ready.value || repository.channel(it) != null } }
     val barChannels = barItems(recents, favorites, current?.id, 30, pinnedIds).mapNotNull { id -> repository.channel(id) }
     val adjacent: (Int) -> Unit = { delta ->
         listState.adjacent(current?.id, delta)?.let(model::play)

@@ -29,7 +29,7 @@ final class AppModel: ObservableObject {
         if let onRoutingOverride { onRoutingOverride(channelID, mode); return }
         regionRouter.settings.channelOverrides[channelID] = mode
         routingDidChange()
-        if current?.id == channelID, let current { play(current) }
+        if current?.id == channelID, let current { play(current, reload: true) }
     }
 
     var availabilityCheckStartedAt: Date?
@@ -213,9 +213,11 @@ final class AppModel: ObservableObject {
 
     // MARK: Playback
 
-    func play(_ original: Channel) {
+    /// Choosing the channel that is already running changes nothing; `reload` starts it over, for a new route.
+    func play(_ original: Channel, reload: Bool = false) {
         launchTask?.cancel()
         launchTask = nil
+        if !reload && isRunning(original.id) { return }
         var channel = original
         channel.streams = MPVEnginePolicy.streams(for: original, mpvAvailable: MPVEngine.isAvailable) {
             self.streamAvailability(original, stream: $0)
@@ -227,6 +229,16 @@ final class AppModel: ObservableObject {
         else { playerController.play(original) }
         applyAudio()
         refreshNowNext()
+    }
+
+    private func isRunning(_ id: String) -> Bool {
+        guard current?.id == id else { return false }
+        if casting.isActive { return casting.state != "idle" && casting.state != "stopped" }
+        guard playerController.channel?.id == id, !playerController.showsReloadButton else { return false }
+        switch playerController.phase {
+        case .loading, .playing, .stalled: return true
+        case .idle, .unavailable: return false
+        }
     }
 
     func play(id: String) {
@@ -294,7 +306,14 @@ final class AppModel: ObservableObject {
         if !playerController.hasActivePlayback { play(c) }
     }
 
-    func toggleMute() { muted.toggle() }
+    /// Muted, or turned all the way down.
+    var isSilent: Bool { muted || volume == 0 }
+
+    func toggleMute() {
+        guard volume == 0 else { muted.toggle(); return }
+        volume = 1
+        muted = false
+    }
 
     func nudgeVolume(_ delta: Float) {
         volume = min(1, max(0, (volume + delta) * 100).rounded() / 100)
@@ -372,7 +391,9 @@ final class AppModel: ObservableObject {
     func isPinned(_ id: String) -> Bool { pinned.contains(id) }
 
     func togglePinned(_ id: String) {
-        prefs.togglePinned(id)
+        // Until the full list is there, a channel that is not found has not vanished.
+        let listLoaded = catalog.channels.contains { channel in !Seed.channels.contains { $0.id == channel.id } }
+        prefs.pinned = PinnedChannels.toggled(id, in: prefs.pinned) { !listLoaded || channel(id: $0) != nil }
         pinned = prefs.pinned
     }
 

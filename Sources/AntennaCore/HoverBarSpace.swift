@@ -26,7 +26,7 @@ public enum HoverBarSpace {
         let pillsWidth = shown.reduce(0) { $0 + pillWidths[$1] } + CGFloat(max(0, count - 1)) * spacing
         var textWidth = width - pillsWidth - (count > 0 ? gap : 0)
         textWidth = nowNextFirst ? min(max(textBudget, textWidth), textIdeal) : min(textWidth, textIdeal)
-        if textWidth < minNowNext || textIdeal <= 0 { textWidth = 0 }
+        if textWidth < min(minNowNext, textIdeal) || textIdeal <= 0 { textWidth = 0 }
         return (count, shown, max(0, textWidth))
     }
 }
