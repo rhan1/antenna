@@ -93,7 +93,7 @@ cd android
 ./gradlew --no-daemon connectedReleaseAndroidTest
 ```
 
-The connected tests require a running Android emulator or an authorized test device. Instrumentation can uninstall the app afterward; reinstall the release APK before using it again.
+Run the connected tests on an Android emulator, not on a tablet you use: afterwards the app is uninstalled, which erases its favorites, pins, settings and proxy login. Tests that lack what they need (a picture, a speech model, a helper's input) show as skipped.
 
 ## What it plays
 
