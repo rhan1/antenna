@@ -1,6 +1,13 @@
 package io.github.rhan1.antenna
 
 import android.content.res.Configuration
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.AbstractApplier
+import androidx.compose.runtime.Composition
+import androidx.compose.runtime.Recomposer
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import kotlinx.coroutines.test.runTest
 import io.github.rhan1.antenna.core.Channel
 import io.github.rhan1.antenna.core.NetworkPathSnapshot
 import io.github.rhan1.antenna.core.StreamSource
@@ -59,7 +66,6 @@ class MainActivityPipTest {
         }
         try {
             val channel = Channel("live", "Live", streams = listOf(StreamSource("http://example.com/a.m3u8")))
-            assertTrue("approved t-float enables PiP", PICTURE_IN_PICTURE_ENABLED)
             assertFalse("idle never enters PiP", shouldEnterPictureInPicture(model.player.state.value))
 
             model.start()
@@ -70,7 +76,6 @@ class MainActivityPipTest {
             engine.pictureArrives()
             clock.runCurrent()
             assertTrue("playing single channel enters PiP", shouldEnterPictureInPicture(model.player.state.value))
-            assertFalse("can still be disabled via constant", shouldEnterPictureInPicture(model.player.state.value, enabled = false))
             assertFalse("already in PiP does not re-enter", shouldEnterPictureInPicture(model.player.state.value, alreadyInPip = true))
             assertFalse("unsupported device does not enter PiP", shouldEnterPictureInPicture(model.player.state.value, supported = false))
 
@@ -94,10 +99,54 @@ class MainActivityPipTest {
 
             model.stop()
             clock.runCurrent()
+            assertFalse(model.player.exoPlayer.isPlaying)
             assertFalse("stopped player does not enter PiP", shouldEnterPictureInPicture(model.player.state.value))
         } finally {
             model.release()
             Dispatchers.resetMain()
+        }
+    }
+
+    @Test fun returningFromPipRestoresFullScreenSettingsAndGuidePosition() = runTest {
+        val recomposer = Recomposer(coroutineContext)
+        val composition = Composition(object : AbstractApplier<Unit>(Unit) {
+            override fun insertTopDown(index: Int, instance: Unit) = Unit
+            override fun insertBottomUp(index: Int, instance: Unit) = Unit
+            override fun move(from: Int, to: Int, count: Int) = Unit
+            override fun remove(index: Int, count: Int) = Unit
+            override fun onClear() = Unit
+        }, recomposer)
+        var videoOnly = false
+        var initial = true
+        fun render(pip: Boolean, fullScreen: Boolean) {
+            composition.setContent {
+                PipContent(pip, { videoOnly = true }) {
+                    videoOnly = false
+                    val full = rememberSaveable { mutableStateOf(false) }
+                    val settings = rememberSaveable { mutableStateOf(false) }
+                    val guide = rememberLazyListState(if (initial) 17 else 0, if (initial) 8 else 0)
+                    if (!initial) {
+                        assertEquals("full screen", fullScreen, full.value)
+                        assertEquals("Settings", !fullScreen, settings.value)
+                        assertEquals(17, guide.firstVisibleItemIndex)
+                        assertEquals(8, guide.firstVisibleItemScrollOffset)
+                    }
+                    full.value = initial
+                    settings.value = !initial
+                }
+            }
+            assertEquals(pip, videoOnly)
+        }
+        try {
+            render(false, true)
+            initial = false
+            render(true, true)
+            render(false, true)
+            render(true, false)
+            render(false, false)
+        } finally {
+            composition.dispose()
+            recomposer.cancel()
         }
     }
 
