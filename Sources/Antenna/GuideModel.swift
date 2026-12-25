@@ -223,8 +223,8 @@ final class GuideModel: ObservableObject {
             self.snapshot = s
             self.programCache.removeAll()
             let now = Date()
-            self.dataEnd = self.app.catalog.channels.filter { store.hasGuide($0) }
-                .compactMap { s.programs(for: $0, from: now, to: now.addingTimeInterval(8 * 86400)).last?.stop }.max()
+            self.extendDataEnd(self.app.catalog.channels.filter { store.hasGuide($0) }
+                .compactMap { s.programs(for: $0, from: now, to: now.addingTimeInterval(8 * 86400)).last?.stop })
             self.revision += 1
         }
     }
@@ -243,7 +243,7 @@ final class GuideModel: ObservableObject {
             self.snapshot = fresh
             self.programCache.removeAll()
             let now = Date()
-            self.dataEnd = requested.compactMap { fresh.programs(for: $0, from: now, to: now.addingTimeInterval(8 * 86400)).last?.stop }.max()
+            self.extendDataEnd(requested.compactMap { fresh.programs(for: $0, from: now, to: now.addingTimeInterval(8 * 86400)).last?.stop })
             self.revision += 1
         }
     }
@@ -354,8 +354,12 @@ final class GuideModel: ObservableObject {
         Array(programs(for: c, from: t, to: t.addingTimeInterval(7 * 86400)).filter { $0.start > t }.prefix(count))
     }
 
-    /// Latest program end across the snapshot (for the time axis extent).
+    /// Latest program end seen so far (for the time axis extent). It never moves back: that would pull a scrolled view with it.
     private(set) var dataEnd: Date?
+
+    private func extendDataEnd(_ ends: [Date]) {
+        if let end = ends.max() { dataEnd = max(end, dataEnd ?? end) }
+    }
 
     private static func grid(_ p: GuideProgram) -> GridProgram {
         GridProgram(title: p.title, start: p.start, stop: p.stop, description: p.description, episode: p.episode, categories: p.categories)

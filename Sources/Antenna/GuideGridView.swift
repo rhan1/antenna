@@ -67,11 +67,20 @@ final class GuideGridView: NSView {
         Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
-                let h = Self.halfHour(Date())
-                if h != self.axisStart { self.axisStart = h; self.clampOffset() }
-                self.needsDisplay = true
+                self.moveAxis(to: Date())
             }
         }
+    }
+
+    /// The axis starts at the current half hour; a scrolled view stays on the times it shows.
+    func moveAxis(to now: Date) {
+        let h = Self.halfHour(now)
+        if h != axisStart {
+            offset.x -= CGFloat(h.timeIntervalSince(axisStart) / Self.slotSeconds) * Self.slotWidth
+            axisStart = h
+            clampOffset()
+        }
+        needsDisplay = true
     }
 
     required init?(coder: NSCoder) { fatalError() }

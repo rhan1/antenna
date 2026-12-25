@@ -73,4 +73,67 @@ final class GuideHeaderAppTests: XCTestCase {
         model.regionRouter.settings.channelOverrides["a"] = .off
         XCTAssertTrue(guide.rowLine(channel).hasSuffix("Not available in your region"), guide.rowLine(channel))
     }
+
+    private struct Listings: GuideFetcher {
+        func fetch(_ url: URL) async throws -> Data {
+            let f = DateFormatter()
+            f.locale = Locale(identifier: "en_US_POSIX")
+            f.timeZone = TimeZone(secondsFromGMT: 0)
+            f.dateFormat = "yyyyMMddHHmmss Z"
+            let start = Date().addingTimeInterval(-3600)
+            let programs = (0..<41).map { hour in
+                let a = start.addingTimeInterval(Double(hour) * 3600)
+                return "<programme start=\"\(f.string(from: a))\" stop=\"\(f.string(from: a.addingTimeInterval(3600)))\" channel=\"long\"><title>Show</title></programme>"
+            }
+            return Data("<tv>\(programs.joined())</tv>".utf8)
+        }
+    }
+
+    private func longGuide(channels: [Channel]) -> GuideSourcesStore {
+        GuideSourcesStore(cacheDirectory: sandbox.folder,
+                          map: GuideSourceMap(rows: [GuideSourceMapRow(iptvChannel: channels[0].iptvChannelID!, feed: nil,
+                                                                       source: "PU", sourceChannel: "long")]),
+                          fetcher: Listings(), urlResolver: { _ in URL(string: "https://guide.test/pu.xml")! })
+    }
+
+    private var listed: [Channel] {
+        (0..<60).map { i in
+            var c = testChannel(String(format: "ch%02d", i), deadURL)
+            c.iptvChannelID = c.id
+            return c
+        }
+    }
+
+    func testScrollingDownDoesNotPullTheTimelineBack() async {
+        let channels = listed
+        let model = sandbox.makeModel(channels: channels)
+        let (guide, controller) = await openGuide(model, store: longGuide(channels: channels))
+        defer { controller.hideSilently() }
+        let grid = controller.grid
+        let loaded = await waitUntil(10) { guide.dataEnd != nil }
+        XCTAssertTrue(loaded)
+        await settle()
+        let far = 40 * GuideGridView.slotWidth
+        grid.setOffset(CGPoint(x: far, y: 0))
+        await settle()
+        XCTAssertEqual(grid.offset.x, far, "20 hours ahead is inside the listings")
+        grid.setOffset(CGPoint(x: far, y: 40 * GuideGridView.rowHeight))
+        await settle()
+        grid.setOffset(grid.offset)
+        XCTAssertEqual(grid.offset.x, far, "scrolling down moved the timeline")
+    }
+
+    func testANewHalfHourKeepsTheScrolledTimeInPlace() async {
+        let model = sandbox.makeModel(channels: listed)
+        let (_, controller) = await openGuide(model)
+        defer { controller.hideSilently() }
+        let grid = controller.grid
+        let half = GuideGridView.slotSeconds
+        grid.setOffset(CGPoint(x: 1000, y: 0))
+        grid.moveAxis(to: grid.axisStart.addingTimeInterval(half))
+        XCTAssertEqual(grid.offset.x, 1000 - GuideGridView.slotWidth, "the times shifted under the reader")
+        grid.setOffset(.zero)
+        grid.moveAxis(to: grid.axisStart.addingTimeInterval(half))
+        XCTAssertEqual(grid.offset.x, 0, "an unscrolled guide follows now")
+    }
 }
