@@ -393,7 +393,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     @objc func toggleMuteItem(_ sender: Any?) { model.toggleMute() }
-    @objc func showSettings(_ sender: Any?) { regionSettings?.show() }
+    @objc func showSettings(_ sender: Any?) {
+        regionSettings?.show()
+        // Full screen lies above ordinary windows: Settings on that screen would be hidden behind it.
+        if fullScreenController?.isFullScreen == true, let picture = playerWindow?.frame,
+           let settings = regionSettings?.controller?.window, settings.frame.intersects(picture) {
+            fullScreenController?.exit()
+        }
+    }
 
     @objc func togglePlayerFullScreen(_ sender: Any?) {
         if guideController?.isOpen == true { popOutPlayer() }
