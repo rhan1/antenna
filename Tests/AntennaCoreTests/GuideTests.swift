@@ -383,6 +383,28 @@ final class GuideTests: XCTestCase {
         XCTAssertEqual(window.map(\.title), ["Show 1", "Show 2"])
     }
 
+    func testNextSourceContinuesWhereTheFirstOneEnds() {
+        func d(_ hour: Int, _ minute: Int = 0) -> Date { Date(timeIntervalSince1970: 1_796_169_600 + Double(hour * 3600 + minute * 60)) }
+        func show(_ title: String, _ start: Date, _ stop: Date) -> GuideProgram { GuideProgram(title: title, start: start, stop: stop) }
+        let map = GuideMap(rows: ["SG", "PU", "PG"].map {
+            GuideMap.Row(iptvChannel: "BloombergTV.us", feed: "Plus", source: $0, sourceChannel: "ID")
+        })
+        let snapshot = GuideSnapshot(map: map, programsBySourceChannel: [
+            "SG": ["ID": [show("First 8", d(8), d(9)), show("First 9", d(9), d(10))]],
+            "PU": ["ID": [show("Second 8", d(8), d(9, 30)), show("Second 9:30", d(9, 30), d(11)), show("Second 11", d(11), d(12))]],
+            "PG": ["ID": [show("Third 10", d(10), d(11, 30)), show("Third 12", d(12), d(13))]],
+        ])
+        let plus = Channel(id: "BloombergTV.us@Plus", name: "Plus", streams: [], iptvChannelID: "BloombergTV.us")
+
+        let all = snapshot.programs(for: plus, from: d(8), to: d(20))
+        XCTAssertEqual(all.map(\.title), ["First 8", "First 9", "Second 9:30", "Second 11", "Third 12"])
+        XCTAssertEqual(all.map(\.start), [d(8), d(9), d(10), d(11), d(12)], "programs must not overlap where the sources meet")
+        XCTAssertEqual(snapshot.current(for: plus, at: d(9, 45))?.title, "First 9")
+        XCTAssertEqual(snapshot.current(for: plus, at: d(10, 30))?.title, "Second 9:30")
+        XCTAssertEqual(snapshot.upcoming(for: plus, after: d(9, 30), count: 2).map(\.title), ["Second 9:30", "Second 11"])
+        XCTAssertNil(snapshot.current(for: plus, at: d(13)))
+    }
+
     // MARK: - Live network test (opt-in via ANTENNA_LIVE=1)
 
     func testLiveGuideMapAndPlusNow() async throws {

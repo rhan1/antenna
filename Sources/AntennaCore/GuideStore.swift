@@ -70,7 +70,7 @@ public struct GuideSnapshot: Sendable {
     }
 
     /// Programs for `channel` overlapping `[from, to)`, sorted by start time.
-    /// Uses the first matching map row that has any programs, or returns `[]`.
+    /// Uses the first matching map row that has any programs, continued by the later rows once it ends, or returns `[]`.
     public func programs(for channel: Channel, from: Date, to: Date) -> [GuideProgram] {
         guard from < to, let timeline = resolvedTimeline(for: channel) else { return [] }
         let programs = timeline.programs
@@ -112,13 +112,19 @@ public struct GuideSnapshot: Sendable {
     }
 
     private func resolvedTimeline(for channel: Channel) -> ChannelTimeline? {
+        var result: ChannelTimeline?
         for row in map.matchingRows(for: channel) {
-            if let timeline = timelines[SourceKey(source: row.source, channel: row.sourceChannel)],
-               !timeline.programs.isEmpty {
-                return timeline
-            }
+            guard let timeline = timelines[SourceKey(source: row.source, channel: row.sourceChannel)] else { continue }
+            guard let known = result, let end = known.prefixLatestStop.last else { result = timeline; continue }
+            let later = timeline.programs.filter { $0.stop > end }
+            guard !later.isEmpty else { continue }
+            result = ChannelTimeline(programs: known.programs + later.map { program in
+                var program = program
+                program.start = max(program.start, end) // no overlap where one source hands over to the next
+                return program
+            })
         }
-        return nil
+        return result
     }
 
     private static func lowerBound(in programs: [GuideProgram], startAtOrAfter target: Date) -> Int {
