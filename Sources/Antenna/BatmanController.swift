@@ -86,6 +86,9 @@ final class BatmanController: NSObject {
     private var transcriptionGeneration = 0
     private var transcriptionKey: ObjectIdentifier?
     private(set) var transcribingIndex: Int?
+    /// Main language of the directory's channels, for tiles outside the built-in list; nil until it was read.
+    private var directoryLanguages: [String: String]?
+    private var languageTask: Task<Void, Never>?
     private var savedTranscript: [String] = []
     private var savedDiagnostics: [String: Any] = [:]
     private var networkMonitor: NetworkPathMonitoring?
@@ -492,7 +495,7 @@ final class BatmanController: NSObject {
                     return !MPVEnginePolicy.streams(for: channel, mpvAvailable: false).isEmpty
                 }, regionFor: { id in
                     self.region(for: id)
-                }, languageFor: { _ in nil })
+                }, languageFor: { self.directoryLanguages?[$0] })
             slots = Dictionary(uniqueKeysWithValues: resolved.slots.map { ($0.index, $0) })
             skipped = resolved.skipped
             BatmanProof.event("lineup resolved: \(resolved.slots.count) slots, skipped \(resolved.skipped)")
@@ -755,8 +758,27 @@ final class BatmanController: NSObject {
     /// Seconds an audible tile may take to show broadcast captions before live transcription takes over.
     static let broadcastCaptionGrace: TimeInterval = 8
 
+    /// Reads the channel directory once a tile outside the built-in list needs captions.
+    private func loadLanguagesIfNeeded() {
+        guard isActive, model.prefs.batmanCaptions, directoryLanguages == nil, languageTask == nil,
+              tiles.contains(where: { $0.channel != nil && $0.language.isEmpty }) else { return }
+        languageTask = Task { [weak self] in
+            guard let self else { return }
+            let languages = await model.directoryLanguages()
+            languageTask = nil
+            guard let languages else { return } // no directory yet: the next caption update asks again
+            directoryLanguages = languages
+            for tile in tiles where tile.language.isEmpty {
+                if let id = tile.channel?.id, let language = languages[id] { tile.learnLanguage(language) }
+            }
+            updateTranscription()
+        }
+    }
+
     private func updateTranscription() {
+        loadLanguagesIfNeeded()
         guard isActive, model.prefs.batmanCaptions, let index = audibleIndex, tiles.indices.contains(index),
+              !tiles[index].language.isEmpty || directoryLanguages != nil,
               tiles[index].legibleResolved, !tiles[index].receivedBroadcastCaption,
               let item = tiles[index].player.currentItem else {
             stopTranscription(); return
@@ -860,7 +882,8 @@ final class BatmanController: NSObject {
             }
             overrides[index] = channel.id
             self.model.prefs.batmanOverrides = overrides
-            let language = BatmanLineup.defaultEntries.first(where: { $0.id == channel.id })?.language ?? ""
+            let language = BatmanLineup.defaultEntries.first(where: { $0.id == channel.id })?.language
+                ?? self.directoryLanguages?[channel.id] ?? ""
             let region = self.region(for: channel.id) ?? "Custom"
             self.slots[index] = BatmanSlot(index: index, id: channel.id, region: region, language: language, isOverride: true)
             let flag = self.model.catalog.countries.first { $0.code == channel.country }?.flag ?? ""

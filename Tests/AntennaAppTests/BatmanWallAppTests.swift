@@ -766,6 +766,77 @@ final class BatmanWallAppTests: XCTestCase {
 
     // MARK: Captions, sound, quality and other apps
 
+    private final class CapturedTranscriber: BatmanTranscribing {
+        var onText: ((String) -> Void)?
+        var transcript: [String] = []
+        var diagnostics: [String: Any] = [:]
+        func start(player: AVPlayer, item: AVPlayerItem, silenceOutput: Bool) async throws {}
+        func stop() {}
+    }
+
+    private func directory(_ languages: [String: [String]]) -> DirectoryData {
+        DirectoryData(details: languages.mapValues { codes in
+            var details = ChannelDetails()
+            details.languages = codes.map { DirectoryNamedCode(code: $0, name: $0) }
+            return details
+        }, fetchedAt: Date())
+    }
+
+    func testPickedChannelIsTranscribedInItsDirectoryLanguage() async throws {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        try encoder.encode(directory(["english": ["eng", "spa"], "german": ["deu"], "unknown": []]))
+            .write(to: sandbox.folder.appendingPathComponent("directory.json"))
+        let picks = ["english", "german", "unknown"].map { testChannel($0, server.url($0)) }
+        let ids = ["CNNInternational.us@NorthAmerica", "ImagenTV.mx@SD", "RecordNews.br@SD", "BBCNews.uk@NorthAmerica"]
+        let (app, model, wall) = try launchWithWall([testChannel("start", server.url("start"))] + ids.map { testChannel($0, server.url($0)) } + picks)
+        XCTAssertNil(app.guideController, "the guide was never open")
+        var asked: [String] = []
+        wall.makeTranscriber = { asked.append($0); return $0.isEmpty ? nil : CapturedTranscriber() }
+        model.prefs.batmanCaptions = true
+        let up = await waitUntil { wall.tiles.count == 4 && wall.tiles.allSatisfy(\.isPlaying) }
+        XCTAssertTrue(up)
+
+        for (pick, language) in zip(picks, ["en", "de"]) {
+            wall.showQuickSwitch(for: 1)
+            let switcher = try XCTUnwrap(app.quickSwitchController)
+            switcher.onPick?(pick)
+            switcher.close()
+            let playing = await waitUntil { wall.tiles[1].channel?.id == pick.id && wall.tiles[1].isPlaying }
+            XCTAssertTrue(playing)
+            let item = wall.tiles[1].player.currentItem
+            wall.focus(1)
+            let transcribed = await waitUntil(5) { wall.transcribingIndex == 1 && asked.last == language }
+            XCTAssertTrue(transcribed, "\(pick.id) gets no live captions, asked for \(asked)")
+            XCTAssertTrue(wall.tiles[1].player.currentItem === item, "learning the language does not restart the picture")
+        }
+
+        wall.showQuickSwitch(for: 1)
+        let switcher = try XCTUnwrap(app.quickSwitchController)
+        switcher.onPick?(picks[2])
+        switcher.close()
+        let playing = await waitUntil { wall.tiles[1].channel?.id == "unknown" && wall.tiles[1].isPlaying && wall.tiles[1].legibleResolved }
+        XCTAssertTrue(playing)
+        try await Task.sleep(nanoseconds: 300_000_000)
+        XCTAssertNil(wall.transcribingIndex, "a channel without a known language is never transcribed as English")
+    }
+
+    func testLanguagesLoadTheDirectoryWithoutTheGuide() async throws {
+        struct API: CatalogFetcher {
+            func fetch(_ name: String) async throws -> Data {
+                Data((name == "feeds" ? #"[{"channel":"News.xx","id":"SD","is_main":true,"languages":["spa","eng"]}]"# : "[]").utf8)
+            }
+        }
+        let listed = [testChannel("News.xx@SD", deadURL)] + (0..<10).map { testChannel("c\($0)", deadURL) }
+        let model = sandbox.makeModel(channels: listed)
+        let none = await model.directoryLanguages()
+        XCTAssertNil(none)
+        model.directoryStore = DirectoryStore(cacheDirectory: sandbox.folder, fetcher: API())
+        let languages = await model.directoryLanguages()
+        XCTAssertEqual(languages, ["News.xx@SD": "es"])
+        XCTAssertNil(model.availabilityDetails, "the channel checks keep their own state")
+    }
+
     func testLeavingALargeTileKeepsItsSound() async throws {
         Offscreen.size = CGSize(width: 600, height: 400)
         let (_, ctrl, _) = makeController(channels: defaultCatalog())

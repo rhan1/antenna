@@ -509,6 +509,12 @@ final class BatmanTileView: NSView, AVPlayerItemLegibleOutputPushDelegate {
         configureCaptions()
     }
 
+    /// The language of the playing channel became known; nothing is loaded again.
+    func learnLanguage(_ language: String) {
+        self.language = language
+        configureCaptions()
+    }
+
     private func configureCaptions() {
         guard let item = player.currentItem else { return }
         if let output = legibleOutput { item.remove(output) }

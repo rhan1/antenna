@@ -111,6 +111,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         model = AppModel(prefs: prefs, store: store, schedule: schedule,
                          logos: LogoCache(directory: dataDir.appendingPathComponent("Logos", isDirectory: true)),
                          forceMuted: options.muted, availabilityStore: AvailabilityStore(cacheDirectory: dataDir, isSelfTest: options.isSelfTest, checkAvailability: options.checkAvailability))
+        model.directoryStore = DirectoryStore(cacheDirectory: dataDir, fetcher: fetcher)
         model.isSelfTest = options.isSelfTest
         model.playerController.selfTest = options.isSelfTest
         // Self-tests never watch the real network: path changes there are injected, never observed.
