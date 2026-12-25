@@ -216,6 +216,7 @@ final class PlayerController: ObservableObject {
         guard case .playing = phase, let since = playingSince,
               uptime() - since >= PlaybackStateMachine.healthyPlayDuration else { return }
         _ = machine.handle(.playedWell)
+        if let stream = currentStream, routedRecovery.remove(stream.url) != nil { regionRouter?.playedWell() }
     }
 
     /// Reloads the current channel as a fresh start (same stream choice and region routing logic, same window).
@@ -331,7 +332,11 @@ final class PlayerController: ObservableObject {
             recordHealthyPlayIfEarned()
         default: break
         }
-        if case .timerFired = event, handleRegionFailure(status: nil, message: "Stream did not advance") { return }
+        if case .timerFired = event {
+            if handleRegionFailure(status: nil, message: "Stream did not advance") { return }
+            // Still "playing" here means a repair of a routed channel that never started.
+            if case .playing = phase { apply(machine.handle(.failed("Stream did not advance"))); return }
+        }
         if case .unplayable = event, tryMPVFallback(.noDecodableVideo) { return }
         if recovery.isNetworkSatisfied, let stream = currentStream {
             switch event {
@@ -368,30 +373,35 @@ final class PlayerController: ObservableObject {
 
     private func handleRegionFailure(status: Int?, message: String, error: Error? = nil) -> Bool {
         guard recovery.isNetworkSatisfied, let channel, let stream = currentStream else { return false }
-        let blocked = status.map { [401, 403, 451].contains($0) } == true ||
+        let refused = status.map(RegionRoutingPolicy.refusals.contains) == true
+        if route != "direct" {
+            let loginRefused = regionRouter?.relayStats?.authenticationFailed == true
+            if refused || loginRefused {
+                unavailableReason = loginRefused ? "Region server refused the saved login" : "Not available in your region"
+                onPlaybackObservation?(stream, false, true, 403)
+                apply(machine.handle(.unplayable(message)))
+                return true
+            }
+            unavailableReason = nil
+            recordHealthyPlayIfEarned()
+            // Keep the same local URL and route; the relay owns the one-session recovery budget.
+            let failure = (error as NSError?) ?? URLError(.timedOut) as NSError
+            guard route == "proxy", !routedRecovery.contains(stream.url), regionRouter?.recoverPlayback(after: failure) == true else { return false }
+            recoveryErrors.append(message)
+            routedRecovery.insert(stream.url)
+            let url = playableURL
+            detachItem()
+            playableURL = url
+            loadResolved(stream)
+            armTimer(PlaybackStateMachine.startTimeout)
+            return true
+        }
+        let blocked = refused ||
             routingAvailability?(channel, stream).contains(where: {
                 $0.status == .blocked || $0.labels.contains {
                     ["geo-blocked", "geo blocked"].contains($0.lowercased())
                 }
             }) == true
-        if route != "direct" {
-            unavailableReason = regionRouter?.relayStats?.authenticationFailed == true ? "Region server refused the saved login" : "Not available in your region"
-            // Keep the same local URL and route; the relay owns the one-session recovery budget.
-            let failure = (error as NSError?) ?? URLError(.timedOut) as NSError
-            if route == "proxy", !routedRecovery.contains(stream.url), regionRouter?.recoverPlayback(after: failure) == true {
-                recoveryErrors.append(message)
-                routedRecovery.insert(stream.url)
-                let url = playableURL
-                detachItem()
-                playableURL = url
-                loadResolved(stream)
-                armTimer(PlaybackStateMachine.startTimeout)
-            } else {
-                onPlaybackObservation?(stream, false, true, 403)
-                apply(machine.handle(.unplayable(message)))
-            }
-            return true
-        }
         guard blocked else { return false }
         lastHTTPStatus = status ?? 403
         unavailableReason = "Not available in your region"
@@ -447,7 +457,8 @@ final class PlayerController: ObservableObject {
                     self.observedMPVFailure = true
                     if value.undecodable { self.rememberSecondPlayer(for: stream) }
                     let message = value.errors.last ?? "libmpv playback failed"
-                    if !self.handleRegionFailure(status: nil, message: message) {
+                    let status = self.route == "proxy" ? self.regionRouter?.relayStats?.lastStatus : nil
+                    if !self.handleRegionFailure(status: status, message: message) {
                         self.send(value.undecodable ? .unplayable(message) : .failed(message))
                     }
                 default: break
@@ -485,8 +496,17 @@ final class PlayerController: ObservableObject {
         lastHTTPStatus = directFailureStatus
         let stream = channel.streams[streamIndex]
         // A rendition's address may expire: after a failure mpv reads the playlist again.
-        if case .loading(_, let attempt) = machine.phase, attempt > 0 { resolvedFormatVariants[stream.url] = nil }
+        var isRetry = false
+        if case .loading(_, let attempt) = machine.phase, attempt > 0 { isRetry = true; resolvedFormatVariants[stream.url] = nil }
         playableURL = nil
+        // The VPN command already switched the tunnel; a retry must not switch it again.
+        if isRetry, route == "command" {
+            armTimer(PlaybackStateMachine.startTimeout)
+            loadResolved(stream)
+            return
+        }
+        // A link that needed the region server once keeps it for its retries.
+        let refusal = directFailureStatus ?? (routedAttempts.contains(stream.url) ? 403 : nil)
         let generation = routeGeneration
         routeTask = Task { [weak self] in
             guard let self else { return }
@@ -501,7 +521,7 @@ final class PlayerController: ObservableObject {
                     }
                 }
                 let result = await router.playableURL(for: stream, channel: channel,
-                    streams: self.routingAvailability?(channel, stream) ?? [], directFailureStatus: directFailureStatus)
+                    streams: self.routingAvailability?(channel, stream) ?? [], directFailureStatus: refusal)
                 guard !Task.isCancelled, self.routeGeneration == generation else { return }
                 self.routingInProgress = false
                 self.routeSetupSeconds = Date().timeIntervalSince(began)

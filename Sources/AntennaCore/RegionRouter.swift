@@ -170,6 +170,8 @@ public final class RegionRouter: @unchecked Sendable {
         lock.withLock { relay?.recoverPlayback(after: error) ?? false }
     }
 
+    public func playedWell() { lock.withLock { relay?.playedWell() } }
+
     private func beginRoute(forCasting: Bool) -> UInt64? {
         lock.withLock {
             guard !Task.isCancelled else { return nil }

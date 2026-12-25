@@ -176,7 +176,7 @@ final class LoopbackHLS: @unchecked Sendable {
     private var short: Set<String> = []
     private var hung: Set<String> = []
     private var truncated: [String: @Sendable () -> Bool] = [:]
-    private var refused: [String: @Sendable () -> Bool] = [:]
+    private var refused: [String: Bool] = [:]
     private var replaced: [String: Data] = [:]
     private var heldConnections: [NWConnection] = []
 
@@ -211,8 +211,10 @@ final class LoopbackHLS: @unchecked Sendable {
     func setHang(_ name: String, _ on: Bool) { lock.withLock { if on { hung.insert(name) } else { hung.remove(name) } } }
     /// Break off answers for `name` half way for as long as `condition` holds, simulating connections lost in transfer.
     func setTruncate(_ name: String, while condition: @escaping @Sendable () -> Bool) { lock.withLock { truncated[name] = condition } }
-    /// Answer "403 Forbidden" for `name` for as long as `condition` holds.
-    func setRefuse(_ name: String, while condition: @escaping @Sendable () -> Bool) { lock.withLock { refused[name] = condition } }
+    /// This server is also an HTTP proxy to itself, standing in for a region server.
+    var asProxy: ProxyConfig { ProxyConfig(host: "127.0.0.1", port: Int(listener.port!.rawValue)) }
+    /// Answer "403 Forbidden" for `name`; with `exceptViaProxy` only to requests that do not come through `asProxy`.
+    func setRefuse(_ name: String, exceptViaProxy: Bool = false) { lock.withLock { refused[name] = exceptViaProxy } }
     /// Serve `name` as a master playlist that offers the videos of `variants`, in this order.
     func setVariants(_ name: String, _ variants: [String]) {
         let lines = variants.map { "#EXT-X-STREAM-INF:BANDWIDTH=900000,RESOLUTION=320x180\n/\($0)/index.m3u8\n" }
@@ -257,17 +259,21 @@ final class LoopbackHLS: @unchecked Sendable {
         listener.cancel()
     }
 
-    private func receive(_ connection: NWConnection, _ buffer: Data) {
+    private func receive(_ connection: NWConnection, _ buffer: Data, viaProxy: Bool = false) {
         connection.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] data, _, done, error in
             guard let self else { connection.cancel(); return }
             let all = buffer + (data ?? Data())
             if let end = all.range(of: Data("\r\n\r\n".utf8)) {
-                self.answer(connection, String(decoding: all[..<end.lowerBound], as: UTF8.self))
-            } else if done || error != nil { connection.cancel() } else { self.receive(connection, all) }
+                let request = String(decoding: all[..<end.lowerBound], as: UTF8.self)
+                if request.hasPrefix("CONNECT ") {
+                    connection.send(content: Data("HTTP/1.1 200 OK\r\n\r\n".utf8), completion: .contentProcessed { _ in })
+                    self.receive(connection, Data(all[end.upperBound...]), viaProxy: true)
+                } else { self.answer(connection, request, viaProxy: viaProxy) }
+            } else if done || error != nil { connection.cancel() } else { self.receive(connection, all, viaProxy: viaProxy) }
         }
     }
 
-    private func answer(_ connection: NWConnection, _ request: String) {
+    private func answer(_ connection: NWConnection, _ request: String, viaProxy: Bool) {
         let lines = request.components(separatedBy: "\r\n")
         let path = lines[0].split(separator: " ").dropFirst().first.map(String.init) ?? "/"
         let parts = path.split(separator: "/").map(String.init)
@@ -295,7 +301,7 @@ final class LoopbackHLS: @unchecked Sendable {
                 }
             }
         }
-        if let refuses = lock.withLock({ refused[stream] }), refuses() { (status, body, extra) = ("403 Forbidden", Data(), "") }
+        if let exceptViaProxy = lock.withLock({ refused[stream] }), !(exceptViaProxy && viaProxy) { (status, body, extra) = ("403 Forbidden", Data(), "") }
         let type = name.hasSuffix(".m3u8") ? "application/vnd.apple.mpegurl" : "video/mp4"
         let head = "HTTP/1.1 \(status)\r\nContent-Type: \(type)\r\nContent-Length: \(body.count)\r\nAccept-Ranges: bytes\r\n\(extra)Connection: close\r\n\r\n"
         if let cut = lock.withLock({ truncated[stream] }), cut() { body = body.prefix(body.count / 2) }

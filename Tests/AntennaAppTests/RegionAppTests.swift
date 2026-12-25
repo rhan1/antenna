@@ -3,7 +3,7 @@ import AntennaCore
 import XCTest
 @testable import Antenna
 
-/// Region routing through the app's own model and player: fake country, fake server directory, a relay without a proxy.
+/// Region routing through the app's own model and player: fake country, a local server as the region server.
 @MainActor
 final class RegionAppTests: XCTestCase {
     private final class Country: @unchecked Sendable {
@@ -19,8 +19,9 @@ final class RegionAppTests: XCTestCase {
     }
     private struct Provider: RegionProxyProvider {
         let id = "test"; let displayName = "Test"
+        let server: ProxyConfig
         func supportedCountries() async throws -> [String] { ["GB"] }
-        func proxy(for countryCode: String) async throws -> ProxyConfig? { ProxyConfig(host: "127.0.0.1", port: 1) }
+        func proxy(for countryCode: String) async throws -> ProxyConfig? { server }
     }
 
     private var sandbox: AppSandbox!
@@ -42,10 +43,9 @@ final class RegionAppTests: XCTestCase {
     private func makeModel(_ country: Country, mode: RoutingMode = .whenBlocked, availabilityStore: AvailabilityStore? = nil,
                            lookUp: (@Sendable () async -> String?)? = nil) -> AppModel {
         let model = sandbox.makeModel(availabilityStore: availabilityStore)
-        router = RegionRouter(provider: Provider(),
+        router = RegionRouter(provider: Provider(server: server.asProxy),
             country: CurrentCountryProvider(now: { country.now() }, fetcher: lookUp ?? { country.lookUp() }),
-            settings: RegionRoutingSettings(activeProviderID: "test", defaultMode: mode),
-            makeRelay: { _, headers in try ProxyRelay(config: nil, headers: headers) })
+            settings: RegionRoutingSettings(activeProviderID: "test", defaultMode: mode))
         model.playerController.regionRouter = router
         return model
     }
@@ -133,9 +133,105 @@ final class RegionAppTests: XCTestCase {
 
         // The network says nothing about this change.
         country.move(to: "US")
-        server.setRefuse("bbc") { [router] in router?.relayIsRunning != true }
+        server.setRefuse("bbc", exceptViaProxy: true)
         player.play(british("bbc"))
         await waitForPlay(player, route: "proxy")
         XCTAssertEqual(country.lookups, 2)
+    }
+
+    // MARK: playback-6
+
+    func testRoutedChannelGetsTheNormalRetries() async {
+        let player = makeModel(Country("US"), mode: .always).playerController
+        server.setDrop("bbc", true)
+        player.play(british("bbc"))
+        _ = await waitUntil(20) {
+            if player.phase == .loading(stream: 0, attempt: 3) || player.phase == .unavailable { return true }
+            runRetries(player)
+            return false
+        }
+        XCTAssertEqual(player.phase, .loading(stream: 0, attempt: 3), "reason \(player.unavailableReason ?? "none"), errors \(player.errors)")
+        server.setDrop("bbc", false)
+        await waitForPlay(player, route: "proxy")
+    }
+
+    func testRoutedChannelThatOnlyLostItsLineIsNotCalledRegionBlocked() async {
+        let player = makeModel(Country("US"), mode: .always).playerController
+        server.setDrop("bbc", true)
+        player.play(british("bbc"))
+        await waitForEnd(player)
+        XCTAssertEqual(player.errors.count, PlaybackStateMachine.maxRetries + 1, "\(player.errors)")
+        XCTAssertNil(player.unavailableReason)
+    }
+
+    func testRefusalThroughTheRegionServerGivesUpAtOnce() async {
+        let player = makeModel(Country("US"), mode: .always).playerController
+        server.setRefuse("bbc")
+        player.play(british("bbc"))
+        await waitForEnd(player)
+        XCTAssertEqual(player.errors.count, 1, "\(player.errors)")
+        XCTAssertEqual(player.unavailableReason, "Not available in your region")
+    }
+
+    func testRefusalThroughTheRegionServerEndsTheSecondPlayerAtOnce() async throws {
+        try XCTSkipUnless(MPVEngine.isAvailable, "this build has no second player")
+        let player = makeModel(Country("US"), mode: .always).playerController
+        server.setRefuse("file")
+        player.play(british("file", labels: nil, server.fileURL("file")))
+        await waitForEnd(player)
+        XCTAssertEqual(player.errors.count, 1, "\(player.errors)")
+        XCTAssertEqual(player.unavailableReason, "Not available in your region")
+    }
+
+    func testRetryStaysOnTheRegionServerAfterADirectRefusal() async throws {
+        let player = makeModel(Country("US")).playerController
+        server.setRefuse("bbc", exceptViaProxy: true)
+        player.play(british("bbc"))
+        await waitForPlay(player, route: "proxy")
+        try await breakOff(player, "CoreMediaErrorDomain", -12888)
+        XCTAssertEqual(player.phase, .loading(stream: 0, attempt: 1))
+        await waitForPlay(player, route: "proxy")
+        XCTAssertEqual(player.errors.count, 1, "\(player.errors)")
+    }
+
+    func testGoodPlayGivesTheRepairBack() async throws {
+        let player = makeModel(Country("US"), mode: .always).playerController
+        player.play(british("bbc"))
+        for repair in 1...3 {
+            let playing = await waitUntil(15) { player.isPlaying && player.secondsAdvanced > 2.5 }
+            XCTAssertTrue(playing, "phase \(player.phase), errors \(player.errors)")
+            sandbox.clock.advance(by: PlaybackStateMachine.healthyPlayDuration + 1)
+            try await breakOff(player)
+            XCTAssertEqual(router.relayStats?.playbackRecoveries, repair, "phase \(player.phase), errors \(player.errors)")
+        }
+        await waitForPlay(player, route: "proxy")
+        XCTAssertFalse(player.everUnavailable)
+    }
+
+    func testRepairThatNeverStartsGoesOnWithTheRetries() async throws {
+        let player = makeModel(Country("US"), mode: .always).playerController
+        player.makeTimer = { [clock = sandbox.clock] in clock.makeTimer($0, $1) }
+        player.play(british("bbc"))
+        await waitForPlay(player, route: "proxy")
+        server.setHang("bbc", true)
+        // Only the start timeout may act here, not the check for a frozen picture.
+        player.uptime = { 1000 }
+        try await breakOff(player)
+        sandbox.clock.advance(by: PlaybackStateMachine.startTimeout + 1)
+        let retries = await waitUntil(5) { player.phase == .loading(stream: 0, attempt: 1) }
+        XCTAssertTrue(retries, "phase \(player.phase), errors \(player.errors)")
+    }
+
+    func testRetryKeepsTheTunnelOfAVPNCommand() async throws {
+        let player = makeModel(Country("US"), mode: .always).playerController
+        let connects = Country("GB")
+        router.provider = CommandVPNProvider(connectTemplate: "never-run {country}", restoreCommand: nil)
+        router.connectSystemRoute = { _ in _ = connects.lookUp() }
+        player.play(british("bbc"))
+        await waitForPlay(player, route: "command")
+        try await breakOff(player)
+        XCTAssertEqual(player.phase, .loading(stream: 0, attempt: 1))
+        await waitForPlay(player, route: "command")
+        XCTAssertEqual(connects.lookups, 1, "a retry must not switch the VPN again")
     }
 }
