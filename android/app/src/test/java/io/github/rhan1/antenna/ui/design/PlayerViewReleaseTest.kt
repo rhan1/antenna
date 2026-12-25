@@ -12,4 +12,9 @@ class PlayerViewReleaseTest {
         }
         check(checked >= 3) { "Found only $checked PlayerViews" }
     }
+
+    @org.junit.Test fun wallKeepsTheScreenOn() {
+        val wall = java.io.File("src/main/java/io/github/rhan1/antenna/ui/design/BatmanWall.kt").readText()
+        check("keepScreenOn = true" in wall.substringAfter("PlayerView(context).apply {").substringBefore("subtitleView")) { "The tablet goes dark on the wall" }
+    }
 }
