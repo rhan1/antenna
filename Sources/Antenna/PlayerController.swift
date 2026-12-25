@@ -209,6 +209,7 @@ final class PlayerController: ObservableObject {
             pendingReload = nil
             recordHealthyPlayIfEarned()
             recovery.automaticReloadRan()
+            if route == "proxy" { regionRouter?.serverFailed() }
             apply(machine.handle(.failed("stream stalled")))
             recoveryObserve()
         default: break
@@ -228,6 +229,7 @@ final class PlayerController: ObservableObject {
         guard let channel = requestedChannel else { return }
         pendingReload?.cancel(); pendingReload = nil
         if manual { recovery.channelStarted() } else { recovery.automaticReloadRan() }
+        if manual, route == "proxy" { regionRouter?.serverFailed() }
         for stream in channel.streams { resolvedFormatVariants[stream.url] = nil }
         begin(channel)
         recoveryObserve()
@@ -383,6 +385,8 @@ final class PlayerController: ObservableObject {
         guard recovery.isNetworkSatisfied, let channel, let stream = currentStream else { return false }
         let refused = status.map(RegionRoutingPolicy.refusals.contains) == true
         if route != "direct" {
+            // A picture this Mac cannot decode is not the server's fault.
+            if route == "proxy", error.map(MPVEngine.isAVFormatError) != true { regionRouter?.serverFailed() }
             let loginRefused = regionRouter?.relayStats?.authenticationFailed == true
             if refused || loginRefused {
                 unavailableReason = loginRefused ? "Region server refused the saved login" : "Not available in your region"

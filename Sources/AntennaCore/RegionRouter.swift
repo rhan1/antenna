@@ -58,6 +58,8 @@ public final class RegionRouter: @unchecked Sendable {
     private let makeRelay: @Sendable (ProxyConfig?, [String: String]) throws -> ProxyRelay
     private let lock = NSLock()
     private var relay: ProxyRelay?
+    /// The region server behind the relay.
+    private var server: (config: ProxyConfig, country: String)?
     private var idleTask: Task<Void, Never>?
     private var routeGeneration: UInt64 = 0
     private var routeIsForCasting = false
@@ -141,7 +143,7 @@ public final class RegionRouter: @unchecked Sendable {
                 return (stream.url, RouteDecision(route: decision.route, reason: decision.reason,
                     failure: "No server for \(RegionRoutingPolicy.countryName(cc)) from \(prov.displayName)"))
             }
-            let url = try relayURL(for: stream, config: cfg, forCasting: forCasting, generation: generation)
+            let url = try relayURL(for: stream, config: cfg, country: cc, forCasting: forCasting, generation: generation)
             return (url, decision)
         } catch {
             if error as? RoutingError == .castRelayUnavailable {
@@ -182,6 +184,11 @@ public final class RegionRouter: @unchecked Sendable {
         lock.withLock { relay?.recoverPlayback(after: error) ?? false }
     }
 
+    /// The channel failed or was reloaded on the current region server: the next route tries the others first.
+    public func serverFailed() {
+        if let server = lock.withLock({ server }) { provider?.serverFailed(server.config, for: server.country) }
+    }
+
     public func playedWell() { lock.withLock { relay?.playedWell() } }
 
     private func beginRoute(forCasting: Bool) -> UInt64? {
@@ -199,12 +206,13 @@ public final class RegionRouter: @unchecked Sendable {
         lock.withLock { !Task.isCancelled && routeGeneration == generation }
     }
 
-    private func relayURL(for stream: StreamSource, config: ProxyConfig, forCasting: Bool, generation: UInt64) throws -> URL {
+    private func relayURL(for stream: StreamSource, config: ProxyConfig, country: String, forCasting: Bool, generation: UInt64) throws -> URL {
         try lock.withLock {
             guard !Task.isCancelled, routeGeneration == generation else { throw CancellationError() }
             let existing = relay
             let r = try existing ?? makeRelay(config, stream.httpHeaders)
             relay = r
+            server = (config, country)
             existing?.reconfigure(config: config, headers: stream.httpHeaders)
             defer { scheduleIdleStopLocked() }
             let url: URL
@@ -274,6 +282,7 @@ public final class RegionRouter: @unchecked Sendable {
         idleTask = nil
         relay?.stop()
         relay = nil
+        server = nil
     }
 
     public func stop() {

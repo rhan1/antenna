@@ -21,6 +21,7 @@ class NordProxyDirectory(
 ) {
     private val json = Json { ignoreUnknownKeys = true }
     private val servers = mutableMapOf<String, Pair<Long, List<NordServer>>>()
+    private val lastUsed = mutableMapOf<String, String>()
     private fun get(url: String): String = client.newCall(Request.Builder().url(url).build()).execute().use { check(it.isSuccessful) { "Directory request failed (${it.code})" }; it.body.string() }
     private fun countries(): Map<String, Int> {
         val file = File(cacheDir, "nord-countries.json")
@@ -43,9 +44,15 @@ class NordProxyDirectory(
             parseNordServers(get(url.toString())).also { synchronized(servers) { servers[cc] = now to it } }
         }
         val host = list.firstOrNull { connectCheck(it.host, port) }?.host ?: error("No reachable NordVPN proxy for $cc")
+        synchronized(servers) { lastUsed[cc] = host }
         ProxyConfig(host, port, ProxyScheme.HTTPS, username, password)
     }
-    fun invalidate(country: String) { synchronized(servers) { servers.remove(normalizedCountryCode(country)) } }
+    /** Moves the server used last to the end of the country's list. */
+    fun invalidate(country: String) = synchronized(servers) {
+        val cc = normalizedCountryCode(country)
+        servers[cc]?.let { (at, list) -> servers[cc] = at to list.sortedBy { it.host == lastUsed[cc] } }
+        Unit
+    }
     companion object {
         private fun tlsReachable(host: String, port: Int): Boolean = runCatching {
             (SSLSocketFactory.getDefault().createSocket() as SSLSocket).use { s ->

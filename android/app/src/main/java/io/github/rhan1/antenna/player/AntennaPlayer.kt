@@ -181,6 +181,13 @@ class AntennaPlayer(
         applyAction(PlaybackPolicy.decide(router.decide(channel, availability(channel), null).route, null, FailureKind.NONE, index, channel.streams.size, 0))
     }
 
+    /** Starts [channel] again because the owner asked for it: not on the same region server. */
+    fun reload(channel: Channel) {
+        if (released) return
+        if (proxy != null && state.value.channel?.id == channel.id) country?.let(router::invalidate)
+        play(channel)
+    }
+
     private fun resetQuality() {
         capHeight = null
         tileCaps.resetDecoder()

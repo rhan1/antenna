@@ -24,6 +24,63 @@ final class RegionAppTests: XCTestCase {
         func proxy(for countryCode: String) async throws -> ProxyConfig? { server }
     }
 
+    /// The app's real NordVPN directory with a fake service; its servers "one" and "two" are both the local server.
+    private final class NordService: RegionProxyProvider, @unchecked Sendable {
+        let id = "test"; let displayName = "Test"
+        private let lock = NSLock()
+        private let port: Int
+        private var asked = 0
+        private var tried: [String] = []
+        private var list = ["one", "two"]
+        private var failLookups = 0
+        private var refuseConnections = 0
+        private var login: ProxyCredentials? = ProxyCredentials(username: "user-example", password: "pass-example")
+        private var directory: NordProxyDirectory!
+
+        init(port: Int) {
+            self.port = port
+            directory = NordProxyDirectory(cacheFile: nil, fetcher: { [unowned self] in try answer($0) },
+                credentials: { [unowned self] in lock.withLock { login } }, connectCheck: { [unowned self] in connects($0.host) })
+        }
+        /// The service gives no answer to the next `count` questions.
+        func failLookups(_ count: Int) { lock.withLock { failLookups = count } }
+        /// The next `count` connections to a server fail.
+        func refuseConnections(_ count: Int) { lock.withLock { refuseConnections = count } }
+        func setServers(_ names: [String]) { lock.withLock { list = names } }
+        func removeLogin() { lock.withLock { login = nil } }
+        /// The servers connected to, in order.
+        var used: [String] { lock.withLock { tried } }
+        var questions: Int { lock.withLock { asked } }
+
+        private func answer(_ url: URL) throws -> Data {
+            try lock.withLock {
+                asked += 1
+                if failLookups > 0 { failLookups -= 1; throw URLError(.timedOut) }
+                if url.path.hasSuffix("/countries") { return Data(#"[{"id":227,"code":"GB"}]"#.utf8) }
+                return try JSONSerialization.data(withJSONObject: list.enumerated().map { load, name in
+                    ["name": name, "load": load, "technologies": [["identifier": "proxy_ssl",
+                        "metadata": [["name": "proxy_hostname", "value": name]]]]]
+                })
+            }
+        }
+        private func connects(_ host: String) -> Bool {
+            lock.withLock {
+                tried.append(host)
+                if refuseConnections > 0 { refuseConnections -= 1; return false }
+                return true
+            }
+        }
+        func supportedCountries() async throws -> [String] { ["GB"] }
+        func proxy(for countryCode: String) async throws -> ProxyConfig? {
+            let server = try await NordProxyProvider(directory: directory).proxy(for: countryCode)
+            return server.map { ProxyConfig(host: $0.host == "one" ? "127.0.0.1" : "localhost", port: port) }
+        }
+        func serverFailed(_ server: ProxyConfig, for countryCode: String) {
+            NordProxyProvider(directory: directory)
+                .serverFailed(ProxyConfig(host: server.host == "localhost" ? "two" : "one", port: port), for: countryCode)
+        }
+    }
+
     private var sandbox: AppSandbox!
     private var server: LoopbackHLS!
     private var router: RegionRouter!
@@ -400,5 +457,67 @@ final class RegionAppTests: XCTestCase {
         player.play(british("sport"))
         await waitForPlay(player, route: "direct")
         XCTAssertEqual(country.lookups, 2)
+    }
+
+    // MARK: playback-18
+
+    private func makeNord(_ model: AppModel) -> NordService {
+        let service = NordService(port: server.asProxy.port)
+        router.provider = service
+        return service
+    }
+
+    func testReloadTakesAnotherServer() async {
+        let model = makeModel(Country("US"), mode: .always)
+        let player = model.playerController, nord = makeNord(model)
+        player.play(british("bbc"))
+        await waitForPlay(player, route: "proxy")
+        player.reload()
+        await waitForPlay(player, route: "proxy")
+        XCTAssertEqual(nord.used, ["one", "two"])
+        player.reload()
+        await waitForPlay(player, route: "proxy")
+        XCTAssertEqual(nord.used, ["one", "two", "one"])
+        XCTAssertEqual(nord.questions, 2, "the list itself is kept")
+    }
+
+    func testRetryAfterAFailureTakesAnotherServer() async throws {
+        let model = makeModel(Country("US"), mode: .always)
+        let player = model.playerController, nord = makeNord(model)
+        player.play(british("bbc"))
+        await waitForPlay(player, route: "proxy")
+        try await breakOff(player, "CoreMediaErrorDomain", -12888)
+        await waitForPlay(player, route: "proxy")
+        XCTAssertEqual(nord.used, ["one", "two"])
+        // The next channel starts on the good server too.
+        player.play(british("news"))
+        await waitForPlay(player, route: "proxy")
+        XCTAssertEqual(nord.used, ["one", "two", "two"])
+    }
+
+    func testFrozenPictureTakesAnotherServer() async {
+        let model = makeModel(Country("US"), mode: .always)
+        let player = model.playerController, nord = makeNord(model)
+        player.play(british("bbc"))
+        await waitForPlay(player, route: "proxy")
+        player.player.pause()
+        let left = await waitUntil(15) {
+            sandbox.clock.advance(by: 0.1)
+            return nord.used.count == 2
+        }
+        XCTAssertTrue(left, "phase \(player.phase), errors \(player.errors)")
+        XCTAssertEqual(nord.used, ["one", "two"])
+    }
+
+    func testNetworkChangeKeepsTheServer() async {
+        let model = makeModel(Country("US"), mode: .always)
+        let player = model.playerController, nord = makeNord(model)
+        await sandbox.network.push(FakeNetworkPath.wifi)
+        player.play(british("bbc"))
+        await waitForPlay(player, route: "proxy")
+        await sandbox.network.push(FakeNetworkPath.vpn)
+        sandbox.clock.advance(by: FeedRecoveryPolicy.settleDelay)
+        await waitForPlay(player, route: "proxy")
+        XCTAssertEqual(nord.used, ["one", "one"])
     }
 }

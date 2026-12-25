@@ -39,7 +39,7 @@ interface StreamRouter {
     suspend fun proxyFor(countryCode: String): ProxyConfig?
     /** An OkHttpClient that sends ONLY this client's traffic through [proxy] (stream-only routing). */
     fun httpClientFor(proxy: ProxyConfig): OkHttpClient
-    /** Call when a routed stream failed so the next proxyFor picks another server. */
+    /** Call when a routed stream failed or was reloaded so the next proxyFor picks another server. */
     fun invalidate(countryCode: String) {}
 }
 

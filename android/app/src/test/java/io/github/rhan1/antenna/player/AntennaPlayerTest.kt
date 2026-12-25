@@ -175,6 +175,19 @@ class AntennaPlayerTest {
         assertEquals("never saved as offline", emptyList<Any>(), reports.filter { !it.second })
     }
 
+    // playback-18
+    @Test fun reloadLeavesTheRegionServer() {
+        routing = true; saved = StreamStatus.BLOCKED
+        val player = player(); player.play(channel("a")); pass(0)
+        engine.pictureArrives()
+        player.play(channel("a"), automatic = true); pass(0)
+        engine.pictureArrives()
+        assertEquals("the app's own restart says nothing about the server", emptyList<String>(), invalidated)
+        player.reload(channel("a")); pass(0)
+        assertEquals(listOf("US"), invalidated)
+        assertEquals(PlaybackStatus.Connecting("United States"), player.state.value.status)
+    }
+
     // tablet-22
     @Test fun aRoutedSuccessSaysThatItIsBlockedHere() {
         routing = true; saved = StreamStatus.BLOCKED
