@@ -830,4 +830,30 @@ final class BatmanWallAppTests: XCTestCase {
         XCTAssertNil(ctrl.enlargedIndex)
         XCTAssertEqual(limits(), Array(before.prefix(ctrl.tiles.count)))
     }
+
+    func testWallStepsBackOnlyForAnAppOnItsScreen() async throws {
+        Offscreen.size = CGSize(width: 600, height: 400)
+        let (_, ctrl, _) = makeController(channels: [])
+        ctrl.enter()
+        let window = try XCTUnwrap(ctrl.window)
+        let raised = window.level
+        XCTAssertGreaterThan(raised.rawValue, NSWindow.Level.mainMenu.rawValue)
+        let screen = ScreenGeometry.topLeftRect(fromAppKit: window.frame)
+        let other = try XCTUnwrap(NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first)
+        func switchTo(_ running: NSRunningApplication) async {
+            NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.didActivateApplicationNotification, object: NSWorkspace.shared,
+                                                       userInfo: [NSWorkspace.applicationUserInfoKey: running])
+            await Task { @MainActor in }.value
+        }
+
+        ctrl.windowsOfApp = { _ in [screen.offsetBy(dx: screen.width, dy: 0)] }
+        await switchTo(other)
+        XCTAssertEqual(window.level, raised, "work on the other screen leaves the wall untouched")
+        ctrl.windowsOfApp = { _ in [screen.insetBy(dx: 100, dy: 100)] }
+        await switchTo(other)
+        XCTAssertEqual(window.level, .normal, "the wall still covers the app on its screen")
+        XCTAssertTrue(ctrl.isActive)
+        await switchTo(.current)
+        XCTAssertEqual(window.level, raised, "back in Antenna the wall covers the screen again")
+    }
 }

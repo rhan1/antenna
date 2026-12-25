@@ -51,6 +51,8 @@ final class BatmanController: NSObject {
     private var displayID: NSNumber?
     private var before: BatmanNormalPlayerState?
     private var screenObserver: NSObjectProtocol?
+    private var appObserver: NSObjectProtocol?
+    private static let raisedLevel = NSWindow.Level(rawValue: NSWindow.Level.mainMenu.rawValue + 1)
     private var governor = BandwidthGovernor(tileCount: 0)
     private var governorTimer: Timer?
     private enum LiveStatus: Sendable, Equatable { case ok, blocked(Int), dead }
@@ -101,6 +103,8 @@ final class BatmanController: NSObject {
     var uptime: () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
     var runLater: (TimeInterval, DispatchWorkItem) -> Void = { DispatchQueue.main.asyncAfter(deadline: .now() + $0, execute: $1) }
     var onChange: () -> Void = {}
+    /// Where another app's windows are; tests answer with their own.
+    var windowsOfApp: (pid_t) -> [CGRect] = RaisedWindowRule.windows(ofProcess:)
     /// Self-test only: the hover bar button's own action, for the button round trip.
     var pressButtonForProof: (() -> Void)?
     var onLaunchError: (String) -> Void = { _ in }
@@ -129,6 +133,12 @@ final class BatmanController: NSObject {
                                                                object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.screenParametersChanged() }
         }
+        appObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
+        ) { [weak self] note in
+            guard let pid = (note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.processIdentifier else { return }
+            MainActor.assumeIsolated { self?.appActivated(pid) }
+        }
         volumeObserver = model.$volume.dropFirst().sink { [weak self] _ in
             DispatchQueue.main.async { self?.applyAudio() }
         }
@@ -150,6 +160,7 @@ final class BatmanController: NSObject {
 
     deinit {
         if let screenObserver { NotificationCenter.default.removeObserver(screenObserver) }
+        if let appObserver { NSWorkspace.shared.notificationCenter.removeObserver(appObserver) }
         if let sleepObserver { NSWorkspace.shared.notificationCenter.removeObserver(sleepObserver) }
         if let wakeObserver { NSWorkspace.shared.notificationCenter.removeObserver(wakeObserver) }
         networkMonitor?.stop()
@@ -262,7 +273,7 @@ final class BatmanController: NSObject {
         let wallFrame = Offscreen.isOn ? Offscreen.virtualScreen : screen.frame
         let wall = BatmanWindow(contentRect: wallFrame, styleMask: [.borderless], backing: .buffered, defer: false)
         wall.title = "Antenna — Batman Mode"
-        wall.level = NSWindow.Level(rawValue: NSWindow.Level.mainMenu.rawValue + 1)
+        wall.level = Self.raisedLevel
         wall.backgroundColor = .black
         wall.isOpaque = true
         wall.hasShadow = false
@@ -398,6 +409,18 @@ final class BatmanController: NSObject {
         if let index = enlargedIndex { root.addSubview(tiles[index], positioned: .above, relativeTo: nil) }
         applyCaps(Array(tiles.indices))
         applyAudio()
+    }
+
+    private func appActivated(_ pid: pid_t) {
+        guard let window else { return }
+        let own = pid == ProcessInfo.processInfo.processIdentifier
+        let was = window.level == Self.raisedLevel
+        let raised = RaisedWindowRule.isRaised(was, screen: ScreenGeometry.topLeftRect(fromAppKit: window.frame),
+                                               frontIsThisApp: own, frontWindows: own ? [] : windowsOfApp(pid))
+        guard raised != was else { return }
+        window.level = raised ? Self.raisedLevel : .normal
+        // Lowering alone can leave the wall in front of the app that was switched to.
+        if raised { window.orderFront(nil) } else { window.orderBack(nil) }
     }
 
     private func screenParametersChanged() {
