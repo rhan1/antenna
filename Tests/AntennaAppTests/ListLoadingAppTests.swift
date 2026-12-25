@@ -104,4 +104,21 @@ final class ListLoadingAppTests: XCTestCase {
         let slowBack = await model.logos.image(for: slow)
         XCTAssertNotNil(slowBack, "a download from before the return must not block the logo either")
     }
+
+    func testDirectoryIsReadOnceThePicturePlaysAndTheGuideOpensWithoutReadingItAgain() async throws {
+        let server = try await LoopbackHLS.start()
+        defer { server.stop() }
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        let file = sandbox.folder.appendingPathComponent("directory.json")
+        try encoder.encode(DirectoryData(fetchedAt: Date())).write(to: file)
+        let app = try sandbox.launchApp(channels: [testChannel("start", server.url("start"))], start: "start")
+        XCTAssertNil(app.directoryPreload, "picture first")
+        _ = await waitUntil(20) { app.directoryPreload != nil }
+        await app.directoryPreload?.value
+        try FileManager.default.removeItem(at: file) // reading it on Cmd-G would find nothing
+        app.openGuide(nil)
+        XCTAssertNotNil(app.guideController?.guide.directory, "the guide must open with the list that is already in memory")
+        app.popOutPlayer()
+    }
 }

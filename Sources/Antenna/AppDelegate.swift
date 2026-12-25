@@ -34,6 +34,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private var dataDir: URL!
     private var regionSettings: RegionSettingsIntegration?
     private var guideStore: GuideSourcesStore?
+    private var directoryStore: DirectoryStore!
+    private(set) var directoryPreload: Task<Void, Never>?
     /// Player window frame when the picture moved into the guide; restored exactly on pop-out.
     private var frameBeforeDock: NSRect?
     private var displayBeforeDock: NSNumber?
@@ -100,6 +102,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         self.dataDir = dataDir
         let fetcher: CatalogFetcher = options.offlineCatalog ? FailingFetcher() : HTTPCatalogFetcher()
         let store = CatalogStore(cacheDirectory: dataDir, fetcher: fetcher, includeNonHLS: MPVEngine.isAvailable)
+        directoryStore = DirectoryStore(cacheDirectory: dataDir, fetcher: fetcher)
         // One program guide store (G2) shared by the guide window and the hover bar's now/next.
         guideStore = GuideModel.guideMapURL().map { GuideSourcesStore(cacheDirectory: dataDir, mapURL: $0) }
         // The guide store goes first: it downloads each source file at most once per 6 h and shares it with the grid.
@@ -150,6 +153,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             NSApp.activate()
         }
         startPlayback()
+        // Picture first; then the guide's large list, so the first Cmd-G does not read it on the main thread.
+        GuideModel.whenPlaying(model.playerController, maxWait: 8) { [weak self] in
+            guard let self, let store = self.directoryStore else { return }
+            self.directoryPreload = Task.detached(priority: .userInitiated) { _ = store.loadCached() }
+        }
         if options.isSelfTest, let raw = options.settingsPreview,
            let provider = RegionSettingsStore.Provider(rawValue: raw) { regionSettings?.preview(provider) }
 
@@ -270,7 +278,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     private func ensureGuide() -> GuideWindowController {
         if let g = guideController { return g }
-        let gm = GuideModel(app: model, dataDir: dataDir, offline: options.offlineCatalog, guideStore: guideStore)
+        let gm = GuideModel(app: model, directoryStore: directoryStore, guideStore: guideStore)
         let g = GuideWindowController(guide: gm)
         g.onPopOut = { [weak self] in self?.popOutPlayer() }
         g.onToggleBatman = { [weak self] in self?.toggleBatmanMode(nil) }
