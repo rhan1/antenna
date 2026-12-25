@@ -11,6 +11,9 @@ import io.github.rhan1.antenna.data.CatalogSnapshotCodec
 import io.github.rhan1.antenna.data.CatalogStore
 import io.github.rhan1.antenna.player.TestApplication
 import io.github.rhan1.antenna.ui.design.GuideListState
+import io.github.rhan1.antenna.ui.design.guideVisibility
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
 import java.io.File
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
@@ -44,6 +47,18 @@ class GuideSwipeOrderTest {
         repo.start()
         assertEquals(count, repo.catalog.value.channels.size)
         repo
+    }
+
+    @Test fun foregroundChecksCatalogAgainAtTheDailyBoundary() = runBlocking {
+        val repo = repositoryWithChannels()
+        val original = repo.catalog.value
+        val fetched = original.fetchedAtMillis!!
+        val visible = original.copy(channels = original.channels.take(1))
+        (repo.catalog as MutableStateFlow).value = visible
+        coroutineScope { repo.guideVisibility(true, this, fetched + CatalogStore.REFRESH_MILLIS - 1) }
+        assertEquals(visible, repo.catalog.value)
+        coroutineScope { repo.guideVisibility(true, this, fetched + CatalogStore.REFRESH_MILLIS) }
+        assertEquals(original.channels.size, repo.catalog.value.channels.size)
     }
 
     // tablet-8

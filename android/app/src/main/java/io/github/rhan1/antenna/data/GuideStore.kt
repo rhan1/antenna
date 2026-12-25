@@ -37,17 +37,17 @@ class GuideStore internal constructor(
         wantedChannels: (String) -> Set<String>? = { null },
     ) : this(context.filesDir, client, online, wantedChannels = wantedChannels)
     private val directory = File(filesDir, "guides").apply { mkdirs() }
-    private val catalogGuides = File(filesDir, "catalog/guides.source.json")
     private val resolver = GuideDirectoryResolver({
-        if (!catalogGuides.isFile || now() - catalogGuides.lastModified() >= GuideDirectoryResolver.CACHE_MILLIS) {
-            downloadFile(client, "https://iptv-org.github.io/api/guides.json", catalogGuides)
+        val response = client.newCall(Request.Builder().url("https://iptv-org.github.io/api/guides.json").build()).execute()
+        if (!response.isSuccessful) {
+            response.close()
+            throw IOException("Guide directory unavailable")
         }
-        catalogGuides.inputStream().buffered()
-    }, clock = now)
+        response.body.byteStream()
+    }, File(directory, "folder"), File(filesDir, "catalog/guides.source.json"))
     private val cache = LinkedHashMap<String, Map<String, List<GuideProgram>>>(16, 0.75f, true)
     private val failed = mutableMapOf<String, Long>()
     private val stateLock = Any()
-    private val resolverLock = Mutex()
     private val refreshScope = CoroutineScope(Dispatchers.IO)
     private val refreshing = ConcurrentHashMap<String, Map<String, List<GuideProgram>>>()
     private val locks = ConcurrentHashMap<String, Mutex>()
@@ -77,16 +77,26 @@ class GuideStore internal constructor(
                 }
                 val lastFailure = maxOf(synchronized(stateLock) { failed[code] ?: 0L }, readFailureTime(failureFile))
                 val stale = diskFile == null || cached == null || now - diskFile.lastModified() >= REFRESH
-                suspend fun refresh(): Map<String, List<GuideProgram>>? {
+                fun refresh(): Map<String, List<GuideProgram>>? {
                     val tmp = File(directory, "$code.tmp")
                     try {
-                        val resolved = resolverLock.withLock { resolver.resolve(descriptor.url) }
-                        client.newCall(Request.Builder().url(resolved).build()).execute().use { response ->
-                            check(response.isSuccessful)
-                            writePacked(response.body.byteStream(), tmp)
+                        fun download(url: String): Map<String, List<GuideProgram>> {
+                            client.newCall(Request.Builder().url(url).build()).execute().use { response ->
+                                check(response.isSuccessful)
+                                writePacked(response.body.byteStream(), tmp)
+                            }
+                            return parseFile(tmp, wanted).also { check(it.isNotEmpty()) }
                         }
-                        val parsed = parseFile(tmp, wanted)
-                        check(parsed.isNotEmpty())
+                        val revision = resolver.revision
+                        val resolved = resolver.resolve(descriptor.url)
+                        val parsed = try {
+                            download(resolved)
+                        } catch (e: Exception) {
+                            if (e is CancellationException || resolved == descriptor.url || !online()) throw e
+                            val updated = resolver.resolve(descriptor.url, refreshIfRevision = revision)
+                            if (updated == resolved) throw e
+                            download(updated)
+                        }
                         tmp.setLastModified(now)
                         check(tmp.renameTo(gzFile))
                         legacyFile.delete()

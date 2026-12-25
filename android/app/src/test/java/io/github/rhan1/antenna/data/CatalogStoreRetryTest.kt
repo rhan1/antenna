@@ -31,7 +31,7 @@ class CatalogStoreRetryTest {
 
         offline = false
         store.refresh()
-        assertEquals("All eleven catalog resources must be retried", 12, requests)
+        assertEquals("All ten catalog resources must be retried", 11, requests)
         assertFalse("A recovered download must save the catalog", store.needsRefresh())
     }
 }

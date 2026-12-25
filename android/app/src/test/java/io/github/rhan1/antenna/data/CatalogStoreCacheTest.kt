@@ -35,17 +35,24 @@ class CatalogStoreCacheTest {
     }.build()
     private val binary get() = File(temporary.root, "built-v2.bin")
 
+    @Test fun dailyCatalogSkipsTheGuideDirectory() = runBlocking {
+        CatalogStore(temporary.root, client).refresh()
+        assertTrue(File(temporary.root, "channels.source.json").isFile)
+        assertFalse(File(temporary.root, "guides.source.json").exists())
+        assertEquals(10, requests)
+    }
+
     @Test fun warmLaunchUsesCompleteBuiltSnapshotWithoutSourceFilesOrNetwork() = runBlocking {
         val original = CatalogStore(temporary.root, client).refresh()
         assertTrue(original.catalog.channels.any { it.id == "CNN.us@SD" })
-        assertEquals(11, requests)
+        assertEquals(10, requests)
         temporary.root.listFiles()!!.filter { it.name.endsWith(".source.json") }.forEach { it.delete() }
         offline = true
         val warm = CatalogStore(temporary.root, client)
         assertEquals(original, warm.loadCached())
         assertFalse(warm.needsRefresh())
         assertEquals(original, warm.refresh())
-        assertEquals("No raw downloads or builders are needed on a warm launch", 11, requests)
+        assertEquals("No raw downloads or builders are needed on a warm launch", 10, requests)
     }
 
     @Test fun corruptSnapshotBypassesBackoffAndRebuilds() = runBlocking {
@@ -55,7 +62,7 @@ class CatalogStoreCacheTest {
         assertNull(next.loadCached())
         assertTrue(next.needsRefresh())
         next.refresh()
-        assertEquals(22, requests)
+        assertEquals(20, requests)
         assertNotNull(CatalogStore(temporary.root, client).loadCached())
     }
 
@@ -65,7 +72,7 @@ class CatalogStoreCacheTest {
         val next = CatalogStore(temporary.root, client)
         assertTrue(next.needsRefresh())
         next.refresh()
-        assertEquals(22, requests)
+        assertEquals(20, requests)
     }
 
     @Test fun staleSnapshotRefreshesAndFailedRefreshIsLimitedToOncePerDay() = runBlocking {
@@ -78,9 +85,9 @@ class CatalogStoreCacheTest {
         val next = CatalogStore(temporary.root, client)
         assertTrue(next.needsRefresh())
         assertTrue(runCatching { next.refresh() }.exceptionOrNull() is UnknownHostException)
-        assertEquals(12, requests)
+        assertEquals(11, requests)
         assertEquals(stale, CatalogStore(temporary.root, client).refresh())
-        assertEquals(12, requests)
+        assertEquals(11, requests)
     }
 
     @Test fun successfulDailyRefreshReplacesTheSnapshotOnce() = runBlocking {
@@ -92,11 +99,11 @@ class CatalogStoreCacheTest {
         val next = CatalogStore(temporary.root, client)
         val refreshed = next.refresh()
         assertTrue(refreshed.catalog.fetchedAtMillis!! > old)
-        assertEquals(22, requests)
+        assertEquals(20, requests)
         val warm = CatalogStore(temporary.root, client)
         assertEquals(refreshed, warm.loadCached())
         assertEquals(refreshed, warm.refresh())
-        assertEquals(22, requests)
+        assertEquals(20, requests)
     }
 
     @Test fun legacyBuiltJsonMigratesOnceWithoutResettingFreshness() {

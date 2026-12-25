@@ -69,11 +69,13 @@ import io.github.rhan1.antenna.core.qualityEmptyText
 import io.github.rhan1.antenna.core.guide.GuideProgram
 import io.github.rhan1.antenna.core.guide.GuideSchedule
 import io.github.rhan1.antenna.data.AntennaRepository
+import io.github.rhan1.antenna.data.CatalogStore
 import io.github.rhan1.antenna.data.FilterOption
 import io.github.rhan1.antenna.player.setImmersive
 import io.github.rhan1.antenna.ui.channelCountry
 import io.github.rhan1.antenna.ui.AntennaViewModel
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.delay
@@ -132,7 +134,11 @@ fun AntennaApp(model: AntennaViewModel, activity: Activity) {
         repository.availability.setGuideShown(!fullScreen && !wallOpen)
         onStopOrDispose { repository.availability.setGuideShown(false) }
     }
-    LifecycleStartEffect(repository) { onStopOrDispose { repository.availability.flush() } }
+    val scope = rememberCoroutineScope()
+    LifecycleStartEffect(repository) {
+        repository.guideVisibility(true, scope)
+        onStopOrDispose { repository.guideVisibility(false, scope) }
+    }
     var showSwipeHint by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(fullScreen) {
         showSwipeHint = fullScreen && !model.prefs.fullScreenSwipeHintShown
@@ -342,6 +348,14 @@ private fun HeaderButton(
                 }
             }
         }
+    }
+}
+
+internal fun AntennaRepository.guideVisibility(started: Boolean, scope: CoroutineScope, now: Long = System.currentTimeMillis()) {
+    if (!started) {
+        availability.flush()
+    } else if (!loading.value && now - (catalog.value.fetchedAtMillis ?: 0L) >= CatalogStore.REFRESH_MILLIS) {
+        scope.launch { start() }
     }
 }
 

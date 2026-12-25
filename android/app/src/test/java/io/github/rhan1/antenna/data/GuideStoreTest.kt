@@ -128,6 +128,50 @@ class GuideStoreTest {
         assertEquals("disk file must not be overwritten with empty guide", listOf("Good Show"), afterRestart.map { it.title })
     }
 
+    private fun directory(folder: String) =
+        """[{"site":"i.mjh.nz","site_id":"$folder/channel#GBBA3300033C2"}]""".toByteArray()
+
+    @Test fun folderSurvivesRestartAndIsRelearnedOnlyAfterFailure() = runBlocking {
+        var folder = "first"
+        val http = client { path ->
+            when {
+                path == "/api/guides.json" -> 200 to directory(folder)
+                path.startsWith("/$folder/") -> 200 to xmlFor("ch1", folder).toByteArray()
+                else -> 404 to ByteArray(0)
+            }
+        }
+        assertEquals("first", store(http).programs("SG", "ch1").single().title)
+        clock += GuideStore.REFRESH * 2
+        assertEquals("first", store(http).programs("SU", "ch1").single().title)
+        assertEquals(listOf("/api/guides.json", "/first/gb.xml.gz", "/first/us.xml.gz"), requests)
+        folder = "second"
+        assertEquals("second", store(http).programs("imjh-samsungtvplus-ca", "ch1").single().title)
+        assertEquals(listOf("/first/ca.xml.gz", "/api/guides.json", "/second/ca.xml.gz"), requests.takeLast(3))
+        assertEquals("second", store(http).programs("imjh-samsungtvplus-de", "ch1").single().title)
+        assertEquals(2, requests.count { it == "/api/guides.json" })
+        assertFalse(File(root, "catalog/guides.source.json").exists())
+    }
+
+    @Test fun failedFirstGuideDoesNotFetchTheSameDirectoryTwice() = runBlocking {
+        val http = client { path ->
+            if (path == "/api/guides.json") 200 to directory("current") else 503 to ByteArray(0)
+        }
+        assertTrue(store(http).programs("SG", "ch1").isEmpty())
+        assertEquals(listOf("/api/guides.json", "/current/gb.xml.gz"), requests)
+    }
+
+    @Test fun upgradesOldDirectoryWithoutRedownloadingIt() = runBlocking {
+        File(root, "catalog/guides.source.json").apply {
+            parentFile!!.mkdirs()
+            writeBytes(directory("legacy"))
+            assertTrue(setLastModified(clock - GuideStore.REFRESH))
+        }
+        val http = client { 200 to xmlFor("ch1", "Saved").toByteArray() }
+        assertEquals("Saved", store(http).programs("SG", "ch1").singleOrNull()?.title)
+        assertEquals("Saved", store(http).programs("SU", "ch1").singleOrNull()?.title)
+        assertEquals(listOf("/legacy/gb.xml.gz", "/legacy/us.xml.gz"), requests)
+    }
+
     @Test fun savedGuideIsVisibleWhileOneRefreshRunsPerCountry() = runBlocking {
         clock = java.time.Instant.parse("2026-01-01T00:10:00Z").toEpochMilli()
         val started = CountDownLatch(2)
