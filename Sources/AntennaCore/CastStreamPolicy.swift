@@ -2,16 +2,9 @@ import Foundation
 
 /// Pure stream-selection policy for AVPlayer-backed casting (AirPlay / Chromecast).
 public enum CastStreamPolicy {
-    private static let incompatibleMarkers = [
-        "hevc",
-        "h265",
-        "h.265",
-        "hev1",
-        "hvc1",
-        "2160",
-        "4k",
-        "uhd",
-    ]
+    /// 4K and HEVC marks as whole words: "4k" in a random token or "uhd" in "TeluguHD" says nothing.
+    private static let incompatibleMark =
+        #"(?<![a-z0-9])((hevc|uhd|4k|(\d+x)?2160p)\d*|(\d+x)?2160|h\.?265|hev1|hvc1)(?![a-z0-9])"#
 
     /// Returns the highest-quality AV-compatible HLS stream provided by `channel`,
     /// preserving the original `StreamSource` and breaking ties stably by input order.
@@ -37,9 +30,6 @@ public enum CastStreamPolicy {
         if let quality = stream.quality { fields.append(quality) }
         if let title = stream.title { fields.append(title) }
         if let labels = stream.labels { fields.append(contentsOf: labels) }
-        return fields.contains { field in
-            let lowered = field.lowercased()
-            return incompatibleMarkers.contains { lowered.contains($0) }
-        }
+        return fields.contains { $0.range(of: incompatibleMark, options: [.regularExpression, .caseInsensitive]) != nil }
     }
 }
