@@ -12,7 +12,7 @@ private final class SettingsWindow: NSWindow {
 /// Retain one controller in AppDelegate. The callback fires only after a successful persisted change.
 @MainActor final class SettingsWindowController: NSWindowController {
     let store: RegionSettingsStore
-    private let model: SettingsRegionsModel
+    let model: SettingsRegionsModel
 
     convenience init(dataDirectory: URL, onChange: @escaping (RegionSettingsStore) -> Void) throws {
         let store = try RegionSettingsStore(dataDirectory: dataDirectory, onChange: onChange)
@@ -33,7 +33,8 @@ private final class SettingsWindow: NSWindow {
     }
     required init?(coder: NSCoder) { nil }
     override func showWindow(_ sender: Any?) {
-        if !model.isTestIsolated { model.reload() }
+        let alreadyOpen = window?.isVisible == true || window?.isMiniaturized == true
+        if !model.isTestIsolated && !alreadyOpen { model.reload() }
         if Offscreen.isOn { window?.orderFrontRegardless() } else {
             super.showWindow(sender)
             window?.makeKeyAndOrderFront(sender)
@@ -103,7 +104,7 @@ private final class SettingsWindow: NSWindow {
     }
 }
 
-@MainActor private final class SettingsRegionsModel: ObservableObject {
+@MainActor final class SettingsRegionsModel: ObservableObject {
     struct Draft { var username = ""; var password = "" }
     let store: RegionSettingsStore
     private let fakeProviderTests: Bool
