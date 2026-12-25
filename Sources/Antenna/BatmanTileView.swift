@@ -80,6 +80,8 @@ final class BatmanTileView: NSView, AVPlayerItemLegibleOutputPushDelegate {
     private var timeObserver: NSKeyValueObservation?
     private var notifications: [NSObjectProtocol] = []
     var onClick: ((Int, Int) -> Void)?
+    var onMuteToggle: ((Int) -> Void)?
+    var onSecondClickDown: ((Int) -> Void)?
     var onStall: ((Int) -> Void)?
     var onCaptionAvailabilityChanged: ((Int) -> Void)?
     var contextMenu: (() -> NSMenu)?
@@ -116,7 +118,8 @@ final class BatmanTileView: NSView, AVPlayerItemLegibleOutputPushDelegate {
         muteButton.muted = true
         muteButton.onToggle = { [weak self] in
             guard let self else { return }
-            self.onClick?(self.index, 1)
+            if let onMuteToggle = self.onMuteToggle { onMuteToggle(self.index) }
+            else { self.onClick?(self.index, 1) }
         }
         addSubview(muteButton)
         configurePill(captionPill, opacity: 0.6)
@@ -224,7 +227,10 @@ final class BatmanTileView: NSView, AVPlayerItemLegibleOutputPushDelegate {
         hoverPill.isHidden = !(pointerInside || forcedHover) || channel == nil
         muteButton.isHidden = !(pointerInside || forcedHover) || channel == nil
     }
-    override func mouseDown(with event: NSEvent) { window?.makeFirstResponder(superview) }
+    override func mouseDown(with event: NSEvent) {
+        window?.makeFirstResponder(superview)
+        if event.clickCount >= 2 { onSecondClickDown?(index) }
+    }
     override func mouseUp(with event: NSEvent) {
         guard bounds.contains(convert(event.locationInWindow, from: nil)), event.clickCount == 1 || event.clickCount == 2 else { return }
         onClick?(index, event.clickCount)

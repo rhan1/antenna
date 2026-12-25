@@ -770,8 +770,10 @@ final class BatmanWallAppTests: XCTestCase {
         var onText: ((String) -> Void)?
         var transcript: [String] = []
         var diagnostics: [String: Any] = [:]
-        func start(player: AVPlayer, item: AVPlayerItem, silenceOutput: Bool) async throws {}
-        func stop() {}
+        var startCount = 0
+        var stopCount = 0
+        func start(player: AVPlayer, item: AVPlayerItem, silenceOutput: Bool) async throws { startCount += 1 }
+        func stop() { stopCount += 1 }
     }
 
     private func directory(_ languages: [String: [String]]) -> DirectoryData {
@@ -839,18 +841,19 @@ final class BatmanWallAppTests: XCTestCase {
 
     func testLeavingALargeTileKeepsItsSound() async throws {
         Offscreen.size = CGSize(width: 600, height: 400)
-        let (_, ctrl, _) = makeController(channels: defaultCatalog())
+        let (_, ctrl, _) = makeController(channels: defaultCatalog(), useFakeClock: true)
         ctrl.enter()
         let ready = await waitUntil(15) { ctrl.tiles.count == 4 && ctrl.tiles.allSatisfy { $0.channel != nil } }
         XCTAssertTrue(ready)
         func doubleClick(_ index: Int) { ctrl.tiles[index].onClick?(index, 1); ctrl.tiles[index].onClick?(index, 2) }
+        func singleClick(_ index: Int) { ctrl.tiles[index].onClick?(index, 1); sandbox.clock.advance(by: NSEvent.doubleClickInterval + 0.05) }
         let escape = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
             windowNumber: 0, context: nil, characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53))
 
         doubleClick(1)
         XCTAssertEqual(ctrl.enlargedIndex, 1)
         XCTAssertEqual(ctrl.audibleIndex, 1)
-        ctrl.tiles[1].onClick?(1, 1)
+        singleClick(1)
         XCTAssertNil(ctrl.audibleIndex)
         XCTAssertEqual(ctrl.window?.handleKey?(escape), true)
         XCTAssertNil(ctrl.enlargedIndex)
@@ -862,7 +865,7 @@ final class BatmanWallAppTests: XCTestCase {
         XCTAssertNil(ctrl.enlargedIndex)
         XCTAssertEqual(ctrl.audibleIndex, 1)
         doubleClick(1)
-        ctrl.tiles[1].onClick?(1, 1)
+        singleClick(1)
         doubleClick(1)
         XCTAssertNil(ctrl.enlargedIndex)
         XCTAssertNil(ctrl.audibleIndex, "a double-click back turns the sound of a muted tile on")
@@ -926,5 +929,100 @@ final class BatmanWallAppTests: XCTestCase {
         XCTAssertTrue(ctrl.isActive)
         await switchTo(.current)
         XCTAssertEqual(window.level, raised, "back in Antenna the wall covers the screen again")
+    }
+
+    func testDoubleClickOnHeardTileKeepsSoundAndCaptionsRunning() async throws {
+        Offscreen.size = CGSize(width: 600, height: 400)
+        let (model, ctrl, _) = makeController(channels: defaultCatalog(), useFakeClock: true)
+        var transcribers: [CapturedTranscriber] = []
+        ctrl.makeTranscriber = { _ in
+            let t = CapturedTranscriber()
+            transcribers.append(t)
+            return t
+        }
+        model.prefs.batmanCaptions = true
+        ctrl.enter()
+        let ready = await waitUntil(15) {
+            ctrl.tiles.count == 4 && ctrl.tiles.allSatisfy { $0.isPlaying && $0.legibleResolved }
+        }
+        XCTAssertTrue(ready)
+
+        // Single-click a silent small tile: turns on sound right away.
+        ctrl.tiles[1].onClick?(1, 1)
+        XCTAssertEqual(ctrl.audibleIndex, 1)
+        let started = await waitUntil(5) { ctrl.transcribingIndex == 1 && transcribers.first?.startCount == 1 }
+        XCTAssertTrue(started)
+        let transcriber = try XCTUnwrap(transcribers.first)
+        transcriber.onText?("Live headline")
+        let step = min(0.1, NSEvent.doubleClickInterval / 2)
+        let pastDoubleClick = NSEvent.doubleClickInterval + 0.05
+
+        // Double-click to enlarge the heard tile: never mutes or stops live captions in between.
+        ctrl.tiles[1].onClick?(1, 1)
+        XCTAssertEqual(ctrl.audibleIndex, 1, "first click of a double-click muted the heard tile")
+        XCTAssertEqual(transcriber.stopCount, 0, "first click of a double-click stopped live captions")
+        sandbox.clock.advance(by: step)
+        ctrl.tiles[1].onClick?(1, 2)
+        XCTAssertEqual(ctrl.enlargedIndex, 1)
+        XCTAssertEqual(ctrl.audibleIndex, 1)
+        XCTAssertEqual(transcriber.stopCount, 0, "enlarging stopped live captions")
+        XCTAssertEqual(transcriber.startCount, 1, "enlarging restarted live captions")
+        XCTAssertEqual(transcribers.count, 1)
+        sandbox.clock.advance(by: pastDoubleClick)
+        XCTAssertEqual(ctrl.audibleIndex, 1, "cancelled first click muted the tile late")
+        XCTAssertEqual(transcriber.stopCount, 0)
+
+        // Double-click back from the enlarged heard tile: still never mutes or stops captions.
+        ctrl.tiles[1].onClick?(1, 1)
+        XCTAssertEqual(ctrl.audibleIndex, 1, "first click of double-click out muted the heard tile")
+        XCTAssertEqual(transcriber.stopCount, 0)
+        sandbox.clock.advance(by: step)
+        ctrl.tiles[1].onClick?(1, 2)
+        XCTAssertNil(ctrl.enlargedIndex)
+        XCTAssertEqual(ctrl.audibleIndex, 1)
+        XCTAssertEqual(transcriber.stopCount, 0)
+        XCTAssertEqual(transcriber.startCount, 1)
+        sandbox.clock.advance(by: pastDoubleClick)
+        XCTAssertEqual(ctrl.audibleIndex, 1)
+
+        // A real single-click on the heard tile mutes once the double-click window passes.
+        ctrl.tiles[1].onClick?(1, 1)
+        XCTAssertEqual(ctrl.audibleIndex, 1)
+        sandbox.clock.advance(by: pastDoubleClick)
+        XCTAssertNil(ctrl.audibleIndex)
+        XCTAssertEqual(transcriber.stopCount, 1)
+
+        // Double-click back from an enlarged muted tile never flashes sound on in between.
+        ctrl.toggleEnlarge(1)
+        ctrl.toggleAudible(1)
+        XCTAssertEqual(ctrl.enlargedIndex, 1)
+        XCTAssertNil(ctrl.audibleIndex)
+        ctrl.tiles[1].onClick?(1, 1)
+        XCTAssertNil(ctrl.audibleIndex, "first click of double-click out unmuted a muted tile")
+        sandbox.clock.advance(by: step)
+        ctrl.tiles[1].onClick?(1, 2)
+        XCTAssertNil(ctrl.enlargedIndex)
+        XCTAssertNil(ctrl.audibleIndex)
+        sandbox.clock.advance(by: pastDoubleClick)
+        XCTAssertNil(ctrl.audibleIndex)
+
+        // Real mouse events: holding the second press past the double-click window never fires the pending mute.
+        let tile = ctrl.tiles[1]
+        let window = try XCTUnwrap(ctrl.window)
+        let center = tile.convert(NSPoint(x: tile.bounds.midX, y: tile.bounds.midY), to: nil)
+        func mouse(_ type: NSEvent.EventType, clicks: Int) throws -> NSEvent {
+            try XCTUnwrap(NSEvent.mouseEvent(with: type, location: center, modifierFlags: [], timestamp: 0,
+                windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: clicks, pressure: 1))
+        }
+        ctrl.focus(1)
+        tile.mouseDown(with: try mouse(.leftMouseDown, clicks: 1))
+        tile.mouseUp(with: try mouse(.leftMouseUp, clicks: 1))
+        XCTAssertEqual(ctrl.audibleIndex, 1)
+        tile.mouseDown(with: try mouse(.leftMouseDown, clicks: 2))
+        sandbox.clock.advance(by: pastDoubleClick)
+        XCTAssertEqual(ctrl.audibleIndex, 1, "holding the second press must not mute the tile")
+        tile.mouseUp(with: try mouse(.leftMouseUp, clicks: 2))
+        XCTAssertEqual(ctrl.enlargedIndex, 1)
+        XCTAssertEqual(ctrl.audibleIndex, 1)
     }
 }

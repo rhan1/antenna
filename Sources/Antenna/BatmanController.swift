@@ -98,6 +98,7 @@ final class BatmanController: NSObject {
     var isNetworkAvailable: Bool { networkAvailable && !isSleeping }
     private var networkReloadWork: DispatchWorkItem?
     private var emptyTileRetryWork: DispatchWorkItem?
+    private var pendingClick: DispatchWorkItem?
     private var lastNetworkReloadAt: TimeInterval?
     static let emptyTileRetryDelay: TimeInterval = 5
     private var sleepObserver: NSObjectProtocol?
@@ -316,6 +317,7 @@ final class BatmanController: NSObject {
         resolutionTask?.cancel(); resolutionTask = nil
         emptyTileRetryWork?.cancel(); emptyTileRetryWork = nil
         networkReloadWork?.cancel(); networkReloadWork = nil
+        cancelPendingClick()
         replacementTasks.values.forEach { $0.cancel() }; replacementTasks = [:]
         governorTimer?.invalidate(); governorTimer = nil
         replacementSwitcher?.close(); replacementSwitcher = nil
@@ -378,10 +380,13 @@ final class BatmanController: NSObject {
             tile.isNetworkAvailable = { [weak self] in self?.isNetworkAvailable ?? true }
             tile.forcedHover = options.isSelfTest && options.batmanHover == index
             tile.onClick = { [weak self] index, count in
-                guard let self else { return }
-                // The first click of a double-click back already switched the sound: switch it back.
-                if count != 2 || self.enlargedIndex == index { self.toggleAudible(index) }
-                if count == 2 { self.toggleEnlarge(index) }
+                self?.handleTileClick(index, count: count)
+            }
+            tile.onMuteToggle = { [weak self] index in
+                self?.toggleAudible(index)
+            }
+            tile.onSecondClickDown = { [weak self] _ in
+                self?.cancelPendingClick()
             }
             tile.onStall = { [weak self] index in
                 guard let self else { return }
@@ -690,13 +695,43 @@ final class BatmanController: NSObject {
         for index in indices where tiles.indices.contains(index) { tiles[index].peakBitrate = cap(for: index) }
     }
 
+    private func cancelPendingClick() {
+        pendingClick?.cancel()
+        pendingClick = nil
+    }
+
+    private func handleTileClick(_ index: Int, count: Int) {
+        cancelPendingClick()
+        guard tiles.indices.contains(index) else { return }
+        if count == 2 {
+            toggleEnlarge(index)
+            return
+        }
+        if audibleIndex == index || enlargedIndex == index {
+            let session = sessionGeneration
+            let work = DispatchWorkItem { [weak self] in
+                MainActor.assumeIsolated {
+                    guard let self, self.isActive, self.sessionGeneration == session else { return }
+                    self.pendingClick = nil
+                    self.toggleAudible(index)
+                }
+            }
+            pendingClick = work
+            runLater(NSEvent.doubleClickInterval, work)
+        } else {
+            toggleAudible(index)
+        }
+    }
+
     func toggleAudible(_ index: Int) {
+        cancelPendingClick()
         guard tiles.indices.contains(index) else { return }
         governor.noteFocus(index, at: Date())
         setAudible(audibleIndex == index ? nil : index)
     }
 
     func focus(_ index: Int) {
+        cancelPendingClick()
         guard tiles.indices.contains(index) else { return }
         governor.noteFocus(index, at: Date())
         setAudible(index)
@@ -726,6 +761,7 @@ final class BatmanController: NSObject {
     }
 
     func toggleEnlarge(_ index: Int) {
+        cancelPendingClick()
         guard tiles.indices.contains(index) else { return }
         if enlargedIndex == index { enlargedIndex = nil }
         else { focus(index); enlargedIndex = index }
