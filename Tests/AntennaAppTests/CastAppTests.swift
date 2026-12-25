@@ -1,5 +1,7 @@
 import AntennaCore
 import Network
+import SwiftUI
+import Vision
 import XCTest
 @testable import Antenna
 
@@ -298,5 +300,61 @@ final class CastAppTests: XCTestCase {
         let back = await waitUntil(10) { model.playerController.engineName == "mpv" && model.playerController.isPlaying }
         XCTAssertTrue(back, "\(model.playerController.phase)")
         XCTAssertFalse(model.playerController.isActiveEngineMuted, "after Stop the Mac has its sound back")
+    }
+
+    /// What the card in the player says, read from its picture.
+    private func cardText(_ model: AppModel) throws -> String {
+        let host = NSHostingView(rootView: CastStatusView(session: model.casting).background(.black).environment(\.colorScheme, .dark))
+        host.frame = NSRect(x: 0, y: 0, width: 360, height: 100)
+        host.layoutSubtreeIfNeeded()
+        let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+        host.cacheDisplay(in: host.bounds, to: bitmap)
+        if let folder = ProcessInfo.processInfo.environment["ANTENNA_CARD_PICTURES"] {
+            try bitmap.representation(using: .png, properties: [:])?
+                .write(to: URL(fileURLWithPath: folder).appendingPathComponent("card-\(UUID().uuidString).png"))
+        }
+        let request = VNRecognizeTextRequest()
+        request.recognitionLanguages = ["en-US"]
+        try VNImageRequestHandler(cgImage: XCTUnwrap(bitmap.cgImage)).perform([request])
+        return (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: " ")
+    }
+
+    private func checkCard(says text: String, _ model: AppModel, line: UInt = #line) throws {
+        let card = try cardText(model)
+        XCTAssertTrue(card.hasPrefix(text), "the card says: \(card)", line: line)
+    }
+
+    // cast-12
+    func testCardSaysConnectingUntilTheTVPlays() async throws {
+        let model = sandbox.makeModel()
+        tv.tell("hold on")
+        model.play(testChannel("one", server.url("one")))
+        model.casting.cast(to: tv.device)
+        try checkCard(says: "Connecting to Antenna Test TV", model)
+        // The TV has taken the channel and still fills its buffer: its screen is dark.
+        let taken = await waitUntil(15) { tv.count("load_succeeded") == 1 && model.casting.state == "playing" }
+        XCTAssertTrue(taken, "\(model.casting.state) \(model.casting.errors)")
+        try checkCard(says: "Connecting to Antenna Test TV", model)
+
+        tv.tell("hold off")
+        var card = ""
+        for _ in 0..<50 where !card.hasPrefix("Playing on") {
+            try await Task.sleep(nanoseconds: 100_000_000)
+            card = try cardText(model)
+        }
+        XCTAssertTrue(card.hasPrefix("Playing on Antenna Test TV"), card)
+    }
+
+    // cast-12
+    func testCardSaysConnectingWhileTheTVDoesNotAnswer() async throws {
+        let model = sandbox.makeModel()
+        tv.tell("silent on")
+        let silent = await waitUntil(5) { tv.count("control") == 1 }
+        XCTAssertTrue(silent)
+        model.play(testChannel("one", server.url("one")))
+        model.casting.cast(to: tv.device)
+        try await Task.sleep(nanoseconds: 1_000_000_000)
+        try checkCard(says: "Connecting to Antenna Test TV", model)
+        XCTAssertTrue(model.casting.isActive)
     }
 }

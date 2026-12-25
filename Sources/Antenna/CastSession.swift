@@ -9,6 +9,8 @@ final class CastSession: ObservableObject {
     enum Destination { case chromecast(CastDevice), airPlay }
     @Published private(set) var deviceName: String?
     @Published private(set) var state = "idle"
+    /// The TV plays the chosen channel; before that it connects or fills its buffer.
+    @Published private(set) var playsOnTV = false
     @Published private(set) var notice: String?
     /// The cast ended without the Mac being asked: it stays quiet until the user wants the channel here.
     @Published private(set) var stoppedOnTV = false
@@ -32,6 +34,9 @@ final class CastSession: ObservableObject {
     private var versions: [(stream: StreamSource, viaRegion: Bool)] = []
     private var triedHere = Set<URL>()
     private var triedViaRegion = Set<URL>()
+    /// What the TV was last asked to play for the current channel.
+    private var sentURL: URL?
+    private var airPlayPlaying: AnyCancellable?
     private var playedSince: TimeInterval?
     private var playedOnTV = false
     private var suppressCallbacks = false
@@ -44,6 +49,10 @@ final class CastSession: ObservableObject {
         discovery.onChange = { [weak self] devices in self?.devices = devices }
         client.onVolume = { [weak self] volume in self?.tvVolume = volume }
         client.onLoaded = { [weak self] url in self?.loadedURLs.append(url.absoluteString) }
+        client.onPlaying = { [weak self] url in
+            guard let self, url == self.sentURL else { return }
+            self.startedOnTV()
+        }
         client.onState = { [weak self] value in
             guard let self, !self.suppressCallbacks, case .chromecast = self.destination else { return }
             self.state = value
@@ -78,6 +87,11 @@ final class CastSession: ObservableObject {
                 if case .airPlay = self.destination { self.state = "playing"; return }
                 self.begin(.airPlay, name: name)
             } else if case .airPlay = self.destination { self.failed("The AirPlay route ended") }
+        }
+        airPlayPlaying = airPlay.player.publisher(for: \.timeControlStatus).receive(on: DispatchQueue.main).sink { [weak self] _ in
+            guard let self, case .airPlay = self.destination, self.sentURL != nil,
+                  self.airPlay.player.timeControlStatus == .playing else { return }
+            self.startedOnTV()
         }
         airPlay.onError = { [weak self] reason in self?.failed(reason) }
     }
@@ -166,6 +180,8 @@ final class CastSession: ObservableObject {
         let expected = generation
         loadTask?.cancel()
         state = "connecting"
+        playsOnTV = false
+        sentURL = nil
         hasNoVersion = false
         loadTask = Task { [weak self] in
             var lastReason = reason
@@ -202,6 +218,7 @@ final class CastSession: ObservableObject {
         if result.route.route != .direct { triedViaRegion.insert(stream.url) }
         else if !triedHere.insert(stream.url).inserted { return false }
         let media = CastMedia(url: result.url, title: channel.name, imageURL: channel.logoURL)
+        sentURL = result.url
         switch destination {
         case .chromecast(let device):
             // The sender reuses this receiver's live session, or reconnects if
@@ -215,6 +232,11 @@ final class CastSession: ObservableObject {
             state = "playing"
         }
         return true
+    }
+
+    private func startedOnTV() {
+        guard !playsOnTV else { return }
+        playsOnTV = true
     }
 
     private func ranOutOfVersions(_ reason: String?) {
@@ -266,6 +288,8 @@ final class CastSession: ObservableObject {
         deviceName = nil
         tvVolume = nil
         versions = []
+        playsOnTV = false
+        sentURL = nil
         hasNoVersion = false
         playedOnTV = false
         state = "idle"

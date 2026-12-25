@@ -1112,6 +1112,8 @@ class CastReceiverServer:
         self._end_timer: Optional[threading.Timer] = None
         self._connections: dict[int, CastConnection] = {}
         self.refuse_connections = False
+        self.silent = False
+        self.hold_loads = False
 
     def control(self, line: str) -> None:
         """One command of --control: what the owner of the TV or a bad network does."""
@@ -1124,6 +1126,18 @@ class CastReceiverServer:
                 conn.close()
         elif command == "refuse":  # new connections are dropped at once
             self.refuse_connections = value == "on"
+        elif command == "silent":  # new connections are taken and never answered
+            self.silent = value == "on"
+        elif command == "hold":  # a slow start: a loaded stream stays BUFFERING until "hold off"
+            with self._state_lock:
+                self.hold_loads = value == "on"
+                if self.hold_loads or self._running_app is None or self._media_state is None \
+                        or self._media_state.player_state != "BUFFERING":
+                    return
+                transport_id = self._running_app.transport_id
+                self._media_state.player_state = "PLAYING"
+                payload = self._media_status_payload_locked(0)
+            self._broadcast(conns, transport_id, NS_MEDIA, payload)
         elif command == "volume":  # the TV's own remote
             with self._state_lock:
                 self._volume_level = float(value)
@@ -1918,7 +1932,7 @@ class CastReceiverServer:
             self._media_state = MediaPlaybackState(
                 media_session_id=media_session_id,
                 media=media,
-                player_state="PLAYING" if autoplay else "PAUSED",
+                player_state="BUFFERING" if self.hold_loads else "PLAYING" if autoplay else "PAUSED",
                 idle_reason=None,
                 playback_rate=1.0 if autoplay else 0.0,
                 current_time=0.0,
@@ -2409,7 +2423,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--control",
         action="store_true",
-        help="Read commands from stdin, one per line: vanish, refuse on|off, volume LEVEL, home, break-media. "
+        help="Read commands from stdin, one per line: vanish, refuse on|off, silent on|off, hold on|off, volume LEVEL, home, break-media. "
         "The receiver stops when stdin closes.",
     )
     return parser
@@ -2528,6 +2542,10 @@ def main(argv: Optional[list[str]] = None) -> int:
                 tls_sock: Optional[ssl.SSLSocket] = None
                 if receiver_server is not None and receiver_server.refuse_connections:
                     logger.log("connection_refused", peer=str(client_peer))
+                    client_sock.close()
+                    return
+                if receiver_server is not None and receiver_server.silent:
+                    stop_event.wait()
                     client_sock.close()
                     return
                 try:

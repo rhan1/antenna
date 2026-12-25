@@ -125,7 +125,8 @@ struct CastStatusView: View {
             if session.hasNoVersion {
                 caption("This channel has no version a TV can play")
             } else if let name = session.deviceName {
-                caption("Playing on \(name)").lineLimit(1)
+                if session.playsOnTV { caption("Playing on \(name)").lineLimit(1) }
+                else { caption("Connecting to \(name)…") }
                 Button("Stop") { session.stop() }.controlSize(.small)
             } else if let notice = session.notice {
                 caption(notice)

@@ -14,6 +14,8 @@ public final class CastClient {
     public var onState: ((String) -> Void)?
     public var onError: ((String) -> Void)?
     public var onLoaded: ((URL) -> Void)?
+    /// The TV plays the media it had accepted; until then its screen can still be dark.
+    public var onPlaying: ((URL) -> Void)?
     public var onVolume: ((CastVolume) -> Void)?
     /// A stream that was playing on the TV failed; the TV stays connected.
     public var onStreamFailed: ((String) -> Void)?
@@ -117,6 +119,8 @@ public final class CastClient {
     private static let receiverID = CastCommand.receiverID
     private var session: Session?
     private var state: State = .stopped
+    /// Accepted by the TV, but not yet reported as playing.
+    private var accepted: URL?
     private var volume: CastVolume?
     /// While our own change is on its way, the TV still reports the level from before.
     private var volumeRequestID: Int?
@@ -516,6 +520,7 @@ public final class CastClient {
                     }
                 }
                 if let item = items.first(where: { $0.mediaSessionId == mediaSessionID }) {
+                    reportPlaying(item)
                     if item.playerState == "IDLE", Self.isStreamFault(item.idleReason) {
                         streamFailed(session, Self.idleFailure(item.idleReason).message)
                     } else if item.playerState == "IDLE" {
@@ -563,7 +568,9 @@ public final class CastClient {
             send(.init(type: "GET_STATUS", requestId: session.nextRequestID(), sessionId: receiver.sessionID,
                        mediaSessionId: item.mediaSessionId), on: .media, to: receiver.transportID, using: session)
             publish(.playing)
+            accepted = pending.media.url
             if self.session === session { onLoaded?(pending.media.url) }
+            if self.session === session { reportPlaying(item) }
         case "IDLE":
             // Some receivers (AirScreen on Android) report IDLE with no idleReason right after LOAD,
             // before BUFFERING. Only an IDLE with a reason ends a pending LOAD; the command timeout covers the rest.
@@ -572,6 +579,12 @@ public final class CastClient {
             else { end(session, failure: Self.idleFailure(item.idleReason), stopReceiver: true) }
         default: break
         }
+    }
+
+    private func reportPlaying(_ item: CastMediaStatus.Item) {
+        guard item.playerState == "PLAYING", let url = accepted else { return }
+        accepted = nil
+        onPlaying?(url)
     }
 
     /// The stream itself gave up; any other reason means somebody at the TV ended it.
