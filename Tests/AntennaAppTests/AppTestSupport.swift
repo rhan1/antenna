@@ -178,6 +178,7 @@ final class LoopbackHLS: @unchecked Sendable {
     private var hung: Set<String> = []
     private var truncated: [String: @Sendable () -> Bool] = [:]
     private var refused: [String: Bool] = [:]
+    private var refusedTV: Set<String> = []
     private var replaced: [String: Data] = [:]
     private var heldConnections: [NWConnection] = []
 
@@ -216,6 +217,8 @@ final class LoopbackHLS: @unchecked Sendable {
     var asProxy: ProxyConfig { ProxyConfig(host: "127.0.0.1", port: Int(listener.port!.rawValue)) }
     /// Answer "403 Forbidden" for `name`; with `exceptViaProxy` only to requests that do not come through `asProxy`.
     func setRefuse(_ name: String, exceptViaProxy: Bool = false) { lock.withLock { refused[name] = exceptViaProxy } }
+    /// Answer "403 Forbidden" to direct fetches from the pretend TV (which sends Origin), allowing fetches from the Mac.
+    func setRefuseTV(_ name: String) { _ = lock.withLock { refusedTV.insert(name) } }
     /// Serve `name` as a master playlist that offers the videos of `variants`, in this order.
     func setVariants(_ name: String, _ variants: [String]) {
         let lines = variants.map { "#EXT-X-STREAM-INF:BANDWIDTH=900000,RESOLUTION=320x180\n/\($0)/index.m3u8\n" }
@@ -321,7 +324,9 @@ final class LoopbackHLS: @unchecked Sendable {
                 }
             }
         }
+        let fromTV = lines.dropFirst().contains { $0.lowercased().hasPrefix("origin:") }
         if let exceptViaProxy = lock.withLock({ refused[stream] }), !(exceptViaProxy && viaProxy) { (status, body, extra) = ("403 Forbidden", Data(), "") }
+        if fromTV, lock.withLock({ refusedTV.contains(stream) }) { (status, body, extra) = ("403 Forbidden", Data(), "") }
         let type = name.hasSuffix(".m3u8") ? "application/vnd.apple.mpegurl" : "video/mp4"
         let head = "HTTP/1.1 \(status)\r\nContent-Type: \(type)\r\nContent-Length: \(body.count)\r\nAccept-Ranges: bytes\r\n\(extra)Connection: close\r\n\r\n"
         if let cut = lock.withLock({ truncated[stream] }), cut() { body = body.prefix(body.count / 2) }
