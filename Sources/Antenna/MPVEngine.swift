@@ -272,12 +272,19 @@ private final class MPVEngineCore: @unchecked Sendable {
         queue.async { [self] in
             guard !self.closed else { return }
             self.update = update
-            let timer = DispatchSource.makeTimerSource(queue: self.queue)
-            timer.schedule(deadline: .now(), repeating: .milliseconds(100), leeway: .milliseconds(10))
-            timer.setEventHandler { [weak self] in self?.poll() }
-            self.timer = timer
-            timer.resume()
         }
+    }
+
+    /// Runs from `load` to `stop`; a stopped player must not wake the app.
+    private func startTimer() {
+        guard timer == nil else { return }
+        // Events of the stopped stream say nothing about the next one.
+        while let event = mpv_wait_event(handle, 0), event.pointee.event_id != MPV_EVENT_NONE {}
+        let timer = DispatchSource.makeTimerSource(queue: queue)
+        timer.schedule(deadline: .now(), repeating: .milliseconds(100), leeway: .milliseconds(10))
+        timer.setEventHandler { [weak self] in self?.poll() }
+        self.timer = timer
+        timer.resume()
     }
 
     func load(_ source: StreamSource, resolvedURL: URL? = nil) {
@@ -296,6 +303,7 @@ private final class MPVEngineCore: @unchecked Sendable {
             self.zeroPosSince = nil
             self.awaitingStart = true
             self.currentEntry = nil
+            self.startTimer()
             self.publish()
 
             if let resolvedURL {
@@ -384,6 +392,8 @@ private final class MPVEngineCore: @unchecked Sendable {
     func stop() {
         queue.async {
             guard !self.closed else { return }
+            self.timer?.cancel()
+            self.timer = nil
             self.loadGeneration &+= 1
             self.resolveTask?.cancel()
             self.resolveTask = nil
@@ -508,21 +518,23 @@ private final class MPVEngineCore: @unchecked Sendable {
             if mpv_get_property(handle, "paused-for-cache", MPV_FORMAT_FLAG, &paused) >= 0 {
                 value.state = paused == 0 ? .playing : .stalled
             }
-            value.hardwareDecoder = string("hwdec-current")
-            value.audioOutput = string("current-ao")
-            value.videoSync = string("video-sync")
-            for (key, property) in [
-                ("droppedFrames", "frame-drop-count"), ("delayedFrames", "vo-delayed-frame-count"),
-                ("decoderDroppedFrames", "decoder-frame-drop-count"), ("avsync", "avsync"),
-                ("mistimedFrames", "mistimed-frame-count"), ("cacheSeconds", "demuxer-cache-duration"),
-                ("cacheSpeed", "cache-speed"),
-                ("estimatedFps", "estimated-vf-fps"), ("containerFps", "container-fps"),
-                ("displayFps", "display-fps"), ("audioBuffer", "audio-buffer"),
-                ("speedCorrection", "audio-speed-correction"),
-            ] {
-                if let measurement = number(property), measurement.isFinite { value.numericStats[key] = measurement }
+            if selfTest {
+                value.hardwareDecoder = string("hwdec-current")
+                value.audioOutput = string("current-ao")
+                value.videoSync = string("video-sync")
+                for (key, property) in [
+                    ("droppedFrames", "frame-drop-count"), ("delayedFrames", "vo-delayed-frame-count"),
+                    ("decoderDroppedFrames", "decoder-frame-drop-count"), ("avsync", "avsync"),
+                    ("mistimedFrames", "mistimed-frame-count"), ("cacheSeconds", "demuxer-cache-duration"),
+                    ("cacheSpeed", "cache-speed"),
+                    ("estimatedFps", "estimated-vf-fps"), ("containerFps", "container-fps"),
+                    ("displayFps", "display-fps"), ("audioBuffer", "audio-buffer"),
+                    ("speedCorrection", "audio-speed-correction"),
+                ] {
+                    if let measurement = number(property), measurement.isFinite { value.numericStats[key] = measurement }
+                }
+                if let track = string("aid") { value.numericStats["audioTracksSelected"] = track == "no" ? 0 : 1 }
             }
-            if let track = string("aid") { value.numericStats["audioTracksSelected"] = track == "no" ? 0 : 1 }
             value.numericStats["mute"] = string("mute") == "yes" ? 1 : 0
             value.numericStats["volume"] = number("volume")
         }

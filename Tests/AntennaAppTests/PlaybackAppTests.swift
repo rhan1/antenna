@@ -643,6 +643,43 @@ final class PlaybackAppTests: XCTestCase {
         XCTAssertEqual(Set(engines), ["av"], "a lost connection says nothing about the right player")
     }
 
+    // playback-24
+    func testSecondPlayerRestsWhileANormalChannelPlays() async throws {
+        try XCTSkipUnless(MPVEngine.isAvailable, "this build has no second player")
+        let player = sandbox.makeModel().playerController
+        let fourK = twoQualities("tv")
+        await watch(fourK, on: player)
+        await watch(testChannel("news", server.url("news")), on: player)
+        let engine = try XCTUnwrap(player.mpvEngine)
+        try await Task.sleep(nanoseconds: 500_000_000)
+        var ticks = 0
+        engine.onUpdate = { _ in ticks += 1 }
+        try await Task.sleep(nanoseconds: 1_000_000_000)
+        XCTAssertEqual(ticks, 0, "the 4K player must not wake the app while it is stopped")
+        XCTAssertEqual(engine.snapshot.state, .stopped)
+
+        // The next 4K channel ticks again, also right after a stop.
+        await watch(fourK, on: player)
+        player.stop()
+        await watch(fourK, on: player)
+        XCTAssertTrue(player.mpvEngine === engine)
+        let before = player.secondsAdvanced
+        let advanced = await waitUntil(5) { player.secondsAdvanced > before + 0.5 }
+        XCTAssertTrue(advanced, "\(engine.snapshot)")
+    }
+
+    func testSecondPlayerReadsTestStatisticsOnlyInSelfTests() async throws {
+        try XCTSkipUnless(MPVEngine.isAvailable, "this build has no second player")
+        for selfTest in [true, false] {
+            let engine = try MPVEngine(muted: true, volume: 0, selfTest: selfTest)
+            defer { engine.shutdown() }
+            engine.load(StreamSource(url: server.fourKURL("tv"), quality: "2160p"))
+            let playing = await waitUntil(10) { engine.snapshot.secondsAdvanced > 0.5 }
+            XCTAssertTrue(playing, "\(engine.snapshot)")
+            XCTAssertEqual(engine.snapshot.numericStats["containerFps"] != nil, selfTest)
+        }
+    }
+
     // tests-5
     func test4KStreamNoPlayerDecodesMovesOnAtOnce() async throws {
         try XCTSkipUnless(MPVEngine.isAvailable, "this build has no second player")
