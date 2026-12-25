@@ -118,6 +118,7 @@ public enum BatmanLineup {
             if let id = validOverrides[index] {
                 let language = entries.first(where: { $0.id == id })?.language ?? languageFor(id) ?? ""
                 slots.append(BatmanSlot(index: index, id: id, region: regionFor(id) ?? "Custom", language: language, isOverride: true))
+                regionIndex = (regionIndex + 1) % regions.count
                 continue
             }
             var found: BatmanLineupEntry?

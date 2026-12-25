@@ -1,0 +1,222 @@
+{
+  "cases": [
+    {
+      "name": "replace France with off-wall channel keeps all 19 other tiles and Australia",
+      "count": 20,
+      "overrides": {
+        "4": "CustomNews.xx@SD"
+      },
+      "failed": [],
+      "unplayable": [],
+      "expectedIDs": [
+        "CNNInternational.us@NorthAmerica",
+        "ImagenTV.mx@SD",
+        "RecordNews.br@SD",
+        "BBCNews.uk@NorthAmerica",
+        "CustomNews.xx@SD",
+        "tagesschau24.de@SD",
+        "RT.ru@HD",
+        "Channel24.ua@SD",
+        "AlJazeera.qa@Arabic",
+        "AlEkhbariya.sa@SD",
+        "i24NEWSEnglishWorld.il@SD",
+        "TRTHaber.tr@SD",
+        "PressTV.ir@SD",
+        "LN24SA.za@SD",
+        "AlGhadTV.eg@SD",
+        "CGTN.cn@SD",
+        "NHKWorldJapan.jp@HD",
+        "IndiaToday.in@SD",
+        "CNAInternational.sg@SD",
+        "ABCNews.au@Sydney"
+      ]
+    },
+    {
+      "name": "replace United States with off-wall channel keeps tiles 1 through 19",
+      "count": 20,
+      "overrides": {
+        "0": "CustomNews.xx@SD"
+      },
+      "failed": [],
+      "unplayable": [],
+      "expectedIDs": [
+        "CustomNews.xx@SD",
+        "ImagenTV.mx@SD",
+        "RecordNews.br@SD",
+        "BBCNews.uk@NorthAmerica",
+        "France24.fr@English",
+        "tagesschau24.de@SD",
+        "RT.ru@HD",
+        "Channel24.ua@SD",
+        "AlJazeera.qa@Arabic",
+        "AlEkhbariya.sa@SD",
+        "i24NEWSEnglishWorld.il@SD",
+        "TRTHaber.tr@SD",
+        "PressTV.ir@SD",
+        "LN24SA.za@SD",
+        "AlGhadTV.eg@SD",
+        "CGTN.cn@SD",
+        "NHKWorldJapan.jp@HD",
+        "IndiaToday.in@SD",
+        "CNAInternational.sg@SD",
+        "ABCNews.au@Sydney"
+      ]
+    },
+    {
+      "name": "session replacement France24 to Franceinfo keeps neighbors and excludes dead France24",
+      "count": 20,
+      "overrides": {
+        "4": "Franceinfo.fr@SD"
+      },
+      "failed": [
+        "France24.fr@English"
+      ],
+      "unplayable": [],
+      "expectedIDs": [
+        "CNNInternational.us@NorthAmerica",
+        "ImagenTV.mx@SD",
+        "RecordNews.br@SD",
+        "BBCNews.uk@NorthAmerica",
+        "Franceinfo.fr@SD",
+        "tagesschau24.de@SD",
+        "RT.ru@HD",
+        "Channel24.ua@SD",
+        "AlJazeera.qa@Arabic",
+        "AlEkhbariya.sa@SD",
+        "i24NEWSEnglishWorld.il@SD",
+        "TRTHaber.tr@SD",
+        "PressTV.ir@SD",
+        "LN24SA.za@SD",
+        "AlGhadTV.eg@SD",
+        "CGTN.cn@SD",
+        "NHKWorldJapan.jp@HD",
+        "IndiaToday.in@SD",
+        "CNAInternational.sg@SD",
+        "ABCNews.au@Sydney"
+      ]
+    },
+    {
+      "name": "single-channel country replaced with spare keeps following countries in place",
+      "count": 20,
+      "overrides": {
+        "7": "ArirangTV.kr@HD"
+      },
+      "failed": [
+        "Channel24.ua@SD"
+      ],
+      "unplayable": [],
+      "expectedIDs": [
+        "CNNInternational.us@NorthAmerica",
+        "ImagenTV.mx@SD",
+        "RecordNews.br@SD",
+        "BBCNews.uk@NorthAmerica",
+        "France24.fr@English",
+        "tagesschau24.de@SD",
+        "RT.ru@HD",
+        "ArirangTV.kr@HD",
+        "AlJazeera.qa@Arabic",
+        "AlEkhbariya.sa@SD",
+        "i24NEWSEnglishWorld.il@SD",
+        "TRTHaber.tr@SD",
+        "PressTV.ir@SD",
+        "LN24SA.za@SD",
+        "AlGhadTV.eg@SD",
+        "CGTN.cn@SD",
+        "NHKWorldJapan.jp@HD",
+        "IndiaToday.in@SD",
+        "CNAInternational.sg@SD",
+        "ABCNews.au@Sydney"
+      ]
+    },
+    {
+      "name": "tablet 4x4 wall keeps remaining 14 tiles after two replacements",
+      "count": 16,
+      "overrides": {
+        "0": "CustomA.xx@SD",
+        "4": "CustomB.xx@SD"
+      },
+      "failed": [],
+      "unplayable": [],
+      "expectedIDs": [
+        "CustomA.xx@SD",
+        "ImagenTV.mx@SD",
+        "RecordNews.br@SD",
+        "BBCNews.uk@NorthAmerica",
+        "CustomB.xx@SD",
+        "tagesschau24.de@SD",
+        "RT.ru@HD",
+        "Channel24.ua@SD",
+        "AlJazeera.qa@Arabic",
+        "AlEkhbariya.sa@SD",
+        "i24NEWSEnglishWorld.il@SD",
+        "TRTHaber.tr@SD",
+        "PressTV.ir@SD",
+        "LN24SA.za@SD",
+        "AlGhadTV.eg@SD",
+        "CGTN.cn@SD"
+      ]
+    },
+    {
+      "name": "replacing slot with another country's default falls back only in that country",
+      "count": 20,
+      "overrides": {
+        "0": "tagesschau24.de@SD"
+      },
+      "failed": [],
+      "unplayable": [],
+      "expectedIDs": [
+        "tagesschau24.de@SD",
+        "ImagenTV.mx@SD",
+        "RecordNews.br@SD",
+        "BBCNews.uk@NorthAmerica",
+        "France24.fr@English",
+        "DW.de@English",
+        "RT.ru@HD",
+        "Channel24.ua@SD",
+        "AlJazeera.qa@Arabic",
+        "AlEkhbariya.sa@SD",
+        "i24NEWSEnglishWorld.il@SD",
+        "TRTHaber.tr@SD",
+        "PressTV.ir@SD",
+        "LN24SA.za@SD",
+        "AlGhadTV.eg@SD",
+        "CGTN.cn@SD",
+        "NHKWorldJapan.jp@HD",
+        "IndiaToday.in@SD",
+        "CNAInternational.sg@SD",
+        "ABCNews.au@Sydney"
+      ]
+    },
+    {
+      "name": "failed session channel excluded from lineup without override",
+      "count": 20,
+      "overrides": {},
+      "failed": [
+        "France24.fr@English"
+      ],
+      "unplayable": [],
+      "expectedIDs": [
+        "CNNInternational.us@NorthAmerica",
+        "ImagenTV.mx@SD",
+        "RecordNews.br@SD",
+        "BBCNews.uk@NorthAmerica",
+        "Franceinfo.fr@SD",
+        "tagesschau24.de@SD",
+        "RT.ru@HD",
+        "Channel24.ua@SD",
+        "AlJazeera.qa@Arabic",
+        "AlEkhbariya.sa@SD",
+        "i24NEWSEnglishWorld.il@SD",
+        "TRTHaber.tr@SD",
+        "PressTV.ir@SD",
+        "LN24SA.za@SD",
+        "AlGhadTV.eg@SD",
+        "CGTN.cn@SD",
+        "NHKWorldJapan.jp@HD",
+        "IndiaToday.in@SD",
+        "CNAInternational.sg@SD",
+        "ABCNews.au@Sydney"
+      ]
+    }
+  ]
+}

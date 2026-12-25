@@ -41,4 +41,35 @@ final class BatmanFixtureTests: XCTestCase {
             XCTAssertTrue(BatmanLayout.coversExactly(BatmanLayout.tileRects(columns: grid.columns, rows: grid.rows, in: pixels), size: pixels))
         }
     }
+
+    private struct SharedCasesFixture: Decodable {
+        struct Case: Decodable {
+            let name: String
+            let count: Int
+            let overrides: [String: String]
+            let failed: [String]
+            let unplayable: [String]
+            let expectedIDs: [String]
+        }
+        let cases: [Case]
+    }
+
+    func testSharedLineupReplacementCases() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let fixture = try JSONDecoder().decode(SharedCasesFixture.self,
+            from: Data(contentsOf: root.appendingPathComponent("Tests/Fixtures/batman-lineup-cases.json")))
+        XCTAssertFalse(fixture.cases.isEmpty)
+        for item in fixture.cases {
+            let overrides = Dictionary(uniqueKeysWithValues: item.overrides.compactMap { k, v in Int(k).map { ($0, v) } })
+            let unplayable = Set(item.unplayable)
+            let resolved = BatmanLineup.resolve(count: item.count, overrides: overrides, isPlayable: { id in
+                !unplayable.contains(id) && !item.failed.contains { BatmanLineup.sameChannel($0, id) }
+            })
+            XCTAssertEqual(resolved.slots.map(\.id), item.expectedIDs, item.name)
+            for failed in item.failed {
+                XCTAssertFalse(resolved.slots.contains { BatmanLineup.sameChannel($0.id, failed) },
+                               "\(item.name): failed channel \(failed) returned")
+            }
+        }
+    }
 }

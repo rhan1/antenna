@@ -1,9 +1,42 @@
 package io.github.rhan1.antenna.core
 
+import java.io.File
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 import org.junit.Assert.*
 import org.junit.Test
 
 class BatmanLineupTest {
+    @Serializable data class SharedCase(
+        val name: String,
+        val count: Int,
+        val overrides: Map<String, String> = emptyMap(),
+        val failed: List<String> = emptyList(),
+        val unplayable: List<String> = emptyList(),
+        val expectedIDs: List<String>,
+    )
+    @Serializable data class SharedCasesFixture(val cases: List<SharedCase>)
+
+    @Test fun sharedLineupReplacementCases() {
+        val direct = File("../../Tests/Fixtures/batman-lineup-cases.json")
+        val file = if (direct.isFile) direct else generateSequence(File(System.getProperty("user.dir")).absoluteFile) { it.parentFile }
+            .map { File(it, "Tests/Fixtures/batman-lineup-cases.json") }.first { it.isFile }
+        val fixture = Json.decodeFromString<SharedCasesFixture>(file.readText())
+        assertTrue(fixture.cases.isNotEmpty())
+        for (item in fixture.cases) {
+            val overrides = item.overrides.entries.mapNotNull { (k, v) -> k.toIntOrNull()?.let { it to v } }.toMap()
+            val unplayable = item.unplayable.toSet()
+            val resolved = BatmanLineup.resolve(count = item.count, overrides = overrides, isPlayable = { id ->
+                id !in unplayable && item.failed.none { BatmanLineup.sameChannel(it, id) }
+            })
+            assertEquals(item.name, item.expectedIDs, resolved.slots.map { it.id })
+            for (failed in item.failed) {
+                assertFalse("${item.name}: failed channel $failed returned",
+                    resolved.slots.any { BatmanLineup.sameChannel(it.id, failed) })
+            }
+        }
+    }
+
     @Test fun lineup() {
         val core = listOf("United States", "Mexico", "Brazil", "United Kingdom", "France", "Germany", "Russia", "Ukraine", "Qatar", "Saudi Arabia", "Israel", "Turkey", "Iran", "South Africa", "Egypt", "China", "Japan", "India", "Singapore", "Australia")
         val extras = listOf("South Korea", "Nigeria", "Indonesia", "Spain", "Kenya", "Italy")

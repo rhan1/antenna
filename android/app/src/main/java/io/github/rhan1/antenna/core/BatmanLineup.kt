@@ -63,7 +63,9 @@ object BatmanLineup {
             val index = slots.size; val id = validOverrides[index]
             if (id != null) {
                 val language = entries.firstOrNull { it.id == id }?.language ?: languageFor(id) ?: ""
-                slots.add(BatmanSlot(index, id, regionFor(id) ?: "Custom", language, true)); continue
+                slots.add(BatmanSlot(index, id, regionFor(id) ?: "Custom", language, true))
+                regionIndex = (regionIndex + 1) % regions.size
+                continue
             }
             var found: BatmanLineupEntry? = null
             for (ignored in regions.indices) {

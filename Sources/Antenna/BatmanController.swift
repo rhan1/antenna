@@ -362,7 +362,8 @@ final class BatmanController: NSObject {
             let overrides = model.prefs.batmanOverrides.merging(sessionOverrides) { _, session in session }
             let resolved = BatmanLineup.resolve(count: tiles.count, overrides: overrides,
                 isPlayable: { id in
-                    guard let channel = self.model.channel(id: id), self.isPlayable(channel) else { return false }
+                    guard !self.failedIDs.contains(where: { BatmanLineup.sameChannel($0, id) }),
+                          let channel = self.model.channel(id: id), self.isPlayable(channel) else { return false }
                     return !MPVEnginePolicy.streams(for: channel, mpvAvailable: false).isEmpty
                 }, regionFor: { id in
                     if let entry = BatmanLineup.defaultEntries.first(where: { $0.id == id }) { return entry.region }
@@ -448,6 +449,7 @@ final class BatmanController: NSObject {
               let old = tiles[index].channel else { return }
         let failedAt = Date(), generation = sessionGeneration, resolution = resolutionGeneration
         failedIDs.insert(old.id)
+        sessionOverrides.removeValue(forKey: index)
         routePool?.release("tile-\(index)")
         let region = slots[index]?.region ?? "Custom"
         let entries = BatmanLineup.replacementEntries(region: region,
