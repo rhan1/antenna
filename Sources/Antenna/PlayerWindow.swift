@@ -543,11 +543,11 @@ struct HoverBarView: View {
                 Text(model.current?.name ?? "")
                     .font(.system(size: 12 * scale, weight: .semibold))
                     .lineLimit(1)
-                    .fixedSize()
+                    .truncationMode(.tail)
             }
             .buttonStyle(.plain)
             .help("Quick switch (⌘K)")
-            .layoutPriority(3)
+            .layoutPriority(2)
             if let tag = model.playerController.routeTag {
                 Text(tag).font(.system(size: 10 * scale)).foregroundStyle(.white.opacity(0.75)).lineLimit(1).fixedSize()
             }
