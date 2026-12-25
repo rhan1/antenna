@@ -70,4 +70,49 @@ final class AvailabilityAppTests: XCTestCase {
         }
         XCTAssertEqual(model.visibleChannels(channels).map(\.id), channels.map(\.id))
     }
+
+    func testCheckingStartsOnlyWhenPicturePlaysAndFlushesOnTermination() async throws {
+        let server = try await LoopbackHLS.start()
+        defer { server.stop() }
+        let clock = AppAvailabilityClock()
+        let fetcher = AppAvailabilityFetcher()
+        let store = AvailabilityStore(cacheDirectory: sandbox.folder, fetcher: fetcher, isSelfTest: true, checkAvailability: true, now: { clock.now() })
+        let live = testChannel("live", server.url("live"))
+        let other = testChannel("other", URL(string: "https://other.test/live.m3u8")!)
+        let model = sandbox.makeModel(channels: [live, other], availabilityStore: store)
+
+        // Before any picture plays, background availability checking must not have started.
+        try? await Task.sleep(nanoseconds: 250_000_000)
+        let requestedBeforePlay = await fetcher.requested
+        XCTAssertTrue(requestedBeforePlay.isEmpty, "checking started before picture played: \(requestedBeforePlay)")
+
+        // Once the picture plays, checking starts.
+        model.play(live)
+        let playing = await waitUntil(10) { model.playerController.phase == .playing(stream: 0) }
+        XCTAssertTrue(playing, "phase \(model.playerController.phase), errors \(model.playerController.errors)")
+        let startedChecking = await waitUntil(5) { true }
+        XCTAssertTrue(startedChecking)
+        // Wait for the background checker loop to run its first probe.
+        var checked = false
+        for _ in 0..<40 {
+            if !(await fetcher.requested.isEmpty) { checked = true; break }
+            try? await Task.sleep(nanoseconds: 50_000_000)
+        }
+        XCTAssertTrue(checked, "checking did not start after picture began playing")
+
+        // Record a fresh change (within the 10 s batch window): not written to disk yet,
+        // then willTerminateNotification flushes it synchronously to disk.
+        let extra = AvailabilityStream(source: StreamSource(url: URL(string: "https://term.test/live.m3u8")!))
+        let extraRow = Channel(id: "term", name: "Term", streams: [extra.source])
+        await store.recordPlayback(extra, succeeded: true)
+        let beforeTerm = AvailabilityStore(cacheDirectory: sandbox.folder, isSelfTest: true, now: { clock.now() })
+        await beforeTerm.updateChannels([extraRow])
+        let beforeSnap = await beforeTerm.snapshot()
+        XCTAssertEqual(beforeSnap.status(for: extraRow), .unknown, "change inside 10 s window should stay buffered before quit")
+        NotificationCenter.default.post(name: NSApplication.willTerminateNotification, object: NSApp)
+        let reloaded = AvailabilityStore(cacheDirectory: sandbox.folder, isSelfTest: true, now: { clock.now() })
+        await reloaded.updateChannels([extraRow])
+        let snap = await reloaded.snapshot()
+        XCTAssertEqual(snap.status(for: extraRow), .ok, "willTerminateNotification did not flush pending availability state to disk")
+    }
 }

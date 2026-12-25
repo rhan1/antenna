@@ -93,6 +93,8 @@ public enum AvailabilityPolicy {
     public static let okRefreshInterval: TimeInterval = 24 * 60 * 60
     public static let otherRefreshInterval: TimeInterval = 6 * 60 * 60
     public static let guideClosedGraceInterval: TimeInterval = 10 * 60
+    public static let persistInterval: TimeInterval = 10
+    public static let publishInterval: TimeInterval = 1
     public static let maximumConcurrentRequests = 8
 
     /// A 2xx HTML/error body is a failure. Require an HLS header, a playlist tag and a URI.

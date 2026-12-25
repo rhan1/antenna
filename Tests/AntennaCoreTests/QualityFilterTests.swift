@@ -68,6 +68,7 @@ final class QualityFilterTests: XCTestCase {
         await store.setGuideOpen(true)
         let count = await store.runDueChecks()
         XCTAssertEqual(count, 1)
+        await store.flush()
         let reloaded = AvailabilityStore(cacheDirectory: dir, isSelfTest: true)
         await reloaded.updateChannels([row])
         let snapshot = await reloaded.snapshot()

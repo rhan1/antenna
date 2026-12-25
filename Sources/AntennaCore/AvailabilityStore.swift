@@ -11,11 +11,60 @@ import Foundation
 /// 4. Call recordPlayback for the actual stream on first decoded playback or terminal failure.
 ///    Start once at launch and stop at shutdown. Self-tests require explicit opt-in to probing.
 public actor AvailabilityStore {
-    private struct DiskState: Codable {
+    private struct DiskState: Codable, Sendable {
         var version = 1
         var records: [String: AvailabilityRecord] = [:]
         var hideUnavailable = true
         var verifiedResolutions: [String: VerifiedResolution]?
+    }
+    private final class PendingPersist: @unchecked Sendable {
+        private let cacheURL: URL
+        private let stateLock = NSLock()
+        private let writeLock = NSLock()
+        private var staged: DiskState?
+        private var _bytesWritten: Int64 = 0
+        private var _writeCount = 0
+        private var _failed = false
+
+        init(cacheURL: URL) { self.cacheURL = cacheURL }
+
+        var bytesWritten: Int64 { stateLock.withLock { _bytesWritten } }
+        var writeCount: Int { stateLock.withLock { _writeCount } }
+        var failed: Bool { stateLock.withLock { _failed } }
+        var hasPending: Bool { stateLock.withLock { staged != nil } }
+
+        func stage(_ state: DiskState) {
+            stateLock.withLock { staged = state }
+        }
+
+        @discardableResult
+        func flushNow() -> Bool {
+            writeLock.lock()
+            defer { writeLock.unlock() }
+            let next: DiskState? = stateLock.withLock {
+                let value = staged
+                staged = nil
+                return value
+            }
+            guard let state = next else { return false }
+            do {
+                let bytes = try JSONEncoder().encode(state)
+                try FileManager.default.createDirectory(at: cacheURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try bytes.write(to: cacheURL, options: .atomic)
+                stateLock.withLock {
+                    _bytesWritten += Int64(bytes.count)
+                    _writeCount += 1
+                    _failed = false
+                }
+                return true
+            } catch {
+                stateLock.withLock {
+                    if staged == nil { staged = state }
+                    _failed = true
+                }
+                return false
+            }
+        }
     }
     private struct Completion: Sendable {
         let stream: AvailabilityStream
@@ -27,6 +76,7 @@ public actor AvailabilityStore {
     public nonisolated let checksEnabled: Bool
     public nonisolated let isSelfTest: Bool
     private let cacheURL: URL
+    private let pendingPersist: PendingPersist
     private let fetcher: any AvailabilityFetcher
     private let now: @Sendable () -> Date
     private var disk: DiskState
@@ -44,11 +94,20 @@ public actor AvailabilityStore {
     private var outageAffected = Set<String>()
     private var reconnectUnavailable = Set<String>()
     private var reconnectOutage = Set<String>()
+    private var dirtySince: Date?
+    private var lastPersistAt: Date?
+    private var flushTask: Task<Void, Never>?
+    private var hasUnpublishedChanges = false
+    private var lastPublishAt: Date?
+    private var publishTask: Task<Void, Never>?
     private var runner: Task<Void, Never>?
     private var checking = false
     private var observers: [UUID: AsyncStream<AvailabilitySnapshot>.Continuation] = [:]
     public private(set) var peakConcurrentRequests = 0
     public private(set) var completedRequests = 0
+    public var bytesWritten: Int64 { pendingPersist.bytesWritten }
+    public var writeCount: Int { pendingPersist.writeCount }
+    public private(set) var publishCount = 0
     /// An unwritable cache does not discard in-memory results. No URL/header content is included.
     public private(set) var persistenceFailed = false
 
@@ -56,6 +115,7 @@ public actor AvailabilityStore {
                 isSelfTest: Bool = false, checkAvailability: Bool = false,
                 now: @escaping @Sendable () -> Date = Date.init) {
         self.cacheURL = cacheDirectory.appendingPathComponent("availability.json")
+        self.pendingPersist = PendingPersist(cacheURL: self.cacheURL)
         self.fetcher = fetcher; self.now = now
         self.isSelfTest = isSelfTest
         self.checksEnabled = !isSelfTest || checkAvailability
@@ -112,9 +172,24 @@ public actor AvailabilityStore {
         let valid = Set(channels.flatMap { AvailabilityStream.streams(for: $0, details: directory?.details[$0.id]).map(\.id) })
         validResolutionStreams = valid
         qualityAttempted.formIntersection(valid)
-        guard let existing = disk.verifiedResolutions else { return }
-        let kept = existing.filter { valid.contains($0.key) }
-        if kept.count != existing.count { disk.verifiedResolutions = kept; persistAndPublish() }
+        noAnswerUntil = noAnswerUntil.filter { valid.contains($0.key) }
+        outageAffected.formIntersection(valid)
+        reconnectUnavailable.formIntersection(valid)
+        reconnectOutage.formIntersection(valid)
+        var changed = false
+        let keptRecords = disk.records.filter { valid.contains($0.key) }
+        if keptRecords.count != disk.records.count {
+            disk.records = keptRecords
+            changed = true
+        }
+        if let existing = disk.verifiedResolutions {
+            let kept = existing.filter { valid.contains($0.key) }
+            if kept.count != existing.count {
+                disk.verifiedResolutions = kept
+                changed = true
+            }
+        }
+        if changed { noteChange(immediatePublish: true) }
     }
 
     public func prioritize(channelIDs: [String]) {
@@ -128,6 +203,7 @@ public actor AvailabilityStore {
     public func setGuideOpen(_ open: Bool) {
         if guideOpen && !open { guideClosedAt = now() }
         guideOpen = open
+        if isPaused { flush() }
     }
 
     public func setOnline(_ online: Bool) {
@@ -135,6 +211,7 @@ public actor AvailabilityStore {
         isOnline = online
         if !online {
             outageAffected.formUnion(noAnswerUntil.keys)
+            flush()
         } else {
             let cutoff = now().addingTimeInterval(-AvailabilityPolicy.otherRefreshInterval)
             noAnswerUntil.removeAll()
@@ -161,7 +238,7 @@ public actor AvailabilityStore {
     public func setHideUnavailable(_ hide: Bool) {
         guard disk.hideUnavailable != hide else { return }
         disk.hideUnavailable = hide
-        persistAndPublish()
+        noteChange(immediatePublish: true)
     }
 
     /// Playback success is immediate and wins over an older in-flight probe.
@@ -174,7 +251,7 @@ public actor AvailabilityStore {
             reconnectUnavailable.remove(stream.id)
             reconnectOutage.remove(stream.id)
             disk.records[stream.id] = AvailabilityRecord(status: .ok, checkedAt: now())
-            persistAndPublish()
+            noteChange(immediatePublish: true)
             return
         }
         guard isOnline else { return }
@@ -189,7 +266,7 @@ public actor AvailabilityStore {
             disk.records[stream.id] = AvailabilityRecord(status: old.status, checkedAt: old.checkedAt,
                                                          firstFailureAt: old.firstFailureAt ?? date)
         }
-        persistAndPublish()
+        noteChange(immediatePublish: false)
     }
 
     /// Uses the effective headers and geo labels already supplied by updateChannels.
@@ -204,14 +281,46 @@ public actor AvailabilityStore {
         runner = Task(priority: .background) { [weak self] in
             while !Task.isCancelled {
                 guard let self else { return }
-                await self.runDueChecks()
+                if await self.isPaused {
+                    await self.flushIfPending()
+                } else {
+                    await self.runDueChecks()
+                    await self.flushIfDue()
+                    await self.publishIfDue()
+                }
                 do { try await Task.sleep(nanoseconds: 1_000_000_000) } catch { return }
             }
         }
     }
 
-    /// Cancels only this store's background task and its child requests.
-    public func stop() { runner?.cancel(); runner = nil }
+    /// Cancels only this store's background task and its child requests, and flushes pending changes.
+    public func stop() {
+        runner?.cancel()
+        runner = nil
+        flush()
+    }
+
+    public func flush() {
+        let date = now()
+        if pendingPersist.hasPending {
+            persistNow(at: date)
+        } else {
+            flushTask?.cancel()
+            flushTask = nil
+            dirtySince = nil
+        }
+        if hasUnpublishedChanges {
+            publishNow(at: date)
+        } else {
+            publishTask?.cancel()
+            publishTask = nil
+        }
+    }
+
+    /// Synchronously writes any unsaved state to disk without waiting on the actor (safe for app termination).
+    public nonisolated func flushSync() {
+        _ = pendingPersist.flushNow()
+    }
 
     /// Runs due probes without sleeping for confirmation or forcing TTLs. During a long pass,
     /// confirmations that become due compete at their original priority before remaining rows.
@@ -282,28 +391,109 @@ public actor AvailabilityStore {
                         }
                         let old = disk.records[result.stream.id] ?? AvailabilityRecord()
                         disk.records[result.stream.id] = AvailabilityPolicy.recordingProbe(status, in: old, at: now())
-                        persistAndPublish()
+                        noteChange(immediatePublish: false)
                     }
                 }
                 if Task.isCancelled { group.cancelAll() }
             }
         }
+        if isPaused { flush() }
         return completedRequests - initialCompleted
     }
 
     private func publish() {
         guard !observers.isEmpty else { return }
+        publishCount += 1
         let value = snapshot()
         for observer in observers.values { observer.yield(value) }
     }
 
-    private func persistAndPublish() {
-        do {
-            let bytes = try JSONEncoder().encode(disk)
-            try FileManager.default.createDirectory(at: cacheURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try bytes.write(to: cacheURL, options: .atomic)
-            persistenceFailed = false
-        } catch { persistenceFailed = true }
+    private func noteChange(immediatePublish: Bool) {
+        let date = now()
+        if dirtySince == nil { dirtySince = date }
+        pendingPersist.stage(disk)
+        if isDueToPersist(at: date) {
+            persistNow(at: date)
+        } else {
+            scheduleFlushTask()
+        }
+        hasUnpublishedChanges = true
+        if immediatePublish || isDueToPublish(at: date) {
+            publishNow(at: date)
+        } else {
+            schedulePublishTask()
+        }
+    }
+
+    private func isDueToPersist(at date: Date) -> Bool {
+        guard pendingPersist.hasPending else { return false }
+        let baseline = lastPersistAt ?? dirtySince ?? date
+        return date.timeIntervalSince(baseline) >= AvailabilityPolicy.persistInterval
+    }
+
+    private func persistNow(at date: Date) {
+        flushTask?.cancel()
+        flushTask = nil
+        guard pendingPersist.hasPending else {
+            dirtySince = nil
+            return
+        }
+        let wrote = pendingPersist.flushNow()
+        persistenceFailed = pendingPersist.failed
+        if wrote {
+            dirtySince = nil
+            lastPersistAt = date
+        }
+    }
+
+    private func scheduleFlushTask() {
+        guard flushTask == nil else { return }
+        let delay = UInt64(AvailabilityPolicy.persistInterval * 1_000_000_000)
+        flushTask = Task(priority: .utility) { [weak self] in
+            do { try await Task.sleep(nanoseconds: delay) } catch { return }
+            await self?.flushIfDue()
+        }
+    }
+
+    private func flushIfDue() {
+        flushTask = nil
+        let date = now()
+        if isDueToPersist(at: date) {
+            persistNow(at: date)
+        }
+    }
+
+    private func flushIfPending() {
+        if pendingPersist.hasPending || hasUnpublishedChanges { flush() }
+    }
+
+    private func isDueToPublish(at date: Date) -> Bool {
+        guard let last = lastPublishAt else { return true }
+        return date.timeIntervalSince(last) >= AvailabilityPolicy.publishInterval
+    }
+
+    private func publishNow(at date: Date) {
+        publishTask?.cancel()
+        publishTask = nil
+        hasUnpublishedChanges = false
+        lastPublishAt = date
         publish()
+    }
+
+    private func schedulePublishTask() {
+        guard publishTask == nil, !observers.isEmpty else { return }
+        let delay = UInt64(AvailabilityPolicy.publishInterval * 1_000_000_000)
+        publishTask = Task(priority: .utility) { [weak self] in
+            do { try await Task.sleep(nanoseconds: delay) } catch { return }
+            await self?.publishIfDue()
+        }
+    }
+
+    private func publishIfDue() {
+        publishTask = nil
+        let date = now()
+        if hasUnpublishedChanges && isDueToPublish(at: date) {
+            publishNow(at: date)
+        }
     }
 }

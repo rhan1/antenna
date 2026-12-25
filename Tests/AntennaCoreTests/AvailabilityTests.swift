@@ -453,6 +453,7 @@ final class AvailabilityTests: XCTestCase, @unchecked Sendable {
         await first.updateChannels([row])
         _ = await first.runDueChecks()
         await first.setHideUnavailable(false)
+        await first.flush()
         let bytes = try Data(contentsOf: dir.appendingPathComponent("availability.json"))
         let text = String(decoding: bytes, as: UTF8.self)
         for secret in ["private.test", "sensitive", "PrivateAgent", "token"] { XCTAssertFalse(text.contains(secret)) }
@@ -464,6 +465,7 @@ final class AvailabilityTests: XCTestCase, @unchecked Sendable {
         XCTAssertEqual(snapshot.records[s.id]?.firstFailureAt, clock.now())
         clock.advance(30)
         _ = await restored.runDueChecks()
+        await restored.flush()
         snapshot = await restored.snapshot()
         XCTAssertEqual(snapshot.status(for: row), .offline)
         let third = store(fetcher, clock, directory: dir)
@@ -594,5 +596,89 @@ final class AvailabilityTests: XCTestCase, @unchecked Sendable {
         _ = await pass.value
         let inflightSnap = await inflightStore.snapshot()
         XCTAssertNil(inflightSnap.records[inflight.id], "in-flight failure during offline must not be recorded")
+    }
+
+    func testTenMinutesSimulatedCheckingBatchesWritesAndPublishes() async throws {
+        // Generate a synthetic availability.json matching the owner's file size (~2,693,216 bytes).
+        let dir = directory()
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let baseDate = Date(timeIntervalSince1970: 1_800_000_000)
+        var fixtureRecords: [String: AvailabilityRecord] = [:]
+        var fixtureResolutions: [String: VerifiedResolution] = [:]
+        fixtureRecords.reserveCapacity(18_150)
+        fixtureResolutions.reserveCapacity(6_100)
+        for i in 0..<18_150 {
+            let id = String(format: "%064x", i)
+            let status: AvailabilityStatus = i % 5 == 0 ? .offline : .ok
+            fixtureRecords[id] = AvailabilityRecord(status: status, checkedAt: baseDate.addingTimeInterval(-Double(i)))
+            if i < 6_100 {
+                fixtureResolutions[id] = VerifiedResolution(height: 1080, width: 1920, checkedAt: baseDate.addingTimeInterval(-Double(i)))
+            }
+        }
+        struct FixtureDisk: Encodable {
+            var version = 1
+            var records: [String: AvailabilityRecord]
+            var hideUnavailable = true
+            var verifiedResolutions: [String: VerifiedResolution]
+        }
+        let fixtureBytes = try JSONEncoder().encode(FixtureDisk(records: fixtureRecords, verifiedResolutions: fixtureResolutions))
+        XCTAssertGreaterThanOrEqual(fixtureBytes.count, 2_600_000, "fixture should match owner's ~2.69 MB file size")
+        try fixtureBytes.write(to: dir.appendingPathComponent("availability.json"), options: .atomic)
+
+        // 600 checks across 10 simulated minutes: 60 bursts of 10 checks 0.1 s apart, one burst every 10 s.
+        let clock = AvailabilityTestClock()
+        actor BurstClockFetcher: AvailabilityFetcher {
+            let clock: AvailabilityTestClock
+            var count = 0
+            init(clock: AvailabilityTestClock) { self.clock = clock }
+            func fetch(_ request: URLRequest) async throws -> AvailabilityResponse {
+                let index = count
+                count += 1
+                if index > 0 {
+                    clock.advance(index % 10 == 0 ? 9.25 : 0.1)
+                }
+                return AvailabilityResponse(statusCode: 200, body: AvailabilityTestFetcher.playlist)
+            }
+        }
+        let fetcher = BurstClockFetcher(clock: clock)
+        let store = AvailabilityStore(cacheDirectory: dir, fetcher: fetcher, now: { clock.now() })
+        let rows = (0..<600).map { i in channel("c\(i)", [stream("s\(i)", host: "single.test")]) }
+        await store.updateChannels(rows)
+        await store.setGuideOpen(true)
+
+        let updates = await store.updates()
+        let publishConsumer = Task {
+            for await _ in updates {}
+        }
+        defer { publishConsumer.cancel() }
+
+        let ran = await store.runDueChecks()
+        XCTAssertEqual(ran, 600)
+        let writesDuringPass = await store.writeCount
+        let bytesDuringPass = await store.bytesWritten
+        await store.stop()
+        let writesAfterStop = await store.writeCount
+        let bytesAfterStop = await store.bytesWritten
+        let publishedCount = await store.publishCount
+        print("BYTES ten minutes, 600 checks, fixture \(fixtureBytes.count) bytes: \(bytesAfterStop) (\(writesAfterStop) writes, \(publishedCount) publishes)")
+
+        // At most one write per 10 s during 600 s (<= 60) plus at most 1 final write on stop (<= 61).
+        XCTAssertLessThanOrEqual(writesDuringPass, 60, "expected <= 60 writes during 10 min, got \(writesDuringPass)")
+        XCTAssertLessThanOrEqual(writesAfterStop, 61, "expected <= 61 writes including stop, got \(writesAfterStop)")
+        XCTAssertLessThan(bytesDuringPass, Int64(fixtureBytes.count) * 65, "bytes written during pass \(bytesDuringPass) exceeded 10s batch cap")
+        XCTAssertLessThan(bytesAfterStop, Int64(fixtureBytes.count) * 65, "bytes written \(bytesAfterStop) exceeded 10s batch cap")
+        // Updates published at most once per second during the 60 one-second bursts (plus at most 1 final).
+        XCTAssertLessThanOrEqual(publishedCount, 65, "expected <= 65 throttled publishes, got \(publishedCount)")
+
+        // Verify final state was saved on stop().
+        let reloaded = AvailabilityStore(cacheDirectory: dir, fetcher: fetcher, now: { clock.now() })
+        await reloaded.updateChannels(rows)
+        let snap = await reloaded.snapshot()
+        XCTAssertEqual(snap.status(for: rows.last!), .ok)
+
+        // Dropping removed channels also drops their availability records.
+        await reloaded.pruneResolutions(channels: Array(rows.prefix(5)))
+        let prunedSnap = await reloaded.snapshot()
+        XCTAssertEqual(prunedSnap.records.count, 5, "records for gone channels should be dropped, left \(prunedSnap.records.count)")
     }
 }
