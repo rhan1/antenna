@@ -285,7 +285,14 @@ final class AppModel: ObservableObject {
         if !playerController.hasActivePlayback { play(c) }
     }
 
-    func toggleMute() { muted.toggle() }
+    /// Muted, or turned all the way down.
+    var isSilent: Bool { muted || volume == 0 }
+
+    func toggleMute() {
+        guard volume == 0 else { muted.toggle(); return }
+        volume = 1
+        muted = false
+    }
 
     func nudgeVolume(_ delta: Float) {
         volume = min(1, max(0, (volume + delta) * 100).rounded() / 100)

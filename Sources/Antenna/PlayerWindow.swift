@@ -193,8 +193,8 @@ final class PlayerRootView: NSView {
     // MARK: Overlays
 
     func updateOverlays(animated: Bool) {
-        muteButton.muted = model.muted
-        muteButton.isHidden = !HoverZone.showsMuteButton(pointerInside: pointerInside, muted: model.muted)
+        muteButton.muted = model.isSilent
+        muteButton.isHidden = !HoverZone.showsMuteButton(pointerInside: pointerInside, muted: model.isSilent)
         castHost.isHidden = !model.casting.isActive && model.casting.notice == nil
         videoView.isHidden = model.casting.isActive
         unavailableHost.isHidden = model.casting.isActive || model.casting.notice != nil || (!model.playerController.showsReloadButton && !model.playerController.showsLoading && model.playerController.connectingCountry == nil)

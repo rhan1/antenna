@@ -628,7 +628,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
         for item in favoriteItems(withShortcuts: false) { menu.addItem(item) }
         menu.addItem(.separator())
-        let mute = NSMenuItem(title: model.muted ? "Unmute" : "Mute", action: #selector(toggleMuteItem(_:)), keyEquivalent: "")
+        let mute = NSMenuItem(title: model.isSilent ? "Unmute" : "Mute", action: #selector(toggleMuteItem(_:)), keyEquivalent: "")
         mute.target = self
         menu.addItem(mute)
         let guide = NSMenuItem(title: "Guide…", action: #selector(openGuide(_:)), keyEquivalent: "")
