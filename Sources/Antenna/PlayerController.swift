@@ -445,7 +445,9 @@ final class PlayerController: ObservableObject {
                     guard !self.observedMPVFailure else { return }
                     self.observedMPVFailure = true
                     let message = value.errors.last ?? "libmpv playback failed"
-                    if !self.handleRegionFailure(status: nil, message: message) { self.send(.failed(message)) }
+                    if !self.handleRegionFailure(status: nil, message: message) {
+                        self.send(value.undecodable ? .unplayable(message) : .failed(message))
+                    }
                 default: break
                 }
             }

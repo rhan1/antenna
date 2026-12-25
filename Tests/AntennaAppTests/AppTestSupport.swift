@@ -173,6 +173,7 @@ final class LoopbackHLS: @unchecked Sendable {
     private var short: Set<String> = []
     private var hung: Set<String> = []
     private var truncated: [String: @Sendable () -> Bool] = [:]
+    private var replaced: [String: Data] = [:]
     private var heldConnections: [NWConnection] = []
 
     static func start() async throws -> LoopbackHLS {
@@ -206,6 +207,27 @@ final class LoopbackHLS: @unchecked Sendable {
     func setHang(_ name: String, _ on: Bool) { lock.withLock { if on { hung.insert(name) } else { hung.remove(name) } } }
     /// Break off answers for `name` half way for as long as `condition` holds, simulating connections lost in transfer.
     func setTruncate(_ name: String, while condition: @escaping @Sendable () -> Bool) { lock.withLock { truncated[name] = condition } }
+    /// Serve `name` as a 4K master playlist whose only video AVPlayer declines, so the second player opens it.
+    /// `localhost`, because the app never opens a rendition on a bare IP address.
+    func fourKURL(_ name: String) -> URL {
+        let master = "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=9000000,RESOLUTION=3840x2160,CODECS=\"hev1.2.4.L153.B0\"\nmedia.m3u8\n"
+        lock.withLock {
+            replaced["/\(name)/index.m3u8"] = Data(master.utf8)
+            replaced["/\(name)/media.m3u8"] = files["index.m3u8"]
+        }
+        return URL(string: "http://localhost:\(listener.port!.rawValue)/\(name)/index.m3u8")!
+    }
+    /// Give the video of `name` a codec no player knows.
+    func setUndecodable(_ name: String) {
+        var initial = files["init.mp4"]!
+        while let codec = initial.range(of: Data("avc1".utf8)) { initial.replaceSubrange(codec, with: Data("zzzz".utf8)) }
+        lock.withLock { replaced["/\(name)/init.mp4"] = initial }
+    }
+    /// The playlist of `name` arrives, its video sits on an address that refuses every connection.
+    func setUnreachableSegments(_ name: String) {
+        let playlist = "#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXTINF:2.0,\nhttp://127.0.0.1:1/a.ts\n#EXT-X-ENDLIST\n"
+        lock.withLock { replaced["/\(name)/media.m3u8"] = Data(playlist.utf8) }
+    }
     func stop() {
         let held = lock.withLock { let old = heldConnections; heldConnections.removeAll(); return old }
         for connection in held { connection.cancel() }
@@ -235,7 +257,7 @@ final class LoopbackHLS: @unchecked Sendable {
         if isDropped { connection.cancel(); return }
         if isHung { lock.withLock { heldConnections.append(connection) }; return }
         var status = "404 Not Found", body = Data(), extra = ""
-        let file = (name == "index.m3u8" && isShort) ? files["short.m3u8"] : files[name]
+        let file = lock.withLock { replaced[path] } ?? ((name == "index.m3u8" && isShort) ? files["short.m3u8"] : files[name])
         if let file {
             (status, body) = ("200 OK", file)
             // AVPlayer may ask for parts of a file.

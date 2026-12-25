@@ -19,6 +19,8 @@ struct MPVEngineSnapshot: Sendable {
     var volume: Float = 1
     var hardwareDecoder: String?
     var errors: [String] = []
+    /// The stream arrived but holds nothing this Mac can decode; false for connection errors, which may pass.
+    var undecodable = false
     var loadCount = 0
     var numericStats: [String: Double] = [:]
     var audioOutput: String?
@@ -455,7 +457,8 @@ private final class MPVEngineCore: @unchecked Sendable {
                 guard let data = event.pointee.data?.assumingMemoryBound(to: mpv_event_end_file.self).pointee,
                       currentEntry == data.playlist_entry_id else { continue }
                 if data.reason == MPV_END_FILE_REASON_ERROR {
-                    fail(MPVEngineError.operation("playback", data.error).localizedDescription)
+                    fail(MPVEngineError.operation("playback", data.error).localizedDescription,
+                         undecodable: [MPV_ERROR_NOTHING_TO_PLAY.rawValue, MPV_ERROR_UNSUPPORTED.rawValue].contains(data.error))
                 } else if data.reason == MPV_END_FILE_REASON_EOF {
                     fail("Stream ended")
                 }
@@ -493,7 +496,7 @@ private final class MPVEngineCore: @unchecked Sendable {
                     }
                 }
             } else if let playingAt, Date().timeIntervalSince(playingAt) >= 3 {
-                fail("No decodable video track")
+                fail("No decodable video track", undecodable: true)
                 try? command(["stop"])
                 publish()
                 return
@@ -534,8 +537,9 @@ private final class MPVEngineCore: @unchecked Sendable {
         return mpv_get_property(handle, property, MPV_FORMAT_DOUBLE, &result) >= 0 ? result : nil
     }
 
-    private func fail(_ message: String) {
+    private func fail(_ message: String, undecodable: Bool = false) {
         value.errors.append(message)
+        value.undecodable = undecodable
         value.state = .failed
     }
 

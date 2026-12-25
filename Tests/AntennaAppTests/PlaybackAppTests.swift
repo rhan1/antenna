@@ -455,4 +455,91 @@ final class PlaybackAppTests: XCTestCase {
         XCTAssertFalse(player.everUnavailable)
         router.stop()
     }
+
+    // MARK: Two players: AVPlayer first, mpv for what it declines (the rules themselves are in K1EngineV3Tests)
+
+    private func twoQualities(_ id: String) -> Channel {
+        Channel(id: id, name: "Test \(id)", streams: [StreamSource(url: server.fourKURL("\(id)-4k"), quality: "2160p"),
+                                                      StreamSource(url: server.url("\(id)-1080"), quality: "1080p")])
+    }
+
+    func testPlayableStreamStaysOnAVPlayer() async {
+        let player = sandbox.makeModel().playerController
+        var engines: [String] = []
+        let watch = player.$engineName.sink { engines.append($0) }
+        player.play(testChannel("hls", server.url("hls")))
+        let playing = await waitUntil(10) { player.phase == .playing(stream: 0) }
+        XCTAssertTrue(playing, "phase \(player.phase), errors \(player.errors)")
+        XCTAssertEqual(Set(engines), ["av"])
+        watch.cancel()
+    }
+
+    func test4KStreamAVPlayerDeclinesPlaysInMPV() async throws {
+        try XCTSkipUnless(MPVEngine.isAvailable, "this build has no second player")
+        let player = sandbox.makeModel().playerController
+        player.play(twoQualities("tv"))
+        let playing = await waitUntil(10) { player.phase == .playing(stream: 0) }
+        XCTAssertTrue(playing, "phase \(player.phase), errors \(player.errors)")
+        XCTAssertEqual(player.engineName, "mpv")
+        XCTAssertEqual(player.errors, [])
+        XCTAssertEqual(server.playlistRequests("tv-1080"), 0)
+    }
+
+    // tests-5
+    func test4KStreamNoPlayerDecodesMovesOnAtOnce() async throws {
+        try XCTSkipUnless(MPVEngine.isAvailable, "this build has no second player")
+        let player = sandbox.makeModel().playerController
+        let channel = twoQualities("tv")
+        server.setUndecodable("tv-4k")
+        player.play(channel)
+        let moved = await waitUntil(10) {
+            if player.phase == .playing(stream: 1) { return true }
+            sandbox.clock.advance(by: PlaybackStateMachine.retryDelay)
+            return false
+        }
+        XCTAssertTrue(moved, "phase \(player.phase), errors \(player.errors)")
+        XCTAssertEqual(player.engineName, "av")
+        XCTAssertEqual(player.errors.count, 1, "a stream that cannot be decoded is tried once: \(player.errors)")
+        XCTAssertFalse(player.everUnavailable)
+    }
+
+    func test4KStreamWithConnectionErrorsKeepsItsRetries() async throws {
+        try XCTSkipUnless(MPVEngine.isAvailable, "this build has no second player")
+        let player = sandbox.makeModel().playerController
+        let channel = twoQualities("tv")
+        server.setUnreachableSegments("tv-4k")
+        player.play(channel)
+        let moved = await waitUntil(15) {
+            if player.phase == .playing(stream: 1) { return true }
+            sandbox.clock.advance(by: PlaybackStateMachine.retryDelay)
+            return false
+        }
+        XCTAssertTrue(moved, "phase \(player.phase), errors \(player.errors)")
+        XCTAssertEqual(player.errors.count, PlaybackStateMachine.maxRetries + 1, "\(player.errors)")
+    }
+
+    func testNetworkErrorStaysOnAVPlayer() async {
+        let player = sandbox.makeModel().playerController
+        var engines: [String] = []
+        let watch = player.$engineName.sink { engines.append($0) }
+        player.play(testChannel("dead", deadURL))
+        let failed = await waitUntil(10) { player.phase == .loading(stream: 0, attempt: 1) }
+        XCTAssertTrue(failed, "phase \(player.phase), errors \(player.errors)")
+        sandbox.clock.advance(by: PlaybackStateMachine.retryDelay)
+        let again = await waitUntil(10) { player.phase == .loading(stream: 0, attempt: 2) }
+        XCTAssertTrue(again, "phase \(player.phase), errors \(player.errors)")
+        XCTAssertEqual(Set(engines), ["av"])
+        watch.cancel()
+    }
+
+    func testNonHLSStreamStartsInMPV() async throws {
+        try XCTSkipUnless(MPVEngine.isAvailable, "this build has no second player")
+        let player = sandbox.makeModel().playerController
+        var engines: [String] = []
+        let watch = player.$engineName.removeDuplicates().sink { engines.append($0) }
+        player.play(testChannel("dash", URL(string: "http://localhost:1/live/stream.mpd")!))
+        let opened = await waitUntil(10) { engines.contains("mpv") }
+        XCTAssertTrue(opened, "engines \(engines), errors \(player.errors)")
+        watch.cancel()
+    }
 }
