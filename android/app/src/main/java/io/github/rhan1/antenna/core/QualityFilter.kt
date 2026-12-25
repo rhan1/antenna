@@ -40,5 +40,3 @@ fun effectiveQuality(channel: Channel, verifiedLines: (Channel) -> Int? = { null
     else EffectiveQuality(channel.streams.maxOfOrNull { it.qualityLines } ?: 0, false)
 }
 fun effectiveLines(channel: Channel, verifiedLines: (Channel) -> Int? = { null }): Int = effectiveQuality(channel, verifiedLines).lines
-fun qualityEmptyText(tier: QualityTier, hasCategory: Boolean): String = if (hasCategory)
-    "No ${tier.tierWord} channels in this category yet" else "No ${tier.tierWord} channels match these filters yet"

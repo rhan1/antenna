@@ -32,12 +32,6 @@ class QualityFilterTest {
         assertTrue(effectiveQuality(rows[0], verified).verified)
         assertFalse(effectiveQuality(rows[3], verified).verified)
     }
-    @Test fun emptyText() {
-        listOf(QualityTier.FOUR_K to "4K", QualityTier.FULL_HD to "Full HD", QualityTier.HD to "HD").forEach { (tier, word) ->
-            assertEquals("No $word channels in this category yet", qualityEmptyText(tier, true))
-            assertEquals("No $word channels match these filters yet", qualityEmptyText(tier, false))
-        }
-    }
     @Test fun storePersistsAndReadsOldRecords() = runBlocking {
         val root = Files.createTempDirectory("quality-test").toFile()
         try {

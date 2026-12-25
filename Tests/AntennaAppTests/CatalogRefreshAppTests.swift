@@ -90,6 +90,27 @@ final class CatalogRefreshAppTests: XCTestCase {
         XCTAssertTrue(byWake, "waking must ask for a day-old list")
     }
 
+    func testTheGuideSaysThatItShowsTheSavedListWhileTheListCannotBeFetched() async throws {
+        let model = makeModel()
+        let guide = GuideModel(app: model, directoryStore: DirectoryStore(cacheDirectory: sandbox.folder, fetcher: FailingFetcher()), guideStore: nil)
+        let controller = GuideWindowController(guide: guide)
+        controller.show(activate: false)
+        defer { controller.hideSilently() }
+        func corner() -> String { Mirror(reflecting: controller.grid).descendant("headerTitle") as? String ?? "" }
+
+        fetcher.setOffline(true)
+        model.refreshCatalogIfNeeded()
+        await model.catalogRefreshTask?.value
+        let said = await waitUntil(5) { corner().hasPrefix("Offline · saved list · ") && corner().hasSuffix(" channels") }
+        XCTAssertTrue(said, corner())
+
+        fetcher.setOffline(false)
+        model.refreshCatalogIfNeeded()
+        await model.catalogRefreshTask?.value
+        let cleared = await waitUntil(5) { corner().hasPrefix("Today · ") }
+        XCTAssertTrue(cleared, corner())
+    }
+
     func testOpeningTheGuideAsksForTheList() async throws {
         let app = try sandbox.launchApp(channels: [testChannel("start", deadURL)], start: "start")
         XCTAssertEqual(app.model.catalogStatus, "")

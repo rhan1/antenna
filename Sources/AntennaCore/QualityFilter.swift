@@ -45,7 +45,6 @@ public enum QualityTier: CaseIterable {
     public var menuTitle: String { switch self { case .any: return "Any"; case .uhd: return "4K (2160p)"; case .fullHD: return "Full HD (1080p and up)"; case .hd: return "HD (720p and up)" } }
     public var pillTitle: String { self == .any ? "Quality" : "Quality: \(tierWord)" }
     public init(lines: Int?) { self = Self.allCases.first { $0.minLines == lines } ?? .any }
-    public func emptyText(category: Bool) -> String { guard self != .any else { return "" }; return category ? "No \(tierWord) channels in this category yet" : "No \(tierWord) channels match these filters yet" }
 }
 
 public func effectiveLines(_ channel: Channel, verified: Int? = nil) -> Int {

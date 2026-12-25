@@ -91,6 +91,12 @@ final class GuideWindowController: NSObject, NSWindowDelegate {
         window.makeFirstResponder(grid)
     }
 
+    /// Cmd-F: the cursor goes into the search box, with what is in it selected.
+    func focusSearch() {
+        content.layoutSubtreeIfNeeded()
+        if let field = content.searchField { window.makeFirstResponder(field) }
+    }
+
     /// Puts `view` (the player's root view) into the picture slot.
     func dock(_ view: NSView) {
         dockedView = view
@@ -183,6 +189,15 @@ final class GuideContentView: NSView {
     override var isFlipped: Bool { true }
 
     var pictureFrame: NSRect { pictureSlot.frame }
+
+    /// The filter row's only text field, wherever SwiftUI has put it.
+    var searchField: NSTextField? {
+        func find(_ view: NSView) -> NSTextField? {
+            if let field = view as? NSTextField, field.isEditable { return field }
+            return view.subviews.lazy.compactMap(find).first
+        }
+        return find(filterBar)
+    }
 
     var debugLayout: [String: Any] {
         func d(_ v: NSView) -> [Any] { [v.frame.minX, v.frame.minY, v.frame.width, v.frame.height, v.isHidden] }

@@ -53,7 +53,7 @@ class QualityFilterTest {
                 model.repository.channel(id)?.let { effectiveLines(it, model.repository.availability::verifiedLines) >= min } == true
             } || compose.onAllNodesWithTag("guide-empty").fetchSemanticsNodes().isNotEmpty()
         }
-        if (rows().isEmpty() && min == 2160) compose.onNodeWithTag("guide-empty").assertTextContains("No 4K channels", substring = true)
+        if (rows().isEmpty() && min == 2160) compose.onNodeWithTag("guide-empty").assertTextEquals("No channels match")
         rows().forEach { node ->
             val id = node.config[SemanticsProperties.TestTag].removePrefix("guide-row-")
             val channel = requireNotNull(model.repository.channel(id))

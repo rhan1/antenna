@@ -76,7 +76,7 @@ object PopularityRanking {
         if (tokens.all { t -> words.any { it.startsWith(t) } }) return MatchTier.WORD_PREFIX
         if (tokens.all { name.contains(it) }) return MatchTier.CONTAINS
         val other = (channel.altNames + listOf(channel.country ?: "") + channel.categories + additionalFields).map(::fold)
-        return if (tokens.all { t -> name.contains(t) || other.any { it.contains(t) } }) MatchTier.METADATA else null
+        return if (tokens.all { t -> name.contains(t) || (channel.country != null && channel.country == CountryMatcher.shortcutCode(t)) || other.any { it.contains(t) } }) MatchTier.METADATA else null
     }
     fun rank(channels: List<Channel>, query: String = "", context: PopularityContext, additionalSearchFields: Map<String, List<String>> = emptyMap(), limit: Int? = null): List<Channel> {
         if (limit != null && limit <= 0) return emptyList()

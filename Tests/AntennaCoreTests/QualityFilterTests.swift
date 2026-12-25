@@ -45,13 +45,6 @@ final class QualityFilterTests: XCTestCase {
         let hd = DirectoryFilter(minQualityLines: 720).apply(to: channels, data: data, index: index, favorites: [], hasGuide: { _ in false }, sort: .name, verifiedLines: lookup)
         XCTAssertFalse(hd.contains { $0.id == "unknown" })
     }
-    func testEmptyText() {
-        for tier in [QualityTier.uhd, .fullHD, .hd] {
-            XCTAssertEqual(tier.emptyText(category: true), "No \(tier.tierWord) channels in this category yet")
-            XCTAssertEqual(tier.emptyText(category: false), "No \(tier.tierWord) channels match these filters yet")
-        }
-        XCTAssertEqual(QualityTier.any.emptyText(category: true), "")
-    }
     func testOldAndNewPersistence() async throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)

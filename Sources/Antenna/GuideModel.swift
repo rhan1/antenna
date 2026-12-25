@@ -96,6 +96,11 @@ final class GuideModel: ObservableObject {
         }
     }
 
+    /// What a search finds a channel by besides its own record; the guide and Quick Switch use the same words.
+    static func searchWords(country: String, detail: ChannelDetails?) -> [String] {
+        [country, detail?.network ?? "", detail?.city ?? ""] + (detail?.languages.map(\.name) ?? [])
+    }
+
     /// `guide-map.json` ships in the app's Resources; `swift run` builds fall back to the repo copy.
     static func guideMapURL() -> URL? {
         if let u = Bundle.main.url(forResource: "guide-map", withExtension: "json") { return u }
@@ -270,7 +275,7 @@ final class GuideModel: ObservableObject {
             var extra: [String: [String]] = [:]
             for row in rows {
                 let detail = data.details[row.id]
-                extra[row.id] = [countryName(row.country ?? ""), detail?.network ?? "", detail?.city ?? ""] + (detail?.languages.map(\.name) ?? [])
+                extra[row.id] = Self.searchWords(country: countryName(row.country ?? ""), detail: detail)
             }
             rows = PopularityRanking.rank(rows, query: filter.searchText, context: rankingContext, additionalSearchFields: extra)
         } else {
@@ -314,7 +319,17 @@ final class GuideModel: ObservableObject {
         qualityWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + max(0, 1 - Date().timeIntervalSince(lastQualityPriority)), execute: work)
     }
-    var emptyText: String { rows.isEmpty ? QualityTier(lines: filter.minQualityLines).emptyText(category: filter.category != nil) : "" }
+    var isEmptyResult: Bool { rows.isEmpty && !app.catalog.channels.isEmpty }
+    var isEmptyFavorites: Bool { filter == DirectoryFilter(favoritesOnly: true) && filteredRows.isEmpty }
+    var emptyText: String {
+        guard isEmptyResult else { return "" }
+        return isEmptyFavorites ? "No favorites yet" : "No channels match"
+    }
+    func clearFilters() {
+        let hadFilter = filter != DirectoryFilter()
+        if hadFilter { filter = DirectoryFilter() }
+        if (!hadFilter || rows.isEmpty) && hideUnavailable { setHideUnavailable(false) }
+    }
     func qualityLines(_ c: Channel) -> Int { effectiveLines(c, verified: app.availability.verifiedLines(for: c)) }
     func qualityText(_ c: Channel) -> String? { let lines = qualityLines(c); return lines > 0 ? "\(lines)p" : nil }
 

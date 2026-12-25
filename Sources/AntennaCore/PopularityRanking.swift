@@ -56,7 +56,11 @@ public enum PopularityRanking {
     /// query tokens must match; alternate names, country, categories, and injected
     /// directory fields retain the existing search's metadata fallback.
     public static func matchTier(for channel: Channel, query: String, additionalFields: [String] = []) -> MatchTier? {
-        matchTier(name: fold(channel.name), channel: channel, query: foldQuery(query), additionalFields: additionalFields)
+        let query = foldQuery(query)
+        let tokens = query.split(separator: " ").map(String.init)
+        return matchTier(name: fold(channel.name), channel: channel, query: query,
+                         tokens: tokens, tokenShortcuts: tokens.map(CountryMatcher.shortcutCode),
+                         additionalFields: additionalFields)
     }
 
     /// Apply active guide filters before calling this API. With empty search,
@@ -71,6 +75,8 @@ public enum PopularityRanking {
                             additionalSearchFields: [String: [String]] = [:], limit: Int? = nil) -> [Channel] {
         if let limit, limit <= 0 { return [] }
         let query = foldQuery(query)
+        let tokens = query.split(separator: " ").map(String.init)
+        let tokenShortcuts = tokens.map(CountryMatcher.shortcutCode)
         let favoriteOrder = Dictionary(context.favorites.enumerated().map { ($0.element, $0.offset) },
                                        uniquingKeysWith: { first, _ in first })
         let matches = channels.compactMap { channel -> Candidate? in
@@ -79,6 +85,7 @@ public enum PopularityRanking {
             if query.isEmpty { tier = .exact }
             else {
                 guard let match = matchTier(name: name, channel: channel, query: query,
+                                           tokens: tokens, tokenShortcuts: tokenShortcuts,
                                            additionalFields: additionalSearchFields[channel.id] ?? []) else { return nil }
                 tier = match
             }
@@ -121,16 +128,18 @@ public enum PopularityRanking {
         fold(query).split(whereSeparator: \.isWhitespace).joined(separator: " ")
     }
 
-    private static func matchTier(name: String, channel: Channel, query: String, additionalFields: [String]) -> MatchTier? {
+    private static func matchTier(name: String, channel: Channel, query: String, tokens: [String],
+                                  tokenShortcuts: [String?], additionalFields: [String]) -> MatchTier? {
         guard !query.isEmpty else { return .exact }
         if name == query { return .exact }
         if name.hasPrefix(query) { return .prefix }
-        let tokens = query.split(separator: " ").map(String.init)
         let words = name.split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init)
         if tokens.allSatisfy({ token in words.contains { $0.hasPrefix(token) } }) { return .wordPrefix }
         if tokens.allSatisfy({ name.contains($0) }) { return .contains }
         let others = (channel.altNames + [channel.country ?? ""] + channel.categories + additionalFields).map(fold)
-        if tokens.allSatisfy({ token in name.contains(token) || others.contains { $0.contains(token) } }) { return .metadata }
+        if zip(tokens, tokenShortcuts).allSatisfy({ token, code in
+            name.contains(token) || (code != nil && channel.country == code) || others.contains { $0.contains(token) }
+        }) { return .metadata }
         return nil
     }
 }
