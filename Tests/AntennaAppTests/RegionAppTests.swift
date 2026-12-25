@@ -128,7 +128,7 @@ final class RegionAppTests: XCTestCase {
     func testRefusalInTheOwnCountryLooksTheCountryUpAgain() async {
         let country = Country("GB")
         let player = makeModel(country).playerController
-        player.play(british("news"))
+        player.play(british("news", labels: ["Geo-blocked"]))
         await waitForPlay(player, route: "direct")
 
         // The network says nothing about this change.
@@ -350,5 +350,55 @@ final class RegionAppTests: XCTestCase {
         model.setRoutingOverride(.off, channelID: "a")
         try await Task.sleep(nanoseconds: 500_000_000)
         XCTAssertEqual(player.playSessionCount, before + 1, "the same choice again changes nothing")
+    }
+
+    // MARK: playback-14
+
+    func testChannelThatPlaysFromHereNeverAsksForTheCountry() async {
+        let country = Country("US")
+        let player = makeModel(country, lookUp: {
+            _ = country.lookUp()
+            try? await Task.sleep(nanoseconds: 5_000_000_000)
+            return nil
+        }).playerController
+        for id in ["news", "sport"] {
+            player.play(british(id))
+            await waitForPlay(player, route: "direct")
+            XCTAssertLessThan(player.routeSetupSeconds, 1)
+        }
+        XCTAssertEqual(country.lookups, 0)
+    }
+
+    func testFailedCountryLookupIsRememberedForAMinute() async {
+        let country = Country("US")
+        let player = makeModel(country, mode: .always, lookUp: { _ = country.lookUp(); return nil }).playerController
+        for id in ["news", "sport"] {
+            player.play(british(id))
+            await waitForPlay(player, route: "proxy")
+        }
+        XCTAssertEqual(country.lookups, 1, "the second change must not wait again")
+        country.move(to: "US") // a minute later
+        player.play(british("news"))
+        await waitForPlay(player, route: "proxy")
+        XCTAssertEqual(country.lookups, 2)
+        await sandbox.network.push(FakeNetworkPath.vpn)
+        player.play(british("sport"))
+        await waitForPlay(player, route: "proxy")
+        XCTAssertEqual(country.lookups, 3, "another network may answer")
+    }
+
+    func testLookupCutShortByAChannelChangeIsNotAFailedOne() async {
+        let country = Country("GB")
+        let player = makeModel(country, mode: .always, lookUp: {
+            let code = country.lookUp()
+            if country.lookups == 1 { do { try await Task.sleep(nanoseconds: 5_000_000_000) } catch { return nil } }
+            return code
+        }).playerController
+        player.play(british("news"))
+        let asked = await waitUntil(5) { country.lookups == 1 }
+        XCTAssertTrue(asked)
+        player.play(british("sport"))
+        await waitForPlay(player, route: "direct")
+        XCTAssertEqual(country.lookups, 2)
     }
 }
