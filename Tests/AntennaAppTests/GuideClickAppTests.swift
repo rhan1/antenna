@@ -3,7 +3,7 @@ import AppKit
 import XCTest
 @testable import Antenna
 
-/// Clicks and drags on the rows of the real guide.
+/// Clicks and drags on the rows of the real guide, and the Cast button in its header.
 @MainActor
 final class GuideClickAppTests: XCTestCase {
     private var sandbox: AppSandbox!
@@ -83,5 +83,30 @@ final class GuideClickAppTests: XCTestCase {
         grid.mouseUp(with: try mouse(.leftMouseUp, grid, row: 2))
         XCTAssertEqual(model.current?.id, "ch1", "a plain click no longer plays")
         XCTAssertEqual(guide.selectedRowID, "ch1")
+    }
+
+    private func buttons(in view: NSView) -> [NSButton] {
+        ((view as? NSButton).map { [$0] } ?? []) + view.subviews.flatMap { buttons(in: $0) }
+    }
+
+    func testTheCastButtonHasItsNeighborsLabelAndIsAsWideAsIt() async throws {
+        let model = sandbox.makeModel(channels: channels)
+        let (_, controller) = await openGuide(model)
+        defer { controller.hideSilently() }
+        model.play(channels[0])
+        await settle()
+        let content = try XCTUnwrap(controller.grid.window?.contentView)
+        let cast = try XCTUnwrap(buttons(in: content).first { $0.accessibilityLabel() == "Cast to a TV" })
+        // 75 pt in the approved picture: 10 pt padding, the icon, the word at 13 pt medium, 10 pt padding.
+        XCTAssertEqual(cast.frame.width, 75, accuracy: 1, "the box is not sized by its content")
+        XCTAssertEqual(cast.frame.height, 26, accuracy: 1)
+        XCTAssertEqual(cast.title, "", "the system button still draws its own word")
+        XCTAssertLessThanOrEqual(cast.image?.size.width ?? 0, 1, "the system button still draws its own icon")
+        let edge = content.convert(NSPoint(x: cast.bounds.maxX - 3, y: cast.bounds.midY), from: cast)
+        XCTAssertIdentical(content.hitTest(content.superview?.convert(edge, from: content) ?? edge), cast, "the box does not take the click")
+        if let out = ProcessInfo.processInfo.environment["PROBE_PNG"], let rep = content.bitmapImageRepForCachingDisplay(in: content.bounds) {
+            content.cacheDisplay(in: content.bounds, to: rep)
+            try rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: out))
+        }
     }
 }

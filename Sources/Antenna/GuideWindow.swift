@@ -327,9 +327,12 @@ struct GuideHeaderView: View {
     }
 
     private var castButton: some View {
-        CastButton(session: app.casting, showsTitle: true, isSelfTest: app.isSelfTest)
-            .frame(width: 64, height: 26)
-            .background(ChromeBackground(role: .header))
+        Label("Cast", systemImage: "airplay.video")
+            .chrome(.header)
+            .frame(height: 26)
+            .overlay {
+                CastButton(session: app.casting, isSelfTest: app.isSelfTest, drawsIcon: false)
+            }
     }
 
     private var batmanButton: some View {
