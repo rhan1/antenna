@@ -63,8 +63,6 @@ final class AppCoreTests: XCTestCase {
         XCTAssertEqual(r, CGRect(x: 1336 - 22 - 63, y: 752 - 22 - 63, width: 63, height: 63))
         XCTAssertTrue(r.contains(CGPoint(x: 1290, y: 700)))
         XCTAssertFalse(r.contains(CGPoint(x: 668, y: 376)))
-        let flipped = MuteButtonGeometry.rectBottomLeftOrigin(in: CGSize(width: 1336, height: 752))
-        XCTAssertEqual(flipped.minY, 22)
     }
 
     // MARK: Hover zone

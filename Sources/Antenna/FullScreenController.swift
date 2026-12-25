@@ -13,7 +13,6 @@ final class FullScreenController {
     private var savedFrame: NSRect?
     private var savedDisplay: NSNumber?
     private var savedAspect = NSSize.zero
-    private var savedPresentation: NSApplication.PresentationOptions = []
     private var screenObserver: NSObjectProtocol?
     private var appObserver: NSObjectProtocol?
     private static let raisedLevel = NSWindow.Level(rawValue: NSWindow.Level.mainMenu.rawValue + 1)
@@ -33,7 +32,6 @@ final class FullScreenController {
     /// Where the player stands in for a place on a screen that is gone; it is not remembered until it is moved.
     private var standIn: NSRect?
     var isFullScreen: Bool { savedFrame != nil }
-    var floatingFrame: NSRect { savedFrame ?? window.frame }
 
     init(window: PlayerWindow, root: PlayerRootView, prefs: Preferences, selfTest: Bool, allowPrimaryDisplay: Bool = false) {
         self.window = window
@@ -83,7 +81,6 @@ final class FullScreenController {
         savedFrame = window.frame
         savedDisplay = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber
         savedAspect = window.contentAspectRatio
-        savedPresentation = NSApp.presentationOptions
         // This is the same persisted floating frame used by the guide handoff.
         if savesFrame(), window.frame != standIn { prefs.savedFrame = ScreenGeometry.topLeftRect(fromAppKit: window.frame) }
         window.isPlayerFullScreen = true // suppress frame persistence before any resize notifications

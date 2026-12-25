@@ -15,10 +15,4 @@ public enum MuteButtonGeometry {
         let margin = (size.height * marginFraction).rounded(.down)
         return CGRect(x: size.width - margin - side, y: size.height - margin - side, width: side, height: side)
     }
-
-    /// Same rect for a bottom-left-origin (AppKit, non-flipped) view.
-    public static func rectBottomLeftOrigin(in size: CGSize) -> CGRect {
-        let r = rect(in: size)
-        return CGRect(x: r.minX, y: size.height - r.maxY, width: r.width, height: r.height)
-    }
 }
