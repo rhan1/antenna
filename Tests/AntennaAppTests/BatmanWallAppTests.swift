@@ -763,4 +763,37 @@ final class BatmanWallAppTests: XCTestCase {
         XCTAssertEqual(NSApp.windows.first { $0 is PlayerWindow && $0.isVisible }?.frame, frame)
         XCTAssertTrue(wall.isActive)
     }
+
+    // MARK: Captions, sound, quality and other apps
+
+    func testLeavingALargeTileKeepsItsSound() async throws {
+        Offscreen.size = CGSize(width: 600, height: 400)
+        let (_, ctrl, _) = makeController(channels: defaultCatalog())
+        ctrl.enter()
+        let ready = await waitUntil(15) { ctrl.tiles.count == 4 && ctrl.tiles.allSatisfy { $0.channel != nil } }
+        XCTAssertTrue(ready)
+        func doubleClick(_ index: Int) { ctrl.tiles[index].onClick?(index, 1); ctrl.tiles[index].onClick?(index, 2) }
+        let escape = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+            windowNumber: 0, context: nil, characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53))
+
+        doubleClick(1)
+        XCTAssertEqual(ctrl.enlargedIndex, 1)
+        XCTAssertEqual(ctrl.audibleIndex, 1)
+        ctrl.tiles[1].onClick?(1, 1)
+        XCTAssertNil(ctrl.audibleIndex)
+        XCTAssertEqual(ctrl.window?.handleKey?(escape), true)
+        XCTAssertNil(ctrl.enlargedIndex)
+        XCTAssertNil(ctrl.audibleIndex, "Esc turns the sound of a muted tile on")
+
+        // A double-click back leaves the sound as it was before its first click, heard or muted.
+        doubleClick(1)
+        doubleClick(1)
+        XCTAssertNil(ctrl.enlargedIndex)
+        XCTAssertEqual(ctrl.audibleIndex, 1)
+        doubleClick(1)
+        ctrl.tiles[1].onClick?(1, 1)
+        doubleClick(1)
+        XCTAssertNil(ctrl.enlargedIndex)
+        XCTAssertNil(ctrl.audibleIndex, "a double-click back turns the sound of a muted tile on")
+    }
 }

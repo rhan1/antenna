@@ -364,7 +364,10 @@ final class BatmanController: NSObject {
             tile.isNetworkAvailable = { [weak self] in self?.isNetworkAvailable ?? true }
             tile.forcedHover = options.isSelfTest && options.batmanHover == index
             tile.onClick = { [weak self] index, count in
-                if count == 2 { self?.toggleEnlarge(index) } else { self?.toggleAudible(index) }
+                guard let self else { return }
+                // The first click of a double-click back already switched the sound: switch it back.
+                if count != 2 || self.enlargedIndex == index { self.toggleAudible(index) }
+                if count == 2 { self.toggleEnlarge(index) }
             }
             tile.onStall = { [weak self] index in
                 guard let self else { return }
@@ -691,8 +694,8 @@ final class BatmanController: NSObject {
 
     func toggleEnlarge(_ index: Int) {
         guard tiles.indices.contains(index) else { return }
-        focus(index)
-        enlargedIndex = enlargedIndex == index ? nil : index
+        if enlargedIndex == index { enlargedIndex = nil }
+        else { focus(index); enlargedIndex = index }
         governor.exempt = enlargedIndex
         layoutGrid()
         applyCaps(Array(tiles.indices))
