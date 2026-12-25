@@ -184,7 +184,7 @@ internal class BatmanSession(context: Context, private val model: AntennaViewMod
     }
     private fun retry(index: Int) {
         if (online && slots[index] == null) {
-            val entry = chooseBatmanReplacement("", slots.mapNotNull { it?.id } + failed, ::playable)
+            val entry = chooseBatmanReplacement("", slots.mapNotNull { it?.id }, failed, ::playable)
             if (entry != null) replace(index, entry)
         }
         load(index)
@@ -194,8 +194,8 @@ internal class BatmanSession(context: Context, private val model: AntennaViewMod
         val slot = slots[index] ?: return
         failed += slot.id
         policy.noteFailure(index)
-        val excluded = slots.mapNotNull { it?.id } + failed
-        val entry = chooseBatmanReplacement(slot.region, excluded, ::playable)
+        val others = slots.filterIndexed { i, _ -> i != index }.mapNotNull { it?.id }
+        val entry = chooseBatmanReplacement(slot.region, others, failed, ::playable)
         if (entry == null) {
             retryLater(index)
             return
@@ -218,7 +218,7 @@ internal class BatmanSession(context: Context, private val model: AntennaViewMod
     private fun restoreDefault(index: Int) {
         val shown = slots.mapNotNull { it?.id }
         val default = lineup().slots.getOrNull(index)?.takeIf { slot -> shown.none { BatmanLineup.sameChannel(it, slot.id) } }
-        val spare = if (default == null) chooseBatmanReplacement(slots[index]?.region.orEmpty(), shown + failed, ::playable) else null
+        val spare = if (default == null) chooseBatmanReplacement(slots[index]?.region.orEmpty(), shown, failed, ::playable) else null
         slots[index] = default
         spare?.let { replace(index, it) }
         load(index)
@@ -315,5 +315,5 @@ internal class BatmanSession(context: Context, private val model: AntennaViewMod
 internal fun carriedTiles(hasChannel: List<Boolean>, playing: List<Boolean>, audible: Int?, size: Int): List<Int> =
     hasChannel.indices.filter { hasChannel[it] }.sortedBy { if (it == audible) 0 else if (playing[it]) 1 else 2 }.take(size).sorted()
 
-internal fun chooseBatmanReplacement(region: String, excluded: List<String>, isPlayable: (String) -> Boolean): BatmanLineupEntry? =
-    BatmanLineup.replacementEntries(region, excluded).firstOrNull { isPlayable(it.id) }
+internal fun chooseBatmanReplacement(region: String, excluded: List<String>, failed: Set<String> = emptySet(), isPlayable: (String) -> Boolean): BatmanLineupEntry? =
+    BatmanLineup.replacementEntries(region, excluded, failed).firstOrNull { isPlayable(it.id) }

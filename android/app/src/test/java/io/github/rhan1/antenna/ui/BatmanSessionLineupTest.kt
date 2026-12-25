@@ -96,19 +96,20 @@ class BatmanSessionLineupTest {
         assertEquals(defaults.with(9 to "CustomA.xx@SD"), wall.ids)
     }
 
-    @Test fun oldTileGetsTheFreedChannelWhenItsCountryHasNoOther() {
+    @Test fun oldTileGetsASpareCountryWhenItsCountryHasNoOther() {
         val wall = open()
         wall.choose(9, defaults[2])
-        assertEquals(defaults.with(9 to defaults[2], 2 to defaults[9]), wall.ids)
-        assertEquals(16, wall.ids.filterNotNull().map { it.substringBefore('@') }.toSet().size)
+        val moved = defaults.with(9 to defaults[2], 2 to "NHKWorldJapan.jp@HD")
+        assertEquals(moved, wall.ids)
+        assertEquals("the next opening shows the same wall", moved, open().ids)
     }
 
     // batman-1
     @Test fun deadChannelsStayAwayAndNoOtherTileMoves() {
         val wall = open()
-        dies(4) // France, which has more channels
+        dies(4) // France: the same channel's other listing comes first
         dies(7) // Ukraine, which has none
-        val repaired = defaults.with(4 to "Franceinfo.fr@SD", 7 to "NHKWorldJapan.jp@HD")
+        val repaired = defaults.with(4 to "France24.fr@French", 7 to "NHKWorldJapan.jp@HD")
         assertEquals(repaired, wall.ids)
         wall.choose(0, "CustomB.xx@SD")
         assertEquals(repaired.with(0 to "CustomB.xx@SD"), wall.ids)

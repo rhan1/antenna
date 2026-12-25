@@ -109,6 +109,7 @@ public enum BatmanLineup {
             validOverrides[index] = id
             used.insert(key(id))
         }
+        let picked = used
         let grouped = regions.map { region in entries.filter { $0.region == region } }
         var positions = Array(repeating: 0, count: regions.count)
         var regionIndex = 0
@@ -122,19 +123,24 @@ public enum BatmanLineup {
                 continue
             }
             var found: BatmanLineupEntry?
-            for _ in regions.indices {
-                let current = regionIndex
-                regionIndex = (regionIndex + 1) % regions.count
-                while positions[current] < grouped[current].count {
+            func take(from current: Int) {
+                while found == nil, positions[current] < grouped[current].count {
                     let entry = grouped[current][positions[current]]
                     positions[current] += 1
                     if used.contains(key(entry.id)) { continue }
                     if !isPlayable(entry.id) { skipped.append(entry.id); continue }
                     found = entry
                     used.insert(key(entry.id))
-                    break
                 }
-                if found != nil { break }
+            }
+            for _ in regions.indices where found == nil {
+                let current = regionIndex
+                regionIndex = (regionIndex + 1) % regions.count
+                take(from: current)
+                // The country's only channel was picked for another tile: a spare country fills this one, so nobody moves up.
+                if found == nil, grouped[current].contains(where: { picked.contains(key($0.id)) }) {
+                    for spare in regions.indices.dropFirst(count) { take(from: spare) }
+                }
             }
             guard let entry = found else { break }
             slots.append(BatmanSlot(index: index, id: entry.id, region: entry.region, language: entry.language, isOverride: false))

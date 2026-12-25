@@ -2,6 +2,7 @@ package io.github.rhan1.antenna.ui
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import io.github.rhan1.antenna.core.BatmanLineup
 import org.junit.Test
 
@@ -22,9 +23,9 @@ class BatmanSessionLogicTest {
         val unavailableCountries = BatmanLineup.coreCountries.drop(16).toSet()
         val unavailable = BatmanLineup.defaultEntries.filter { it.region in unavailableCountries }.map { it.id }.toSet()
         val isPlayable: (String) -> Boolean = { it !in unavailable }
-        val sky = chooseBatmanReplacement("United Kingdom", wall, isPlayable)
+        val sky = chooseBatmanReplacement("United Kingdom", wall, isPlayable = isPlayable)
         assertEquals("SkyNews.ie@SD", sky?.id)
-        val next = chooseBatmanReplacement("United Kingdom", wall + sky!!.id, isPlayable)
+        val next = chooseBatmanReplacement("United Kingdom", wall + sky!!.id, isPlayable = isPlayable)
         assertEquals("ArirangTV.kr@HD", next?.id)
         assertEquals("South Korea", next?.region)
         // Positive control: an available unshown core country still precedes the extras.
@@ -37,5 +38,11 @@ class BatmanSessionLogicTest {
         val playing = List(16) { it != 5 && it != 2 }
         assertEquals(listOf(0, 1, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13), carriedTiles(channel, playing, null, 12))
         assertEquals("the tile with sound stays", listOf(0, 1, 3, 4, 6, 7, 8, 9, 10, 11, 12, 15), carriedTiles(channel, playing, 15, 12))
+    }
+
+    @Test fun theOtherListingOfAFailedChannelIsTriedFirst() {
+        val next = chooseBatmanReplacement("Russia", emptyList(), setOf("RT.ru@HD")) { true }
+        assertEquals("RT.ru@SD", next?.id)
+        assertTrue("no doubles on the wall", chooseBatmanReplacement("Russia", listOf("RT.ru@SD"), setOf("RT.ru@HD")) { true }?.id != "RT.ru@SD")
     }
 }

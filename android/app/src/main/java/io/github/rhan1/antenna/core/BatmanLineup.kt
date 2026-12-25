@@ -40,11 +40,12 @@ object BatmanLineup {
     val extraCountries = regions.drop(CORE_COUNT)
     val defaultEntries = countries.flatMap { country -> country.channels.map { BatmanLineupEntry(it.first, country.name, it.second) } }
     fun sameChannel(a: String, b: String) = a.substringBefore('@') == b.substringBefore('@')
-    fun replacementEntries(region: String, excluding: List<String>): List<BatmanLineupEntry> {
+    /** Excludes every listing of the channels on the wall, but only the failed listings themselves (as on the Mac). */
+    fun replacementEntries(region: String, excluding: List<String>, failed: Set<String> = emptySet()): List<BatmanLineupEntry> {
         fun excluded(entry: BatmanLineupEntry) = excluding.any { sameChannel(it, entry.id) }
         val shown = defaultEntries.filter(::excluded).map { it.region }.toSet()
         val others = defaultEntries.filter { it.region != region }
-        return (defaultEntries.filter { it.region == region } + others.filter { it.region !in shown } + others.filter { it.region in shown }).filterNot(::excluded)
+        return (defaultEntries.filter { it.region == region } + others.filter { it.region !in shown } + others.filter { it.region in shown }).filterNot { it.id in failed || excluded(it) }
     }
     fun resolve(count: Int, entries: List<BatmanLineupEntry> = defaultEntries, overrides: Map<Int, String> = emptyMap(),
                 isPlayable: (String) -> Boolean, regionFor: (String) -> String? = { null }, languageFor: (String) -> String? = { null }): BatmanResolution {
@@ -56,6 +57,7 @@ object BatmanLineup {
             if (key(id) in used) continue
             validOverrides[index] = id; used.add(key(id))
         }
+        val picked = used.toSet()
         val grouped = regions.map { region -> entries.filter { it.region == region } }
         val positions = IntArray(regions.size); var regionIndex = 0
         val slots = mutableListOf<BatmanSlot>()
@@ -68,14 +70,19 @@ object BatmanLineup {
                 continue
             }
             var found: BatmanLineupEntry? = null
-            for (ignored in regions.indices) {
-                val current = regionIndex; regionIndex = (regionIndex + 1) % regions.size
-                while (positions[current] < grouped[current].size) {
+            fun take(current: Int) {
+                while (found == null && positions[current] < grouped[current].size) {
                     val entry = grouped[current][positions[current]++]
                     if (key(entry.id) in used) continue
                     if (!isPlayable(entry.id)) { skipped.add(entry.id); continue }
-                    found = entry; used.add(key(entry.id)); break
+                    found = entry; used.add(key(entry.id))
                 }
+            }
+            for (ignored in regions.indices) {
+                val current = regionIndex; regionIndex = (regionIndex + 1) % regions.size
+                take(current)
+                // The country's only channel was picked for another tile: a spare country fills this one, so nobody moves up.
+                if (found == null && grouped[current].any { key(it.id) in picked }) for (spare in count until regions.size) take(spare)
                 if (found != null) break
             }
             val entry = found ?: break
