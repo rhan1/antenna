@@ -77,6 +77,8 @@ final class BatmanController: NSObject {
     private var deadTileHookApplied = false
     private var resolutionTask: Task<Void, Never>?
     private var resolutionGeneration = 0
+    /// False from Reset Lineup until the next lineup is on the wall, also when another pass overtakes that one.
+    private var keepsShownChannels = true
     private var sessionGeneration = 0
     private var restorationTask: Task<Void, Never>?
     private var skipped: [String] = []
@@ -488,7 +490,7 @@ final class BatmanController: NSObject {
             guard !Task.isCancelled, isActive, generation == resolutionGeneration else { return }
             let ids = Set(BatmanLineup.defaultEntries.map(\.id))
             if isNetworkAvailable {
-                let probes = ids.sorted().filter { playableCache[$0] == nil }.compactMap { model.channel(id: $0) }
+                let probes = ids.sorted().filter { self.playableCache[$0] == nil }.compactMap { self.model.channel(id: $0) }
                 await withTaskGroup(of: (String, (LiveStatus, StreamSource)?).self) { group in
                     var next = 0
                     func enqueue() {
@@ -511,14 +513,25 @@ final class BatmanController: NSObject {
                     && self.model.channel(id: id).map { self.isPlayable($0) } == true
             }
             let overrides = userOverrides.merging(validSessionOverrides) { _, session in session }
-            let resolved = BatmanLineup.resolve(count: tiles.count, overrides: overrides,
-                isPlayable: { id in
-                    guard !self.failedIDs.contains(id),
-                          let channel = self.model.channel(id: id), self.isPlayable(channel) else { return false }
-                    return !MPVEnginePolicy.streams(for: channel, mpvAvailable: false).isEmpty
-                }, regionFor: { id in
-                    self.region(for: id)
-                }, languageFor: { self.directoryLanguages?[$0] })
+            // Tiles keep their channel while it plays or its answer is still missing; only a failure or his own pick moves it.
+            var shown: [Int: String] = [:]
+            if keepsShownChannels {
+                for tile in tiles {
+                    if let id = tile.channel?.id, overrides[tile.index] != id, !failedIDs.contains(id), let channel = model.channel(id: id),
+                       playableCache[id] == nil || isPlayable(channel) { shown[tile.index] = id }
+                }
+            }
+            keepsShownChannels = true
+            let playable: (String) -> Bool = { id in
+                guard !self.failedIDs.contains(id),
+                      let channel = self.model.channel(id: id), self.isPlayable(channel) else { return false }
+                return !MPVEnginePolicy.streams(for: channel, mpvAvailable: false).isEmpty
+            }
+            let resolved = shown.isEmpty
+                ? BatmanLineup.resolve(count: tiles.count, overrides: overrides, isPlayable: playable,
+                    regionFor: { self.region(for: $0) }, languageFor: { self.directoryLanguages?[$0] })
+                : BatmanLineup.refill(count: tiles.count, shown: shown, overrides: overrides, isPlayable: playable,
+                    regionFor: { self.region(for: $0) }, languageFor: { self.directoryLanguages?[$0] })
             slots = Dictionary(uniqueKeysWithValues: resolved.slots.map { ($0.index, $0) })
             skipped = resolved.skipped
             BatmanProof.event("lineup resolved: \(resolved.slots.count) slots, skipped \(resolved.skipped)")
@@ -979,7 +992,7 @@ final class BatmanController: NSObject {
     @objc private func captionsItem(_ sender: Any?) { toggleCaptions() }
     @objc private func resetLineup(_ sender: Any?) {
         sessionOverrides = [:]; failedIDs = []; playableCache = [:]
-        model.prefs.batmanOverrides = [:]; resolveLineup()
+        model.prefs.batmanOverrides = [:]; keepsShownChannels = false; resolveLineup()
     }
     @objc private func replaceChannel(_ sender: NSMenuItem) { showQuickSwitch(for: sender.tag) }
 

@@ -680,6 +680,7 @@ final class BatmanWallAppTests: XCTestCase {
         XCTAssertNotNil(ctrl.tiles[1].channel)
         XCTAssertNotEqual(ctrl.tiles[1].channel?.id, "France24.fr@English")
         XCTAssertEqual(ctrl.tiles[0].channel?.id, "CNNInternational.us@NorthAmerica")
+        XCTAssertEqual(ctrl.tiles[2].channel?.id, "RecordNews.br@SD")
     }
 
     func testOneChannelWithSilentAddressesDoesNotHoldUpTheWall() async throws {
@@ -707,6 +708,44 @@ final class BatmanWallAppTests: XCTestCase {
         XCTAssertTrue(opened, "the wall is still black after the 5 s limit of one channel")
         XCTAssertEqual(ctrl.tiles.map { $0.channel?.id ?? "" },
                        ["CNNInternational.us@NorthAmerica", "ImagenTV.mx@SD", "RecordNews.br@SD", "BBCNews.uk@NorthAmerica"])
+    }
+
+    func testSwapKeepsTheOtherTilesWhenASkippedCountryAnswersLater() async throws {
+        Offscreen.size = CGSize(width: 600, height: 400) // 4 tiles
+        let mexico = ["ImagenTV.mx@SD", "MilenioTelevision.mx@SD"]
+        mexico.forEach { server.setDrop($0, true) }
+        let custom = testChannel("CustomNews.xx@SD", server.url("custom"))
+        let (model, ctrl, qs) = makeController(channels: defaultCatalog(extra: [custom]), useFakeClock: true)
+        ctrl.enter()
+        let ready = await waitUntil(10) { ctrl.tiles.count == 4 && ctrl.tiles.allSatisfy { $0.player.currentItem != nil } }
+        XCTAssertTrue(ready)
+        let shown = ["RecordNews.br@SD", "BBCNews.uk@NorthAmerica", "France24.fr@English"]
+        XCTAssertEqual(ctrl.tiles.dropFirst().map { $0.channel?.id ?? "" }, shown)
+        let items = ctrl.tiles.map { $0.player.currentItem }
+
+        mexico.forEach { server.setDrop($0, false) }
+        let before = server.playlistRequests("ImagenTV.mx@SD")
+        pick(custom, for: 0, ctrl, qs)
+        let askedAgain = await waitUntil(10) { self.server.playlistRequests("ImagenTV.mx@SD") > before }
+        XCTAssertTrue(askedAgain)
+        _ = await waitUntil(2) { ctrl.tiles[1].channel?.id != shown[0] }
+        XCTAssertEqual(ctrl.tiles.map { $0.channel?.id ?? "" }, [custom.id] + shown, "swapping tile 0 must not move the others")
+        for index in 1..<4 { XCTAssertTrue(ctrl.tiles[index].player.currentItem === items[index], "tile \(index) loaded again") }
+
+        // His pick still wins over a tile that shows the same channel; only that tile gets another one.
+        pick(try XCTUnwrap(model.channel(id: "RecordNews.br@SD")), for: 3, ctrl, qs)
+        let filled = await waitUntil(10) { ctrl.tiles[1].channel?.id == "ImagenTV.mx@SD" }
+        XCTAssertTrue(filled)
+        XCTAssertEqual(ctrl.tiles.map { $0.channel?.id ?? "" }, [custom.id, "ImagenTV.mx@SD", shown[1], "RecordNews.br@SD"])
+
+        // Reset Lineup still brings the built-in order back, also when he picks a channel before it is done.
+        let reset = try XCTUnwrap(ctrl.tiles[0].contextMenu?().item(withTitle: "Reset Lineup"))
+        _ = (reset.target as AnyObject?)?.perform(try XCTUnwrap(reset.action), with: reset)
+        pick(custom, for: 0, ctrl, qs)
+        let standard = await waitUntil(10) {
+            ctrl.tiles.map { $0.channel?.id ?? "" } == [custom.id, "ImagenTV.mx@SD", "RecordNews.br@SD", "BBCNews.uk@NorthAmerica"]
+        }
+        XCTAssertTrue(standard)
     }
 
     // MARK: Leaving the wall and menu shortcuts on it
