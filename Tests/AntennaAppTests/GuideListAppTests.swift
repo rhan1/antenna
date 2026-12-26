@@ -90,6 +90,33 @@ final class GuideListAppTests: XCTestCase {
         XCTAssertEqual(grid.offset.y, 10 * GuideGridView.rowHeight + 13)
     }
 
+    // RB-7
+    func testAClosedGuideWaitsWithNewFavoritesAndANewList() async throws {
+        let model = sandbox.makeModel(channels: channels)
+        let (guide, controller) = await openGuide(model)
+        controller.hideSilently()
+        await settle()
+        let before = guide.revision
+        var lookups = 0
+        let watching = guide.$index.dropFirst().sink { _ in lookups += 1 }
+        defer { watching.cancel() }
+
+        model.toggleFavorite("ch40")
+        await settle()
+        XCTAssertEqual(guide.revision, before, "a star ranked the list of a closed guide")
+        model.setCatalogForTesting(Catalog(channels: channels + [testChannel("new", deadURL)]))
+        await settle()
+        XCTAssertEqual(guide.revision, before, "a new channel list ranked the list of a closed guide")
+        XCTAssertEqual(lookups, 0, "a new channel list was sorted in for a closed guide")
+
+        controller.show(activate: false)
+        defer { controller.hideSilently() }
+        XCTAssertEqual(guide.rows.first?.id, "ch40", "the opened guide does not show the new favorite")
+        XCTAssertTrue(guide.rows.contains { $0.id == "new" }, "the opened guide shows the old list")
+        XCTAssertEqual(lookups, 1)
+        XCTAssertEqual(guide.revision, before + 1)
+    }
+
     func testSearchAndFilterStartAtTheTop() async throws {
         let model = sandbox.makeModel(channels: channels)
         let (guide, controller) = await openGuide(model)

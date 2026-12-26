@@ -42,6 +42,7 @@ final class GuideModel: ObservableObject {
     private(set) var orderRevision = 0
     private(set) var filterRevision = 0
     private var isClosed = false
+    private var lookupsOutdated = false
     /// Check results re-apply the hiding at most this often; his own switches apply at once.
     private static let availabilityInterval: TimeInterval = 15
     private var availabilityWork: DispatchWorkItem?
@@ -253,6 +254,8 @@ final class GuideModel: ObservableObject {
     }
 
     private func rebuildLookups() {
+        lookupsOutdated = isClosed
+        guard !isClosed else { return }
         countryByCode = Dictionary(app.catalog.countries.map { ($0.code, $0) }, uniquingKeysWith: { a, _ in a })
         categoryNames = Dictionary(app.catalog.categories.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a })
         languageNames = Dictionary((directory?.languages ?? []).map { ($0.code, $0.name) }, uniquingKeysWith: { a, _ in a })
@@ -265,7 +268,10 @@ final class GuideModel: ObservableObject {
         }
     }
 
+    /// A closed guide does nothing here; open() catches up. Only the checks hear of a new directory at once.
     func recompute(updateAvailability: Bool = true) {
+        guard !isClosed else { app.updateAvailabilityPriorities(directory: directory); return }
+        if lookupsOutdated { rebuildLookups() }
         let t0 = CACurrentMediaTime()
         let data = directory ?? DirectoryData()
         guard let index else { rows = []; return }
