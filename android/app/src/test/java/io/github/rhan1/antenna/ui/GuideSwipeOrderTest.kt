@@ -141,12 +141,16 @@ class GuideSwipeOrderTest {
         assertEquals(initial[0].id, back.id)
     }
 
+    /** One failed play is only a first sign; with an earlier one on file the next counts. */
+    private fun everyChannelFailedAMinuteAgo(count: Int) {
+        val minuteAgo = System.currentTimeMillis() - 60_000
+        File(TestApplication(folder.root).filesDir, "availability.json").writeText((0 until count).joinToString(",", "{", "}") {
+            "\"ch-$it\":{\"status\":\"UNKNOWN\",\"checkedAt\":$minuteAgo,\"firstFailureAt\":$minuteAgo}" })
+    }
+
     // tablet-8
     @Test fun fullScreenSwipeContinuesPastChannelThatBecomesUnavailable() {
-        // Every channel has failed once a minute ago, so the next failed play counts.
-        val minuteAgo = System.currentTimeMillis() - 60_000
-        File(TestApplication(folder.root).filesDir, "availability.json").writeText((0 until 8).joinToString(",", "{", "}") {
-            "\"ch-$it\":{\"status\":\"UNKNOWN\",\"checkedAt\":$minuteAgo,\"firstFailureAt\":$minuteAgo}" })
+        everyChannelFailedAMinuteAgo(8)
         val repo = repositoryWithChannels(8)
         val state = GuideListState(repo)
         val filter = GuideFilterState(hideUnavailable = true)
@@ -191,6 +195,7 @@ class GuideSwipeOrderTest {
 
     // RB-12
     @Test fun clearFiltersKeepsHideUnavailableUnlessNothingWouldBeLeft() {
+        everyChannelFailedAMinuteAgo(3)
         val repo = repositoryWithChannels(3)
         val hide = GuideFilterState(hideUnavailable = true)
         val routing = RoutingSettings()
