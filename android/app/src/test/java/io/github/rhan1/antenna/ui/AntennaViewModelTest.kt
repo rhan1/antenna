@@ -66,6 +66,25 @@ class AntennaViewModelTest {
         model.play(channel.copy(id = "other")); pass(5)
         assertTrue(start().ended)
     }
+    @Test fun theStartScreenStaysThreeSecondsAndTheSoundWaitsForIt() {
+        model.start(); network.push(wifi); model.play(channel)
+        model.startScreenShown()
+        engine.pictureArrives(); engine.firstFrameShows(); pass(2)
+        assertFalse("nobody could see it", model.startScreen.value.ended)
+        assertEquals(1f, model.startScreen.value.fraction)
+        assertEquals("the channel is heard behind it", 0f, engine.volume)
+        assertFalse("his own setting stays", model.player.state.value.muted)
+        pass(1)
+        assertTrue(model.startScreen.value.ended)
+        assertEquals(1f, engine.volume)
+    }
+    @Test fun aSkippedStartScreenGivesTheSoundBackAtOnce() {
+        model.start(); network.push(wifi); model.play(channel); model.startScreenShown()
+        assertEquals(0f, engine.volume)
+        model.skipStartScreen()
+        assertEquals(1f, engine.volume)
+        model.toggleMute(); assertEquals(0f, engine.volume)
+    }
     @Test fun aChannelWithSoundOnlyEndsTheStartScreen() {
         model.start(); network.push(wifi); model.play(channel); pass(1)
         assertFalse(model.startScreen.value.ended)

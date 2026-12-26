@@ -63,9 +63,11 @@ final class PlayerController: ObservableObject {
     }
     func setAudio(muted: Bool, volume: Float) {
         audioMuted = muted; audioVolume = volume
-        player.isMuted = muted; player.volume = volume
-        mpvEngine?.setAudio(muted: muted, volume: volume)
+        player.isMuted = muted || holdsSound; player.volume = volume
+        mpvEngine?.setAudio(muted: muted || holdsSound, volume: volume)
     }
+    /// No sound while the start screen covers the picture; the owner's own mute setting is not touched.
+    var holdsSound = false { didSet { if holdsSound != oldValue { setAudio(muted: audioMuted, volume: audioVolume) } } }
     /// How far the app's first start has come, for the start screen; it only ever goes up.
     @Published private(set) var startStep = StartScreenProgress.Step.opening
     private func reached(_ step: StartScreenProgress.Step) { if step > startStep { startStep = step } }
@@ -469,14 +471,14 @@ final class PlayerController: ObservableObject {
         do {
             if mpvEngine == nil {
                 let setup = Date()
-                mpvEngine = try MPVEngine(muted: audioMuted, volume: audioVolume, selfTest: selfTest)
+                mpvEngine = try MPVEngine(muted: audioMuted || holdsSound, volume: audioVolume, selfTest: selfTest)
                 engineSetupSeconds = Date().timeIntervalSince(setup)
             }
             guard let engine = mpvEngine else { return }
             engineName = "mpv"
             observedSuccess = false; observedMPVFailure = false
             hasPlayedCurrentItem = false
-            engine.setAudio(muted: audioMuted, volume: audioVolume)
+            engine.setAudio(muted: audioMuted || holdsSound, volume: audioVolume)
             mpvLoadRequests += 1
             engine.onUpdate = { [weak self] value in
                 guard let self, self.engineName == "mpv", value.loadCount == self.mpvLoadRequests else { return }

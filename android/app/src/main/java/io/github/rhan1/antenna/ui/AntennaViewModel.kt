@@ -90,14 +90,32 @@ class AntennaViewModel @JvmOverloads constructor(application: Application, priva
     }
 
     private fun observeStart() {
+        if (mutableStartScreen.value.ended) return
         val state = player.state.value
         // A channel with sound only never shows a picture.
         val soundOnly = state.status == PlaybackStatus.Playing && !player.exoPlayer.currentTracks.isEmpty && !player.exoPlayer.currentTracks.containsType(C.TRACK_TYPE_VIDEO)
-        mutableStartScreen.value = mutableStartScreen.value.observe(mutableCurrent.value != null, startStep,
-            over = state.status is PlaybackStatus.Unavailable || state.pausedByOther || soundOnly || mutableShowReload.value || wallOpen)
+        setStartScreen(mutableStartScreen.value.observe(mutableCurrent.value != null, startStep,
+            over = state.status is PlaybackStatus.Unavailable || state.pausedByOther || soundOnly || mutableShowReload.value || wallOpen,
+            // A picture that came before the pirate was drawn has nothing to wait for.
+            seenLongEnough = !startShown || startSeenLongEnough))
     }
 
-    fun skipStartScreen() { mutableStartScreen.value = mutableStartScreen.value.skip() }
+    private var startShown = false
+    private var startSeenLongEnough = false
+    /** The pirate is on the screen: from now on it stays its three seconds, and the channel's sound waits for it. */
+    fun startScreenShown() {
+        if (startShown || mutableStartScreen.value.ended) return
+        startShown = true
+        player.holdsSound = true
+        viewModelScope.launch { delay(StartScreenProgress.SHORTEST); startSeenLongEnough = true; observeStart() }
+    }
+
+    private fun setStartScreen(next: StartScreenProgress) {
+        mutableStartScreen.value = next
+        if (next.ended) player.holdsSound = false
+    }
+
+    fun skipStartScreen() { setStartScreen(mutableStartScreen.value.skip()) }
 
     internal fun notePlayback(id: String, succeeded: Boolean, status: Int?) {
         repository.availability.recordPlayback(id, succeeded, status)

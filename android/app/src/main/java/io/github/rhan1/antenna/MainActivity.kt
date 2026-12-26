@@ -62,7 +62,7 @@ class MainActivity : ComponentActivity() {
                 PipContent(inPictureInPicture, { PipVideoSurface(model) }) { AntennaApp(model, this) }
                 val start by model.startScreen.collectAsState()
                 val current by model.current.collectAsState()
-                PirateStartScreen(start, current?.name, model::skipStartScreen)
+                PirateStartScreen(start, current?.name, model::startScreenShown, model::skipStartScreen)
             }
         }
     }

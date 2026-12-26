@@ -19,7 +19,7 @@ The design follows Apple's Human Interface Guidelines: standard macOS-style butt
 - **Cast to a TV** with AirPlay or Chromecast / Google TV: the TV plays the channel and your Mac becomes the remote. See [Cast to a TV](#cast-to-a-tv).
 - **4K** streams when mpv is installed.
 - **Hide unavailable** channels that are offline or blocked from your network.
-- **Start screen:** the piraTza Systems pirate shows how far the first channel has come and leaves with the first picture; a click or key skips it. The tablet has it too.
+- **Start screen:** the piraTza Systems pirate shows how far the first channel has come and leaves with the first picture, after three seconds at the earliest; a click or key skips it. The tablet has it too.
 
 ## Install (build it yourself)
 

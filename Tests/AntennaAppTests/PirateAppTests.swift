@@ -25,8 +25,18 @@ final class PirateAppTests: XCTestCase {
         let named = await waitUntil(5) { pirate.tuningText == "TUNING IN: Test news" }
         XCTAssertTrue(named)
         XCTAssertNil(pirate.hitTest(NSPoint(x: 5, y: 5)), "clicks reach the picture")
+        let player = app.model.playerController
+        app.model.muted = false; app.model.volume = 0 // unmuted without a sound
+        XCTAssertTrue(player.player.isMuted, "the channel is heard behind the pirate")
+        let opened = Date()
+        let pictured = await waitUntil(30) { player.startStep == .picture }
+        XCTAssertTrue(pictured)
+        if Date().timeIntervalSince(opened) < 2.5 { XCTAssertNotNil(root.startScreen, "gone before anyone could see it") }
         let gone = await waitUntil(30) { root.startScreen == nil && pirate.superview == nil }
         XCTAssertTrue(gone, "the picture plays and the pirate is still there")
+        XCTAssertGreaterThan(Date().timeIntervalSince(opened), 2.7)
+        XCTAssertFalse(player.player.isMuted, "the sound does not come back")
+        app.model.muted = true
         XCTAssertEqual(app.model.playerController.startStep, .picture)
         app.model.play(id: "music")
         try await Task.sleep(nanoseconds: 300_000_000)

@@ -10,11 +10,15 @@ data class StartScreenProgress(val step: Step = Step.OPENING, val ended: Boolean
     val fraction: Float get() = step.ordinal / Step.PICTURE.ordinal.toFloat()
 
     /** [known]: there is a channel to start. The app itself may still change it, from a stand-in to the last one watched. */
-    fun observe(known: Boolean, reached: Step, over: Boolean): StartScreenProgress = when {
+    fun observe(known: Boolean, reached: Step, over: Boolean, seenLongEnough: Boolean = true): StartScreenProgress = when {
         ended -> this
         over -> copy(ended = true)
         !known -> this
-        else -> maxOf(step, reached, Step.CHANNEL_KNOWN).let { copy(step = it, ended = it == Step.PICTURE) }
+        else -> maxOf(step, reached, Step.CHANNEL_KNOWN).let { copy(step = it, ended = it == Step.PICTURE && seenLongEnough) }
     }
     fun skip() = copy(ended = true)
+    companion object {
+        /** Milliseconds it stays at least: nobody sees a start screen that flashes by. */
+        const val SHORTEST = 3000L
+    }
 }

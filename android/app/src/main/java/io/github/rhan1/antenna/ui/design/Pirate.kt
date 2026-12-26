@@ -102,7 +102,7 @@ private val LINES = listOf(20, 28, 33, 28, 28)
 
 /** The pirate over everything while the first channel loads; gone for good after that. */
 @Composable
-internal fun PirateStartScreen(progress: StartScreenProgress, channel: String?, onSkip: () -> Unit) {
+internal fun PirateStartScreen(progress: StartScreenProgress, channel: String?, onShown: () -> Unit, onSkip: () -> Unit) {
     var present by remember { mutableStateOf(!progress.ended) }
     if (!present) return
     val context = LocalContext.current
@@ -124,6 +124,7 @@ internal fun PirateStartScreen(progress: StartScreenProgress, channel: String?, 
         if (progress.step == StartScreenProgress.Step.PICTURE && !still) alpha.animateTo(0f, tween(250))
         present = false
     }
+    LaunchedEffect(art.isNotEmpty()) { if (art.isNotEmpty()) onShown() }
     val letters = remember { nameLetters(context) }
     val lines = remember { Paint().apply { color = 0x33000000; xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC_ATOP) } }
     val skip by rememberUpdatedState(onSkip)

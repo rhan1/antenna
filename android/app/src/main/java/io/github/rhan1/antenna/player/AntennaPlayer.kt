@@ -342,12 +342,15 @@ class AntennaPlayer(
         if (timeline.isEmpty) return engine.currentPosition
         return engine.currentPosition + timeline.getWindow(engine.currentMediaItemIndex, androidx.media3.common.Timeline.Window()).positionInFirstPeriodMs
     }
+    /** No sound while the start screen covers the picture; the owner's own mute setting is not touched. */
+    var holdsSound = false
+        set(value) { if (field != value) { field = value; if (!released) engine.volume = if (value || state.value.muted) 0f else 1f } }
     fun setMuted(muted: Boolean) {
         if (released) return
         // A muted picture leaves the sound to other apps; wall tiles never ask for it.
         engine.setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), !tile && !muted)
         engine.setHandleAudioBecomingNoisy(!muted)
-        engine.volume = if (muted) 0f else 1f; mutableState.value = state.value.copy(muted = muted)
+        engine.volume = if (muted || holdsSound) 0f else 1f; mutableState.value = state.value.copy(muted = muted)
     }
     fun stop() {
         if (released) return

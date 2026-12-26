@@ -91,6 +91,7 @@ final class PlayerRootView: NSView {
     /// The pirate, from the opening of the window until the first picture; nil for the rest of the app's life.
     private(set) var startScreen: PirateStartView?
     private var start = StartScreenProgress()
+    private var startSeenLongEnough = false
     private let castHost: PassThroughHostingView<CastStatusView>
     private let overlayState = OverlayState()
     private var cancellables: Set<AnyCancellable> = []
@@ -207,12 +208,22 @@ final class PlayerRootView: NSView {
         addSubview(barHost, positioned: .above, relativeTo: view)
         addSubview(muteButton, positioned: .above, relativeTo: barHost)
         startScreen = view
+        // Silent like its pictures: the channel is heard once it can be seen.
+        model.playerController.holdsSound = true
+        // Counted from the first turn of the run loop, when the window is up.
+        DispatchQueue.main.async {
+            DispatchQueue.main.asyncAfter(deadline: .now() + StartScreenProgress.shortest) { [weak self] in
+                self?.startSeenLongEnough = true
+                self?.updateOverlays(animated: true)
+            }
+        }
         updateOverlays(animated: false)
     }
 
     func skipStartScreen() {
         guard let view = startScreen else { return }
         start.skip(); startScreen = nil
+        model.playerController.holdsSound = false
         view.leave(fading: false)
         updateOverlays(animated: false)
     }
@@ -221,10 +232,13 @@ final class PlayerRootView: NSView {
         guard let view = startScreen else { return }
         let player = model.playerController
         let stopped = player.playSessionCount > 0 && player.phase == .idle
-        start.observe(channel: model.current?.id, reached: player.startStep,
+        start.observe(channel: model.current?.id, reached: player.startStep, seenLongEnough: startSeenLongEnough,
                       over: player.isUnavailable || player.showsReloadButton || stopped || model.casting.isActive || model.casting.notice != nil || model.isBatmanActive)
         view.show(start.fraction, channel: model.current?.name)
-        if start.ended { startScreen = nil; view.leave(fading: start.step == .picture) }
+        guard start.ended else { return }
+        startScreen = nil
+        player.holdsSound = false
+        view.leave(fading: start.step == .picture)
     }
 
     // MARK: Overlays
