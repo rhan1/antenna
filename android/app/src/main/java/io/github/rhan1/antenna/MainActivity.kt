@@ -1,5 +1,6 @@
 package io.github.rhan1.antenna
 
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.PictureInPictureParams
 import android.content.Context
@@ -86,6 +87,7 @@ class MainActivity : ComponentActivity() {
     }
 
     /** A key skips the start screen and still does its work. */
+    @SuppressLint("RestrictedApi") // Android's own method; only androidx's copy of it is marked as internal
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (event.action == KeyEvent.ACTION_DOWN && !event.isSystem) model.skipStartScreen()
         return super.dispatchKeyEvent(event)

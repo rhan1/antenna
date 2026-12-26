@@ -69,8 +69,8 @@ object DecoderBudgets {
      */
     private fun performanceLimit(info: MediaCodecInfo, width: Int, height: Int, fps: Int): Int {
         val video = info.getCapabilitiesForType(MediaFormat.MIMETYPE_VIDEO_AVC).videoCapabilities ?: return FALLBACK_TILES
-        val points = if (Build.VERSION.SDK_INT >= 29) video.supportedPerformancePoints.orEmpty() else emptyList()
-        if (points.isNotEmpty()) {
+        if (Build.VERSION.SDK_INT >= 29 && !video.supportedPerformancePoints.isNullOrEmpty()) {
+            val points = video.supportedPerformancePoints.orEmpty()
             var best = 0
             for (n in 1..MAX_TILES) {
                 val load = MediaCodecInfo.VideoCapabilities.PerformancePoint(width, height * n, fps)

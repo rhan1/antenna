@@ -81,6 +81,7 @@ import kotlinx.coroutines.withContext
 
 private const val TILE_CAPTION_TEXT_SIZE_FRACTION = 0.06f
 
+@androidx.annotation.OptIn(UnstableApi::class)
 private fun tileCaptionStyle() = CaptionStyleCompat(
     AndroidColor.WHITE,
     AndroidColor.argb(178, 0, 0, 0),

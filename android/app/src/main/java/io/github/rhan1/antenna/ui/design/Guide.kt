@@ -2,6 +2,7 @@ package io.github.rhan1.antenna.ui.design
 
 import android.app.Activity
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -278,6 +279,8 @@ fun AntennaApp(model: AntennaViewModel, activity: Activity) {
 private fun GuideHeader(spec: Spec, repository: AntennaRepository, current: Channel?, now: GuideProgram?, programs: Map<String, List<GuideProgram>>,
     clock: Long, isFavorite: Boolean, onFavorite: () -> Unit, onFullScreen: () -> Unit, onBatman: () -> Unit, modifier: Modifier) {
     val availabilityRevision by repository.availability.updates.collectAsState()
+    val catalog by repository.catalog.collectAsState()
+    val directory by repository.directory.collectAsState()
     BoxWithConstraints(modifier) {
         val upNextWidth = (maxWidth * .34f).coerceIn(spec.d(170f), spec.d(250f))
         Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(spec.d(20f))) {
@@ -291,7 +294,7 @@ private fun GuideHeader(spec: Spec, repository: AntennaRepository, current: Chan
                             Text(it, color = Color.White.copy(alpha = .7f), fontSize = spec.t(13f), maxLines = 2, overflow = TextOverflow.Ellipsis)
                         }
                     }
-                    val facts = remember(repository, current, availabilityRevision, repository.catalog.value, repository.directory.value) { factsLine(repository, current) }
+                    val facts = remember(repository, current, availabilityRevision, catalog, directory) { factsLine(repository, current) }
                     if (facts.isNotEmpty()) Text(facts, color = Color.White.copy(alpha = .85f), fontSize = spec.t(13f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 } else Text("Nothing playing", color = Color.White.copy(alpha = .6f), fontSize = spec.t(20f), fontWeight = FontWeight.SemiBold)
                     FlowRow(Modifier.padding(top = spec.d(4f)), horizontalArrangement = Arrangement.spacedBy(spec.d(10f)), verticalArrangement = Arrangement.spacedBy(spec.d(8f))) {
@@ -485,7 +488,7 @@ internal fun NativeButton(spec: Spec, label: String, active: Boolean, modifier: 
     val focus = remember { MutableInteractionSource() }
     Box(modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp).clickable(interactionSource = focus, indication = null, onClick = onClick), contentAlignment = Alignment.Center) {
         Row((if (surfaceHeight != null) Modifier.height(surfaceHeight) else Modifier)
-            .nativeSurface(active)
+            .tvFocus(focus).nativeSurface(active)
             .padding(horizontal = spec.d(12f), vertical = if (surfaceHeight != null) 0.dp else spec.d(8f)), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(spec.d(4f))) {
             Text(label, color = spec.buttonText(active), fontSize = spec.t(12.5f), fontWeight = FontWeight.Medium, maxLines = 1)
@@ -511,8 +514,10 @@ private fun MenuPill(spec: Spec, label: String, selected: String?, selectedName:
 }
 
 @Composable
-internal fun MenuRow(spec: Spec, label: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    Row(modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(onClick = onClick).padding(horizontal = 12.dp),
+internal fun MenuRow(spec: Spec, label: String, selected: Boolean, modifier: Modifier = Modifier, start: Boolean = false, onClick: () -> Unit) {
+    val source = remember { MutableInteractionSource() }
+    Row(modifier.fillMaxWidth().heightIn(min = 48.dp).tvFocus(source).tvStart(start)
+        .clickable(source, LocalIndication.current, onClick = onClick).padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(label, Modifier.weight(1f), fontSize = spec.t(13f), color = Color.White, maxLines = 1)
         if (selected) Icon(Icons.Filled.Check, "Selected", tint = AntennaColors.teal, modifier = Modifier.size(14.dp))

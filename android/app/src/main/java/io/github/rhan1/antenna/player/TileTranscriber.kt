@@ -116,15 +116,15 @@ class TileTranscriber(
         }
 
     fun start(player: AntennaPlayer, language: String? = null) {
-        impl?.start(player, language)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) impl?.start(player, language)
     }
 
     fun stop() {
-        impl?.stop()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) impl?.stop()
     }
 
     fun release() {
-        impl?.release()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) impl?.release()
     }
 }
 
