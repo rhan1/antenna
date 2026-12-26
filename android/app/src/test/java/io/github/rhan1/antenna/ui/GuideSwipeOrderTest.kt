@@ -141,6 +141,10 @@ class GuideSwipeOrderTest {
 
     // tablet-8
     @Test fun fullScreenSwipeContinuesPastChannelThatBecomesUnavailable() {
+        // Every channel has failed once a minute ago, so the next failed play counts.
+        val minuteAgo = System.currentTimeMillis() - 60_000
+        File(TestApplication(folder.root).filesDir, "availability.json").writeText((0 until 8).joinToString(",", "{", "}") {
+            "\"ch-$it\":{\"status\":\"UNKNOWN\",\"checkedAt\":$minuteAgo,\"firstFailureAt\":$minuteAgo}" })
         val repo = repositoryWithChannels(8)
         val state = GuideListState(repo)
         val filter = GuideFilterState(hideUnavailable = true)
@@ -155,6 +159,7 @@ class GuideSwipeOrderTest {
 
         // The swiped channel fails playback and becomes unavailable while hideUnavailable is on.
         repo.availability.recordPlayback(next.id, false, 404)
+        assertTrue(repo.availability.isUnavailable(next, RoutingSettings()))
         state.computeRows(filter, emptyList(), routing = RoutingSettings(), guideOpen = false)
 
         val afterDead = requireNotNull(state.adjacent(next.id, +1))

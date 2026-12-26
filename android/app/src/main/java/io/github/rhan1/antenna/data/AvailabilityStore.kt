@@ -60,7 +60,7 @@ class AvailabilityStore(filesDir: File, client: OkHttpClient = Http.client, priv
         synchronized(this) { guideShown = value }
         startWorkers()
     }
-    private var validUrls: Map<String, String>? = null
+    private var validSources: Map<String, StreamSource>? = null
     private fun key(channel: Channel, index: Int) = if (index == 0) channel.id else "${channel.id}|${channel.streams[index].url}"
     /** Results stay in memory: the screen hears of them at most once a second, the file is written at most once every ten. */
     @Synchronized private fun changed() {
@@ -149,7 +149,7 @@ class AvailabilityStore(filesDir: File, client: OkHttpClient = Http.client, priv
             val stillConnected = online()
             synchronized(this) {
                 running.remove(task.key)
-                if (validUrls == null || validUrls?.get(task.key) == task.source.url) when {
+                if (validSources == null || validSources?.get(task.key)?.url == task.source.url) when {
                     answer != null && stillConnected -> record(task, answer)
                     stillConnected -> silentUntil[task.key] = now() + SILENCE
                     else -> normal[task.key] = task
@@ -164,7 +164,7 @@ class AvailabilityStore(filesDir: File, client: OkHttpClient = Http.client, priv
         val at = now()
         val first = old?.firstFailureAt
         records[task.key] = when {
-            old?.playback == true -> Record(old.status, at, true, resolution, task.source.url, true)
+            old?.playback == true && old.status == StreamStatus.OK -> Record(old.status, at, true, resolution, task.source.url, true)
             // The Mac's AvailabilityPolicy.recordingProbe: the first failure is only remembered, a second one 30 seconds later counts.
             status != StreamStatus.OK && (first == null || at - first < CONFIRM) -> {
                 confirm[task.key] = task
@@ -205,20 +205,26 @@ class AvailabilityStore(filesDir: File, client: OkHttpClient = Http.client, priv
         return output.toString(Charsets.UTF_8.name())
     }
     @Synchronized fun retainChannels(channels: List<Channel>) {
-        val valid = channels.flatMap { channel -> channel.streams.mapIndexed { index, source -> key(channel, index) to source.url } }.toMap()
-        validUrls = valid
-        val changed = records.entries.removeAll { (key, record) -> key !in valid || (record.url != null && record.url != valid[key]) }
-        high.entries.removeAll { (key, task) -> valid[key] != task.source.url }
-        normal.entries.removeAll { (key, task) -> valid[key] != task.source.url }
-        confirm.entries.removeAll { (key, task) -> valid[key] != task.source.url }
+        val valid = channels.flatMap { channel -> channel.streams.mapIndexed { index, source -> key(channel, index) to source } }.toMap()
+        validSources = valid
+        val changed = records.entries.removeAll { (key, record) -> key !in valid || (record.url != null && record.url != valid[key]?.url) }
+        high.entries.removeAll { (key, task) -> valid[key]?.url != task.source.url }
+        normal.entries.removeAll { (key, task) -> valid[key]?.url != task.source.url }
+        confirm.entries.removeAll { (key, task) -> valid[key]?.url != task.source.url }
         if (changed) changed()
     }
+    /** A picture counts at once, a failed play only as a first sign. A success with a status: seen through another country, refused here. */
     @Synchronized fun recordPlayback(channelId: String, succeeded: Boolean, httpStatus: Int?) {
         // Only what the channel's server said counts against it, never a lost connection.
         if (!succeeded && (httpStatus == null || !online())) return
         val old = current(channelId)
-        confirm.remove(channelId)
-        records[channelId] = Record(if (succeeded) StreamStatus.OK else if (httpStatus in REFUSALS) StreamStatus.BLOCKED else StreamStatus.OFFLINE, now(), true, old?.resolution, old?.url, old?.probed ?: false)
+        val at = now()
+        val first = old?.firstFailureAt
+        val status = if (httpStatus == null) StreamStatus.OK else if (httpStatus in REFUSALS) StreamStatus.BLOCKED else StreamStatus.OFFLINE
+        val counts = succeeded || (first != null && at - first >= CONFIRM)
+        records[channelId] = Record(if (counts) status else old?.status ?: StreamStatus.UNKNOWN, at, succeeded, old?.resolution, old?.url, old?.probed ?: false, if (counts) null else first ?: at)
+        val source = validSources?.get(channelId)
+        if (counts) confirm.remove(channelId) else if (source != null) { confirm[channelId] = Task(channelId, source); startWorkers() }
         changed()
     }
     companion object {

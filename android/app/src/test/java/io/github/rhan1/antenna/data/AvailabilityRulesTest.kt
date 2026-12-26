@@ -118,7 +118,47 @@ class AvailabilityRulesTest {
         store.recordPlayback("row", false, null)
         assertEquals("playback without an answer", StreamStatus.UNKNOWN, store.status(row))
         store.recordPlayback("row", false, 404)
-        assertEquals("the server said no", StreamStatus.OFFLINE, store.status(row))
+        assertEquals("the server said no once", StreamStatus.UNKNOWN, store.status(row))
+        pass(30_000); store.recordPlayback("row", false, 404)
+        assertEquals("the server said no again 30 s later", StreamStatus.OFFLINE, store.status(row))
+    }
+
+    // RA-2; the Mac's recordPlayback
+    @Test fun aFailedPlayIsOnlyAFirstSign() {
+        answers["/ok"] = 200 to playlist; answers["/new"] = 200 to playlist; answers["/dead"] = 404 to ""; answers["/geo"] = 403 to ""
+        val store = store(); val known = channel("known", "/ok"); val fresh = channel("fresh", "/new"); val dead = channel("dead", "/dead"); val geo = channel("geo", "/geo")
+        store.retainChannels(listOf(known, fresh, dead, geo))
+        store.probe(listOf(known)); pass(1_000)
+        store.recordPlayback("known", false, 503); store.recordPlayback("fresh", false, 404); store.recordPlayback("dead", false, 404); store.recordPlayback("geo", false, 403)
+        assertEquals("a working channel after one failed play", StreamStatus.OK, store.status(known))
+        assertEquals("a new channel after one failed play", StreamStatus.UNKNOWN, store.status(fresh))
+        assertFalse(store.isUnavailable(fresh, RoutingSettings()))
+        pass(20_000); store.recordPlayback("known", false, 503); pass(9_000)
+        assertEquals("not asked before 30 s", listOf("/ok"), asked.toList())
+        pass(2_000)
+        assertEquals("asked once more by itself", listOf("/dead", "/geo", "/new", "/ok", "/ok"), asked.sorted())
+        assertEquals("the server is fine", StreamStatus.OK, store.status(known)); assertEquals(StreamStatus.OK, store.status(fresh))
+        assertEquals("the server still says no", StreamStatus.OFFLINE, store.status(dead)); assertEquals(StreamStatus.BLOCKED, store.status(geo))
+    }
+
+    @Test fun aPictureWinsAtOnceOverFailedPlaysAndChecks() {
+        answers["/x"] = 404 to ""
+        val store = store(); val row = channel("row", "/x")
+        store.retainChannels(listOf(row))
+        store.recordPlayback("row", false, 404); store.recordPlayback("row", true, null); pass(60_000)
+        assertEquals("no second look after a picture", 0, asked.size)
+        store.prioritize(listOf(row)); pass(60_000)
+        assertEquals("asked for its quality", 1, asked.size)
+        assertEquals("the picture counts more than a check", StreamStatus.OK, store.status(row))
+    }
+
+    @Test fun aCheckCorrectsAFailedPlaySavedEarlier() {
+        answers["/ok"] = 200 to playlist
+        root.resolve("store").apply { mkdirs() }.resolve("availability.json").writeText("""{"row":{"status":"OFFLINE","checkedAt":$start,"playback":true}}""")
+        val store = store(); val row = channel("row", "/ok")
+        assertEquals(StreamStatus.OFFLINE, store.status(row))
+        store.prioritize(listOf(row)); pass(1_000)
+        assertEquals("the server is fine", StreamStatus.OK, store.status(row))
     }
 
     @Test fun deadOnlyAfterASecondFailureThirtySecondsLater() {

@@ -52,7 +52,7 @@ class AntennaViewModel @JvmOverloads constructor(application: Application, priva
     private var sampledPosition: Long? = null
 
     internal fun notePlayback(id: String, succeeded: Boolean, status: Int?) {
-        repository.availability.recordPlayback(id, succeeded && status == null, status)
+        repository.availability.recordPlayback(id, succeeded, status)
         if (succeeded && launchResolver?.shouldRecordPlaying(id) == true) {
             prefs.lastChannelId = id
             prefs.noteWatched(id)

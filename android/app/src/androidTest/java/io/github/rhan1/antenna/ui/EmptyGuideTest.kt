@@ -30,6 +30,10 @@ class EmptyGuideTest {
             compose.waitUntil(30_000) { !shown("No channels match") }
             compose.runOnIdle { check(model.prefs.filter.value == GuideFilterState()) }
 
+            // A failed play counts only the second time, 30 seconds later; no check of its own comes in between.
+            model.repository.availability.setPaused(true)
+            model.repository.availability.recordPlayback(channel.id, false, 404)
+            Thread.sleep(30_500)
             compose.runOnUiThread {
                 model.repository.availability.recordPlayback(channel.id, false, 404)
                 model.prefs.setFilter(GuideFilterState(searchText = channel.name, hideUnavailable = true))
@@ -38,6 +42,7 @@ class EmptyGuideTest {
                 compose.onAllNodesWithText("1 hidden as unavailable").fetchSemanticsNodes().isNotEmpty()
             }
         } finally {
+            model.repository.availability.setPaused(false)
             compose.runOnUiThread {
                 model.repository.availability.recordPlayback(channel.id, true, null)
                 model.prefs.setFilter(before)
