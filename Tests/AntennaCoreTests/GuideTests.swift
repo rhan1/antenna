@@ -436,7 +436,8 @@ final class GuideTests: XCTestCase {
             print("LIVE plus-now: <none> \(now)-\(now)")
         }
 
-        XCTAssertEqual(resolving, map.rows.count)
+        // Public guide sources drop channels day to day; a broken source or map loses far more than a fifth.
+        XCTAssertGreaterThanOrEqual(resolving, map.rows.count * 4 / 5)
         XCTAssertFalse(plusNow?.title.isEmpty ?? true)
     }
 }

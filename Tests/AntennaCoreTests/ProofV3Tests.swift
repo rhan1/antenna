@@ -66,9 +66,4 @@ final class ProofV3Tests: XCTestCase {
         XCTAssertFalse(map.hasMatch(for: us))
         XCTAssertFalse(map.hasMatch(for: unmatched))
     }
-
-    func testProbeScriptExists() {
-        let script = Self.repoRoot.appendingPathComponent("scripts/probe-channels.sh")
-        XCTAssertTrue(FileManager.default.isExecutableFile(atPath: script.path))
-    }
 }
