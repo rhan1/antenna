@@ -7,6 +7,7 @@ import androidx.compose.runtime.AbstractApplier
 import androidx.compose.runtime.Composition
 import androidx.compose.runtime.Recomposer
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import kotlinx.coroutines.test.runTest
 import io.github.rhan1.antenna.core.Channel
@@ -16,7 +17,9 @@ import io.github.rhan1.antenna.player.FakeEngine
 import io.github.rhan1.antenna.player.NetworkMonitor
 import io.github.rhan1.antenna.player.TestApplication
 import io.github.rhan1.antenna.routing.AppStreamRouter
+import io.github.rhan1.antenna.routing.ProviderKind
 import io.github.rhan1.antenna.ui.AntennaViewModel
+import io.github.rhan1.antenna.ui.design.RoutingSettingsController
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -177,5 +180,53 @@ class MainActivityPipTest {
         assertEquals(1, asked)
         Closing(finishing = false, destroyed = false).pictureInPicture { asked++ }
         assertEquals("a living activity still gets the call", 2, asked)
+    }
+
+    // RB-5
+    @Test fun typedLoginsSurviveTheFloatingWindowUntilSettingsIsClosed() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val app = TestApplication(folder.root)
+        val network = object : NetworkMonitor {
+            override fun start(onChange: (NetworkPathSnapshot) -> Unit) {}
+            override fun stop() {}
+        }
+        val model = AntennaViewModel(app, network, FakeEngine { testScheduler.currentTime }.parts) {
+            AppStreamRouter(app, it, countryUrl = "http://127.0.0.1:1/")
+        }
+        val recomposer = Recomposer(coroutineContext)
+        val composition = Composition(object : AbstractApplier<Unit>(Unit) {
+            override fun insertTopDown(index: Int, instance: Unit) = Unit
+            override fun insertBottomUp(index: Int, instance: Unit) = Unit
+            override fun move(from: Int, to: Int, count: Int) = Unit
+            override fun remove(index: Int, count: Int) = Unit
+            override fun onClear() = Unit
+        }, recomposer)
+        lateinit var form: RoutingSettingsController
+        fun render(pip: Boolean) = composition.setContent {
+            PipContent(pip, {}) { form = remember { model.routingForm() } }
+        }
+        try {
+            render(false)
+            form.selectProvider(ProviderKind.NORD)
+            form.nordUsername = "typed-user"
+            form.addCustomRow()
+            render(true)
+            render(false)
+            assertEquals("the typed user name is still there", "typed-user", form.nordUsername)
+            assertEquals(ProviderKind.NORD, form.provider)
+            assertEquals(1, form.customRows.size)
+            assertNull("nothing is stored before Save", model.router.store.settings.value.nordUsername)
+
+            render(true)
+            model.closeRoutingForm()
+            render(false)
+            assertEquals("closing Settings drops what was not saved", "", form.nordUsername)
+            assertEquals(ProviderKind.NONE, form.provider)
+        } finally {
+            composition.dispose()
+            recomposer.cancel()
+            model.release()
+            Dispatchers.resetMain()
+        }
     }
 }

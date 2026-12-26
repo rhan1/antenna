@@ -210,7 +210,8 @@ fun AntennaApp(model: AntennaViewModel, activity: Activity) {
         setImmersive(activity, fullScreen || wallOpen)
         onDispose { setImmersive(activity, false) }
     }
-    BackHandler(!wallOpen && (settingsOpen || fullScreen)) { if (settingsOpen) settingsOpen = false else fullScreen = false }
+    val closeSettings = { settingsOpen = false; model.closeRoutingForm() }
+    BackHandler(!wallOpen && (settingsOpen || fullScreen)) { if (settingsOpen) closeSettings() else fullScreen = false }
 
     val currentPrograms = current?.let { programs[it.id] }.orEmpty()
     val (now, next) = GuideSchedule.nowNext(currentPrograms, clock)
@@ -234,7 +235,7 @@ fun AntennaApp(model: AntennaViewModel, activity: Activity) {
     Surface(Modifier.fillMaxSize(), color = spec.windowColor, contentColor = Color.White) {
         when {
             wallOpen -> BatmanWall(model, activity, exitWall)
-            settingsOpen -> Settings(spec, model.router) { settingsOpen = false }
+            settingsOpen -> Settings(spec, remember { model.routingForm() }, closeSettings)
             fullScreen -> picture(Modifier.fillMaxSize(), false)
             else -> BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
                 val stackHeader = maxWidth < 1200.dp
