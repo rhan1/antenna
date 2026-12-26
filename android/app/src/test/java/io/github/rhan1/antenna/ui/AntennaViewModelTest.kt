@@ -112,6 +112,19 @@ class AntennaViewModelTest {
         assertEquals(before + 1, engine.opened.size)
     }
 
+    // RA-5
+    @Test fun aVpnServerChangeReloadsAgainOnTheNewTunnel() {
+        playing()
+        network.push(NetworkPathSnapshot(true, listOf("cellular"))); pass(3)
+        assertEquals("the old tunnel went down", 2, engine.opened.size)
+        network.push(NetworkPathSnapshot(true, listOf("tunnel", "wifi"))); pass(1)
+        assertEquals("not before the 5 s are over", 2, engine.opened.size)
+        pass(1)
+        assertEquals("the new tunnel is up", 3, engine.opened.size)
+        engine.pictureArrives(); pass(30)
+        assertEquals(3, engine.opened.size)
+    }
+
     // tablet-22
     @Test fun aRoutedSuccessIsSavedAsBlockedHereAndStillCountsAsWatched() {
         model.configureLaunch(muted = true, channelId = null)
