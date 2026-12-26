@@ -49,8 +49,9 @@ enum CommandVPNProcess {
         if let code = setupResults.first(where: { $0 != 0 }) {
             close(writer); throw CommandVPNError.launchFailed(code)
         }
-        let arguments = ["/bin/zsh", "-lc", command].map { strdup($0) } + [nil]
-        let environment = ProcessInfo.processInfo.environment.map { strdup("\($0.key)=\($0.value)") } + [nil]
+        let words: [String] = ["/bin/zsh", "-lc", command]
+        let arguments: [UnsafeMutablePointer<CChar>?] = words.map { strdup($0) } + [nil]
+        let environment: [UnsafeMutablePointer<CChar>?] = ProcessInfo.processInfo.environment.map { strdup("\($0.key)=\($0.value)") } + [nil]
         defer {
             for pointer in arguments + environment { if let pointer { free(pointer) } }
         }
