@@ -472,6 +472,80 @@ final class CastAppTests: XCTestCase {
         XCTAssertTrue(macIsQuiet(model))
     }
 
+    /// Two region servers, both the local one; a failed one goes to the end of the list.
+    private final class TwoServers: RegionProxyProvider, @unchecked Sendable {
+        let id = "test"; let displayName = "Test"
+        private let port: Int
+        private let lock = NSLock()
+        private var list = ["127.0.0.1", "localhost"]
+        private var asked: [String] = []
+        init(port: Int) { self.port = port }
+        /// The servers handed out, in order.
+        var used: [String] { lock.withLock { asked } }
+        func supportedCountries() async throws -> [String] { ["GB"] }
+        func proxy(for countryCode: String) async throws -> ProxyConfig? {
+            lock.withLock { asked.append(list[0]); return ProxyConfig(host: list[0], port: port) }
+        }
+        func serverFailed(_ server: ProxyConfig, for countryCode: String) {
+            lock.withLock { list.removeAll { $0 == server.host }; list.append(server.host) }
+        }
+    }
+
+    private func routeThroughTwoServers(_ model: AppModel) -> TwoServers {
+        let servers = TwoServers(port: server.asProxy.port)
+        model.regionRouter.provider = servers
+        model.regionRouter.settings = RegionRoutingSettings(activeProviderID: "test", defaultMode: .always)
+        return servers
+    }
+
+    // RA-4
+    func testReloadAndAHangingPictureOnTheTVTakeAnotherRegionServer() async {
+        let model = sandbox.makeModel()
+        let servers = routeThroughTwoServers(model)
+        var channel = testChannel("uk", server.url("uk"))
+        channel.country = "GB"
+        model.casting.cast(to: tv.device)
+        model.play(channel)
+        let playing = await waitUntil(15) { model.casting.playsOnTV }
+        XCTAssertTrue(playing, "\(model.casting.state) \(model.casting.errors)")
+        XCTAssertEqual(servers.used, ["127.0.0.1"])
+
+        model.casting.reload()
+        let reloaded = await waitUntil(15) { tv.count("load_succeeded") == 2 && model.casting.playsOnTV }
+        XCTAssertTrue(reloaded, "\(model.casting.state) \(model.casting.errors)")
+        XCTAssertEqual(servers.used, ["127.0.0.1", "localhost"], "Cmd-R went back to the same server")
+
+        let idle = sandbox.clock.pending
+        tv.tell("stall")
+        let hangs = await waitUntil(5) { sandbox.clock.pending == idle + 1 }
+        XCTAssertTrue(hangs)
+        sandbox.clock.advance(by: 21)
+        let again = await waitUntil(15) { tv.count("load_succeeded") == 3 && model.casting.playsOnTV }
+        XCTAssertTrue(again, "\(model.casting.state) \(model.casting.errors)")
+        XCTAssertEqual(servers.used, ["127.0.0.1", "localhost", "127.0.0.1"], "the hang went back to the same server")
+    }
+
+    // RA-4
+    func testVersionThatFailsThroughARegionServerPutsThatServerLast() async {
+        let model = sandbox.makeModel()
+        let servers = routeThroughTwoServers(model)
+        server.setRefuse("bad")
+        var channel = testChannel("uk", server.url("bad"), server.url("good"))
+        channel.country = "GB"
+        model.casting.cast(to: tv.device)
+        model.play(channel)
+        let playing = await waitUntil(15) { model.casting.playsOnTV }
+        XCTAssertTrue(playing, "\(model.casting.state) \(model.casting.errors)")
+        XCTAssertEqual(servers.used, ["127.0.0.1", "localhost"], "refused before it played")
+
+        // One that breaks off after good play starts over with all its versions.
+        sandbox.clock.advance(by: PlaybackStateMachine.healthyPlayDuration + 1)
+        tv.tell("break-media")
+        let again = await waitUntil(15) { tv.count("load_succeeded") == 2 && model.casting.playsOnTV }
+        XCTAssertTrue(again, "\(model.casting.state) \(model.casting.errors)")
+        XCTAssertEqual(servers.used.dropFirst(2).first, "127.0.0.1", "broke off while it played")
+    }
+
     // cast-16
     func testTVThatEndsTheCastLeavesTheMacQuiet() async throws {
         let app = try sandbox.launchApp(channels: [testChannel("one", server.url("one")), testChannel("two", server.url("two"))], start: "one")
