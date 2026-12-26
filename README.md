@@ -14,7 +14,7 @@ The design follows Apple's Human Interface Guidelines: standard macOS-style butt
 - **Borderless mini player** with click-to-mute, a hover bar with up to four pinned channels, then last-watched channels (up to 30 remembered, favorites filling short histories), and larger controls with more recent channels in full screen.
 - **Program guide** that docks the live picture above a TV-style grid, with filters by region, country, category and language. The country filter is type-to-search: type a few letters (or a code like UK or USA) and press Return.
 - **Quick switch** (Cmd-K): type a few letters, press Return.
-- **Plays channels blocked in your country through your VPN.** Pick NordVPN or any proxy service in Settings, and Antenna sends only that channel's stream through a server in the channel's country, switching country automatically per channel. The rest of your Mac's connection is untouched. See [Blocked channels and VPNs](#blocked-channels-and-vpns).
+- **Plays channels blocked in your country through NordVPN or your own proxies.** The two are equals: pick NordVPN in Settings, or plug in whatever proxies you have (HTTP, HTTPS or SOCKS5, with or without a login, one per country). Antenna sends only that channel's stream through a server in the channel's country, switching country automatically per channel. The rest of your Mac's connection is untouched. See [Blocked channels and VPNs](#blocked-channels-and-vpns).
 - **Batman mode** (Cmd-B): a wall of live news channels from around the world covering the whole screen, with optional captions. See [Batman mode](#batman-mode).
 - **Cast to a TV** with AirPlay or Chromecast / Google TV: the TV plays the channel and your Mac becomes the remote. See [Cast to a TV](#cast-to-a-tv).
 - **4K** streams when mpv is installed.
@@ -77,7 +77,7 @@ adb install -r android/app/build/outputs/apk/release/antenna-release.apk
 
 ### Region routing
 
-Open the **Settings gear → Region routing**. Choose **NordVPN** and enter your **SERVICE credentials** from Nord Account's manual setup page, or choose **Custom proxies** and add a country, host, port, and optional credentials for an `http`, `https`, or `socks5` proxy. Enable **Route blocked channels**.
+Open the **Settings gear → Region routing**. Choose **NordVPN** and enter your **SERVICE credentials** from Nord Account's manual setup page, or choose **Custom proxies** and plug in whatever proxies you have: HTTP, HTTPS or SOCKS5, with or without a login, one per country (country, host, port and, if the proxy asks for them, username and password). The two work as equals. Enable **Route blocked channels**.
 
 Routing is stream-only: only Antenna's video traffic uses the proxy. Credentials are stored encrypted on the tablet and never leave it.
 
@@ -154,11 +154,11 @@ When the network changes (for example a VPN switch) while a channel plays, Anten
 
 Click the AirPlay-shaped **Cast** button immediately to the left of Full Screen, **Cast** beside **Pop out player** in the guide, or **Channel > Cast To**. The same menu groups AirPlay and Chromecast / Google TV. Choose **AirPlay…** to open Apple's native receiver picker, or choose a discovered Chromecast by name. Allow the macOS **Local Network** permission prompt so Antenna can find TVs and send them your selected channel. The Mac and TV must be on the same network.
 
-The TV plays the channel itself. Antenna pauses its local picture and audio and shows **Connecting to <TV name>…** until the TV plays, then **Playing on <TV name>**. Channel switching, Quick Switch, mute, and the Up/Down volume keys become the TV's remote. **Stop**, **Stop Casting** in the menu or Dock menu, closing the player, and quitting end the remote session. Stop Casting resumes the current channel on the Mac; closing the player stops playback. The volume and mute keys change the TV's own level; starting a cast or changing the channel never does. If a channel does not play on the TV, Antenna tries its other versions, then once more through this Mac (with the stream's own headers and CORS, without a region server), and then your region server, and keeps the TV connected for your next choice. If the connection breaks (the Mac slept, Wi-Fi dropped), Antenna reconnects; if that fails, the Mac stays quiet and shows **Play Here**. The same happens when somebody ends the cast at the TV. If the picture on the TV hangs, **Cmd-R** starts the channel over there; after 20 seconds Antenna does it once by itself.
+The TV plays the channel itself. Antenna pauses its local picture and audio and shows **Connecting to <TV name>…** until the TV plays, then **Playing on <TV name>**. Channel switching, Quick Switch, mute, and the Up/Down volume keys become the TV's remote. **Stop**, **Stop Casting** in the menu or Dock menu, closing the player, and quitting end the remote session. Stop Casting resumes the current channel on the Mac; closing the player stops playback. The volume and mute keys change the TV's own level; starting a cast or changing the channel never does. If a channel does not play on the TV, Antenna tries its other versions, then once more through this Mac (with the stream's own headers, without a region server), and then your region server, and keeps the TV connected for your next choice. If the connection breaks (the Mac slept, Wi-Fi dropped), Antenna reconnects; if that fails, the Mac stays quiet and shows **Play Here**. The same happens when somebody ends the cast at the TV. If the picture on the TV hangs, **Cmd-R** starts the channel over there; after 20 seconds Antenna does it once by itself.
 
 Casting uses the channel catalog's highest compatible HLS stream up to 1080p H.264 for AirPlay and Chromecast; the optional local 4K libmpv engine does not run on the TV. AirPlay route selection is handled by macOS, and Chromecast uses Google's Default Media Receiver.
 
-When the TV cannot open a channel directly (for example with a VPN on the Mac, required stream headers, missing CORS, or a configured regional proxy), the TV fetches the stream through a temporary relay on the Mac's LAN address. Its URLs include a random access token. This listener closes when casting stops or switches to a direct channel. The Mac must remain awake and connected for these channels; Antenna prevents idle sleep only while this relayed cast is active. Direct channels are fetched by the TV without this relay. Channel providers can impose additional device, codec, or access restrictions.
+A channel whose site does not allow web players reaches the TV through the Mac. So does any other channel the TV cannot open directly (for example with a VPN on the Mac, required stream headers, or a configured regional proxy): the TV fetches the stream through a temporary relay on the Mac's LAN address. Its URLs include a random access token. This listener closes when casting stops or switches to a direct channel. The Mac must remain awake and connected for these channels; Antenna prevents idle sleep only while this relayed cast is active. Direct channels are fetched by the TV without this relay. Channel providers can impose additional device, codec, or access restrictions.
 
 Blocked channels using **Run a command** need a proxy provider for casting, because changing the Mac's VPN does not route the TV's connection.
 
@@ -167,14 +167,14 @@ Blocked channels using **Run a command** need a proxy provider for casting, beca
 Region routing is **off by default**. Open **Antenna > Settings…** (Cmd-,), choose a provider in **Regions**, and save its configuration. Once configured, **When a channel is blocked** tries the stream directly first, except for streams already known to be blocked or labeled Geo-blocked. A regional authorization failure retries through the channel’s country. Channels in this Mac’s current public country, and channels without a country, stay direct. Right-click a guide or Quick Switch row for **Regions > Automatic / Always play via the channel’s country / Never**.
 
 - **NordVPN:** enter the service username and password from the provider’s account page under manual setup. Antenna discovers a proxy in the channel’s country and routes only that TV stream, including its playlists and segments. The rest of the Mac’s connection stays unchanged.
-- **Custom proxies:** enter a country, hostname, port, and HTTP or HTTPS scheme for each proxy, with optional credentials. This works with any provider that supplies compatible HTTP CONNECT proxies. SOCKS proxies are not supported.
+- **Custom proxies:** as good a choice as NordVPN. Plug in whatever proxies you have, from any provider or your own server: HTTP, HTTPS or SOCKS5, with or without a login, one per country. Enter the country, hostname, port and scheme, plus the username and password if the proxy asks for them. Only the TV stream goes through the proxy, the same as with NordVPN.
 - **Run a command:** save a connect command containing `{country}`, an optional restore command, and a timeout. Antenna replaces the placeholder with a validated two-letter country code and checks the public country before retrying playback. **This changes the whole Mac’s connection, not just the TV stream.** The restore command runs when leaving a channel that needs it, turning routing off, or quitting. Command output goes to a rotating log in Antenna’s Application Support folder.
 
 Proxy credentials live in `Application Support/Antenna/credentials.json` inside your user Library folder. The private file uses permissions `0600` (owner read/write) inside the `0700` Antenna directory (owner access only). NordVPN uses the `nord` entry; custom credentials use normalized country keys such as `US` or `GB` under `custom`. The separate region configuration contains no proxy username or password. **The credential file is unencrypted at rest, and another process running as the same user can read it.** This trade-off avoids credential permission dialogs after rebuilding or re-signing Antenna.
 
 During setup the picture shows “Connecting via <Country>…”. Routed playback adds a small “via <Country>” label to the hover bar and guide header. A stream that works only through a provider remains classified as blocked, but stays visible with Hide unavailable when routing is configured for it. If the region server rejects the saved login, the reason is “Region server refused the saved login.” If a country has no usable server or playback fails, Antenna tries the channel’s next stream and then shows the regional unavailability reason. DRM and some low-latency playlist features may still prevent a routed stream from playing.
 
-Developer verification of an already-built app: `scripts/dev/live-region-gates.sh build/Antenna.app quick` (about three minutes), `switches` (20 switches), or `soak` (30 minutes). The app reads its credential file through `--credentials-file`; the script passes only its path and never opens it. All other settings and data are isolated, and playback stays muted. The gates select `CNNHeadlines.us@SD` and `BBCNews.uk@UKHD` with per-channel Always routing overrides, print compact JSON with PASS/FAIL, and leave the Mac’s network settings unchanged. Fake-file controls can inject `ANTENNA_REGION_GATE_CREDENTIALS_FILE` and `ANTENNA_REGION_GATE_CUSTOM_FILE` (a custom-provider configuration without credentials).
+Developer verification of an already-built app: `scripts/dev/live-region-gates.sh build/Antenna.app quick` (about three minutes), `switches` (20 switches), or `soak` (30 minutes). The app reads its credential file through `--credentials-file`; the script passes only its path and never opens it. All other settings and data are isolated, and playback stays muted. The gates select `CNNHeadlines.us@SD` and `BBCNews.uk@UKHD` with a per-channel Always routing override for the GB channel only, print compact JSON with PASS/FAIL, and leave the Mac’s network settings unchanged. Fake-file controls can inject `ANTENNA_REGION_GATE_CREDENTIALS_FILE` and `ANTENNA_REGION_GATE_CUSTOM_FILE` (a custom-provider configuration without credentials).
 
 ## Where data lives
 
@@ -183,18 +183,19 @@ File paths below are relative to your user Library folder.
 | What | Where |
 |---|---|
 | Settings (favorites, pinned channels, last channel, mute, volume, window frame, recents) | `defaults read io.github.rhan1.antenna` (`Preferences/io.github.rhan1.antenna.plist`) |
-| Channel catalog cache (refreshed at most once every 24 h, in the background) | `Application Support/Antenna/catalog.json` (or `catalog-mpv.json` when built with `ANTENNA_MPV=1`) |
+| Channel catalog cache (refreshed at most once every 24 h, in the background) | `Application Support/Antenna/catalog.json` (or `catalog-mpv.json` when the app is built with mpv) |
 | Channel logos (loaded lazily) | `Application Support/Antenna/Logos/` |
 | Channel directory details (regions, languages, networks…; refreshed at most once every 24 h) | `Application Support/Antenna/directory.json` |
 | Program guide files (on demand, at most once every 6 h per file; 200 MB LRU cap) | `Application Support/Antenna/Guide/` |
 | Region provider, mode, per-channel overrides, proxy hosts, and command settings | `Application Support/Antenna/region-settings.json` (contains no proxy credentials) |
+| NordVPN’s country list (refreshed after 7 days) | `Application Support/Antenna/nord-countries.json` |
 | Proxy usernames and passwords | `Application Support/Antenna/credentials.json` (`0600` inside the `0700` Antenna directory) |
 | Availability observations and Hide unavailable setting | `Application Support/Antenna/availability.json` |
 | Guide window frame | the `guideFrame` key in the settings above |
 
 With no network the app works from the cached catalog, or from the five built-in Bloomberg channels.
 
-Network use is limited to: the iptv-org API (`https://iptv-org.github.io/api/*.json`), channel logo URLs, the stream URLs you play, background availability GETs to catalog stream URLs, public-country checks at ipinfo.io when routing is configured, NordVPN’s public server directory when that provider is selected, the configured proxy for the selected TV stream, public XMLTV schedule files on i.mjh.nz and open-epg.com (each at most once per 6 hours), and local TV discovery and connections to the TV you choose when casting. The channel-to-guide mappings ship in `Resources/guide-map.json`; developers regenerate them with `python3 scripts/build-guide-map.py` (see `--help`). The [guide roadmap](docs/guide-roadmap.md) describes a possible future nightly grabber. The app downloads a guide file only for a visible or playing channel. `scripts/probe-channels.sh` writes a local playability report under the ignored `build` directory.
+Network use is limited to: the iptv-org API (`https://iptv-org.github.io/api/*.json`), channel logo URLs, the stream URLs you play, background availability GETs to catalog stream URLs, public-country checks at ipinfo.io when routing is configured, NordVPN’s public server directory when that provider is selected, the configured proxy for the selected TV stream, public XMLTV schedule files on i.mjh.nz and open-epg.com (each at most once per 6 hours), and local TV discovery and connections to the TV you choose when casting. The channel-to-guide mappings ship in `Resources/guide-map.json`; developers regenerate them with `python3 scripts/build-guide-map.py` (see `--help`). The app downloads a guide file only for a visible or playing channel. `scripts/probe-channels.sh` writes a local playability report under the ignored `build` directory.
 
 ## Swap the icon
 
@@ -203,7 +204,7 @@ scripts/make-icon.sh path/to/icon-1024.png   # or a .svg
 scripts/build.sh
 ```
 
-`make-icon.sh` renders every icon size from the one file, writes `Resources/AppIcon.icns`, and keeps a copy of the source as `Resources/icon-source.<ext>`. The shipped icon is a placeholder (`Resources/icon-source.svg`).
+`make-icon.sh` renders every icon size from the one file, writes `Resources/AppIcon.icns`, and keeps a copy of the source as `Resources/icon-source.<ext>`. The shipped icon comes from `Resources/icon-source.png`.
 
 ## Reset
 
@@ -228,4 +229,4 @@ Cast proof hooks are `--cast-to "Antenna Test TV"`, `--cast-switch <channel>`, a
 ## Known limits
 
 - Without mpv installed, HEVC-in-TS streams cannot be decoded by AVFoundation, so such channels fall back to an H.264 stream where one exists (typically 1080p) and non-HLS streams are not listed. DASH (`.mpd`) streams are never listed, because neither player opens them. 4K needs roughly 10 Mbps of steady bandwidth.
-- iptv-org streams are community-maintained; some are geo-blocked or offline. A channel that cannot start shows "Channel unavailable" with a Retry button.
+- iptv-org streams are community-maintained; some are geo-blocked or offline. A channel that cannot start shows "Channel unavailable" with a Reload button.

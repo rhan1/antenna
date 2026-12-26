@@ -1,3 +1,5 @@
+# compileSdk stays at 36 on purpose: Compose BOM 2026.08 and newer, Lifecycle 2.11, Coil 3.6 and OkHttp 5.5
+# all require API 37 or newer. Check that before raising any of these pins.
 [versions]
 agp = "9.5.3"
 kotlin = "2.5.0"
