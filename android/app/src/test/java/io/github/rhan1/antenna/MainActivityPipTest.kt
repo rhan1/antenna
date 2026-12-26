@@ -1,5 +1,6 @@
 package io.github.rhan1.antenna
 
+import android.app.Activity
 import android.content.res.Configuration
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.AbstractApplier
@@ -158,5 +159,23 @@ class MainActivityPipTest {
         assertTrue(wideNum.toDouble() / wideDen <= 2.39)
         val (tallNum, tallDen) = pipAspectRatio(1000, 4000)
         assertTrue(tallNum.toDouble() / tallDen >= 1.0 / 2.39)
+    }
+
+    // RM-1
+    @Test fun aClosingActivityIsNeverAskedForTheFloatingWindow() {
+        class Closing(val finishing: Boolean, val destroyed: Boolean) : Activity() {
+            override fun isFinishing() = finishing
+            override fun isDestroyed() = destroyed
+        }
+        var asked = 0
+        val gone = { asked++; throw IllegalStateException("setPictureInPictureParams: Can't find activity") }
+        Closing(finishing = true, destroyed = false).pictureInPicture(gone)
+        Closing(finishing = false, destroyed = true).pictureInPicture(gone)
+        assertEquals("a finished activity is left alone", 0, asked)
+        // Android can drop the activity before the app hears of it.
+        Closing(finishing = false, destroyed = false).pictureInPicture(gone)
+        assertEquals(1, asked)
+        Closing(finishing = false, destroyed = false).pictureInPicture { asked++ }
+        assertEquals("a living activity still gets the call", 2, asked)
     }
 }

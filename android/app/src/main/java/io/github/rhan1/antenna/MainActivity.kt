@@ -1,5 +1,6 @@
 package io.github.rhan1.antenna
 
+import android.app.Activity
 import android.app.PictureInPictureParams
 import android.content.pm.PackageManager
 import android.content.res.Configuration
@@ -64,7 +65,7 @@ class MainActivity : ComponentActivity() {
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
         if (shouldEnterPictureInPicture(model.player.state.value, supportsPip(), isInPictureInPictureMode)) {
-            enterPictureInPictureMode(pictureInPictureParams(autoEnter = true))
+            pictureInPicture { enterPictureInPictureMode(pictureInPictureParams(autoEnter = true)) }
         }
     }
 
@@ -73,7 +74,7 @@ class MainActivity : ComponentActivity() {
         inPictureInPicture = isInPictureInPictureMode
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && supportsPip()) {
             val allow = shouldEnterPictureInPicture(model.player.state.value, true, isInPictureInPictureMode)
-            setPictureInPictureParams(pictureInPictureParams(allow))
+            pictureInPicture { setPictureInPictureParams(pictureInPictureParams(allow)) }
         }
     }
 
@@ -83,7 +84,7 @@ class MainActivity : ComponentActivity() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || !supportsPip()) return
         model.player.state.collect { state ->
             val allow = shouldEnterPictureInPicture(state, true, isInPictureInPictureMode || inPictureInPicture)
-            setPictureInPictureParams(pictureInPictureParams(allow))
+            pictureInPicture { setPictureInPictureParams(pictureInPictureParams(allow)) }
         }
     }
 
@@ -127,6 +128,12 @@ private fun PipVideoSurface(model: AntennaViewModel) {
             modifier = Modifier.fillMaxSize(),
         )
     }
+}
+
+/** Runs a floating-window call unless the activity is ending; Android refuses the call once it has let the activity go. */
+internal fun Activity.pictureInPicture(call: () -> Unit) {
+    if (isFinishing || isDestroyed) return
+    try { call() } catch (_: IllegalStateException) { }
 }
 
 internal fun shouldEnterPictureInPicture(
