@@ -336,4 +336,32 @@ final class AppCoreTests: XCTestCase {
         XCTAssertNil(none.now)
         XCTAssertFalse(service.isCovered(uncovered))
     }
+
+    // RA-3
+    func testScheduleServiceAsksAgainAMinuteAfterAnEmptyAnswer() async {
+        final class Returning: ScheduleProvider, @unchecked Sendable {
+            var calls = 0
+            var online = false
+            func covers(_ channel: Channel) -> Bool { true }
+            func programs(for channel: Channel) async throws -> [Program] {
+                calls += 1
+                return online ? [Program(title: "P", start: Date(timeIntervalSince1970: 0), stop: Date(timeIntervalSince1970: 1e10))] : []
+            }
+        }
+        final class Clock: @unchecked Sendable { var now = Date(timeIntervalSince1970: 1_796_220_000) }
+        let provider = Returning(), clock = Clock()
+        let service = ScheduleService(providers: [provider], now: { clock.now })
+        let channel = Channel(id: "c", name: "C", streams: [])
+        _ = await service.nowNext(for: channel)
+        provider.online = true
+        clock.now.addTimeInterval(59)
+        _ = await service.nowNext(for: channel)
+        XCTAssertEqual(provider.calls, 1)
+        clock.now.addTimeInterval(1)
+        let back = await service.nowNext(for: channel)
+        XCTAssertEqual(back.now?.title, "P", "an empty answer was kept for longer than a minute")
+        clock.now.addTimeInterval(29 * 60)
+        _ = await service.nowNext(for: channel)
+        XCTAssertEqual(provider.calls, 2, "a full answer is still kept for 30 minutes")
+    }
 }

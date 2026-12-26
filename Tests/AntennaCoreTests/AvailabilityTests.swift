@@ -508,6 +508,40 @@ final class AvailabilityTests: XCTestCase, @unchecked Sendable {
         XCTAssertTrue(snapshot.records.isEmpty)
     }
 
+    // RA-7
+    func testServerThatStaysSilentIsAskedLessAndLessOften() async {
+        let clock = AvailabilityTestClock(), fetcher = AvailabilityTestFetcher()
+        let silent = stream("silent"), row = channel("silent", [silent])
+        let store = store(fetcher, clock)
+        await store.updateChannels([row])
+        await store.setGuideOpen(true)
+        await fetcher.fail()
+        func ask(after seconds: TimeInterval) async -> Int {
+            clock.advance(seconds)
+            return await store.runDueChecks()
+        }
+        var asked: [Int] = []
+        // First silence: 10 minutes. Second: an hour. From the third on: 6 hours.
+        for wait: TimeInterval in [0, 599, 1, 3599, 1, 6 * 3600 - 1, 1, 6 * 3600 - 1, 1] { asked.append(await ask(after: wait)) }
+        XCTAssertEqual(asked, [1, 0, 1, 0, 1, 0, 1, 0, 1])
+        var snap = await store.snapshot()
+        XCTAssertEqual(snap.status(for: row), .unknown, "silence never counts against the channel")
+        XCTAssertNil(snap.records[silent.id])
+
+        // An answer, here a refusal, starts over: its second look comes after 30 seconds, the next silence waits 10 minutes.
+        await fetcher.succeed()
+        await fetcher.set(silent, status: 403)
+        let answered = await ask(after: 6 * 3600)
+        XCTAssertEqual(answered, 1)
+        await fetcher.fail()
+        let secondLook = await ask(after: 30)
+        XCTAssertEqual(secondLook, 1)
+        let early = await ask(after: 599), due = await ask(after: 1)
+        XCTAssertEqual([early, due], [0, 1])
+        snap = await store.snapshot()
+        XCTAssertEqual(snap.status(for: row), .unknown)
+    }
+
     func testOfflinePausesChecksIgnoresNoConnectionAndRechecksWronglyMarkedFirst() async {
         let clock = AvailabilityTestClock(), fetcher = AvailabilityTestFetcher()
         let okBefore = stream("good"), wronglyMarked = stream("marked"), fresh = stream("fresh"), geo = stream("geo", geo: true)

@@ -161,7 +161,15 @@ final class PlayerController: ObservableObject {
 
     func pathChanged(_ snapshot: NetworkPathSnapshot) {
         regionRouter?.networkChanged()
-        perform(recovery.pathChanged(snapshot, at: uptime()), restartChannel: true)
+        let actions = recovery.pathChanged(snapshot, at: uptime())
+        if !commandOwnsTheNetwork { perform(actions, restartChannel: true) }
+    }
+
+    /// The VPN command is at work or its tunnel carries the channel: a network change is its own doing, and a reload
+    /// would run it again. A channel that gave up on a lost line still comes back with the internet.
+    private var commandOwnsTheNetwork: Bool {
+        if routingInProgress { return regionRouter?.provider is SystemVPNProvider }
+        return route == "command" && !(phase == .unavailable && unavailableReason == nil)
     }
 
     private func recoveryObserve() {
@@ -172,7 +180,7 @@ final class PlayerController: ObservableObject {
         perform(recovery.observe(phase: phase, advancing: advancing, at: now), restartChannel: false)
         let shows = recovery.showsButton(at: now)
         if case .playing = phase {
-            if shows { playingSince = nil }
+            if shows { recordHealthyPlayIfEarned(); playingSince = nil }
             else if advancing, playingSince == nil { playingSince = now }
         }
         if shows != showsReloadButton { showsReloadButton = shows }
@@ -195,6 +203,7 @@ final class PlayerController: ObservableObject {
             let work = DispatchWorkItem { [weak self] in
                 guard let self, self.requestedChannel != nil, self.recovery.isNetworkSatisfied else { return }
                 if restartChannel {
+                    guard !self.commandOwnsTheNetwork else { self.pendingReload = nil; return }
                     self.reload(manual: false)
                 } else {
                     self.recoverFromStall()

@@ -47,7 +47,9 @@ final class AppModel: ObservableObject {
     @Published private(set) var popularityRevision = 0
     private var availabilityTask: Task<Void, Never>?
     private var networkMonitor: (any NetworkPathMonitoring)?
+    private var networkTask: Task<Void, Never>?
     private(set) var isNetworkOnline = true
+    let internetReturned = PassthroughSubject<Void, Never>()
     private var availabilityStarted = false
     nonisolated(unsafe) private var willTerminateObserver: NSObjectProtocol?
     private var watchRecorded = false
@@ -304,18 +306,26 @@ final class AppModel: ObservableObject {
     func startNetworkMonitor(_ monitor: (any NetworkPathMonitoring)?) {
         networkMonitor?.stop()
         networkMonitor = monitor
-        let store = availabilityStore
-        monitor?.start { [weak self] snapshot in
-            Task { @MainActor [weak self] in
-                guard let self else { return }
-                let returned = snapshot.satisfied && !self.isNetworkOnline
-                self.isNetworkOnline = snapshot.satisfied
-                if returned {
-                    self.logos.retryFailed()
-                    self.refreshCatalogIfNeeded()
-                }
+        networkTask?.cancel()
+        // One reader, so that off and on reach the store in the order they happened.
+        let (reports, report) = AsyncStream<Bool>.makeStream()
+        monitor?.start { report.yield($0.satisfied) }
+        networkTask = Task { [weak self, store = availabilityStore] in
+            for await online in reports {
+                self?.networkReported(online)
+                await store.setOnline(online)
             }
-            Task { await store.setOnline(snapshot.satisfied) }
+        }
+    }
+
+    private func networkReported(_ online: Bool) {
+        let returned = online && !isNetworkOnline
+        isNetworkOnline = online
+        if returned {
+            logos.retryFailed()
+            refreshCatalogIfNeeded()
+            refreshNowNext()
+            internetReturned.send()
         }
     }
 

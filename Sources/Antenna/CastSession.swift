@@ -74,6 +74,7 @@ final class CastSession: ObservableObject {
         client.onError = { [weak self] reason in self?.failed(reason) }
         client.onStreamFailed = { [weak self] reason in
             guard let self, self.state == "playing", let channel = self.model.current else { return }
+            self.model.regionRouter.serverFailed()
             // One that played well gets all its versions again, like on the Mac.
             if let since = self.playedSince,
                self.model.playerController.uptime() - since >= PlaybackStateMachine.healthyPlayDuration { self.load(channel) }
@@ -106,6 +107,7 @@ final class CastSession: ObservableObject {
         airPlay.onError = { [weak self] reason in self?.failed(reason) }
         airPlay.onStreamFailed = { [weak self] reason in
             guard let self, case .airPlay = self.destination, let channel = self.model.current else { return false }
+            self.model.regionRouter.serverFailed()
             if let since = self.playedSince,
                self.model.playerController.uptime() - since >= PlaybackStateMachine.healthyPlayDuration {
                 self.load(channel)
@@ -195,7 +197,9 @@ final class CastSession: ObservableObject {
 
     /// Reload Channel (Cmd-R) while casting: the TV starts the channel over.
     func reload() {
-        if let channel = model.current { load(channel) }
+        guard let channel = model.current else { return }
+        model.regionRouter.serverFailed()
+        load(channel)
     }
 
     func load(_ channel: Channel) {
@@ -285,7 +289,11 @@ final class CastSession: ObservableObject {
         switch destination {
         case .chromecast(let device):
             // The sender reuses this receiver's session, also one that is still starting.
-            try await client.cast(to: device, media: media)
+            do { try await client.cast(to: device, media: media) }
+            catch let failure as CastStreamFailure {
+                if generation == expected { model.regionRouter.serverFailed() }
+                throw failure
+            }
         case .airPlay:
             loadedURLs.append(result.url.absoluteString)
             airPlay.setAudio(muted: model.muted, volume: model.volume)
@@ -311,6 +319,7 @@ final class CastSession: ObservableObject {
         let work = DispatchWorkItem { [weak self] in
             guard let self, self.isActive, let channel = self.model.current else { return }
             self.reloadedHang = true
+            self.model.regionRouter.serverFailed()
             self.startOver(channel)
         }
         hangReload = work
