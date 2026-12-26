@@ -537,6 +537,8 @@ final class BatmanController: NSObject {
                 }
             }
             for tile in tiles where !assigned.contains(tile.index) { tile.markUnavailable() }
+            // This lineup canceled the search for a spare of a tile that gave up; a tile that kept its channel searches again.
+            for tile in tiles where tile.exhausted && !tile.unavailable { replaceExhausted(tile.index) }
             if assigned.count < tiles.count,
                ids.contains(where: { self.playableCache[$0] == nil || self.model.channel(id: $0) == nil }) {
                 let work = DispatchWorkItem { [weak self] in

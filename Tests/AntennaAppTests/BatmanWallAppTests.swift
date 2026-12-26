@@ -622,6 +622,44 @@ final class BatmanWallAppTests: XCTestCase {
         XCTAssertTrue(retriedAndPlayed, "picking the channel again did not reload and play: tile2=\(ctrl.tiles[2].channel?.id ?? "nil") unavailable=\(ctrl.tiles[2].unavailable)")
     }
 
+    // MARK: A new lineup while the wall is running
+
+    private func pick(_ channel: Channel, for index: Int, _ ctrl: BatmanController, _ qs: QuickSwitchController) {
+        ctrl.showQuickSwitch(for: index)
+        qs.onPick?(channel)
+        qs.close()
+    }
+
+    func testNewLineupGoesOnReplacingATileThatGaveUp() async throws {
+        let hls = try await ControllableHLS.start(copying: server)
+        ctrlServer = hls
+        Offscreen.size = CGSize(width: 600, height: 400) // 4 tiles: US, MX, BR, UK
+        let spare = "MilenioTelevision.mx@SD"
+        let custom = testChannel("CustomNews.xx@SD", hls.url("custom"))
+        hls.holdMedia(["ImagenTV.mx@SD"])
+        let channels = defaultCatalog(extra: [custom]) { [$0 == spare ? self.server.url($0) : hls.url($0)] }
+        let (_, ctrl, qs) = makeController(channels: channels, useFakeClock: true)
+        ctrl.enter()
+        let ready = await waitUntil(15) {
+            ctrl.tiles.count == 4 && [0, 2, 3].allSatisfy { ctrl.tiles[$0].isPlaying } && hls.requestedMedia("ImagenTV.mx@SD")
+        }
+        XCTAssertTrue(ready)
+
+        // Tile 1 gives up; the check of its spare gets no answer while he picks a channel for tile 0.
+        server.setHang(spare, true)
+        let asked = server.playlistRequests(spare)
+        sandbox.clock.advance(by: BatmanTileView.channelStartTimeout)
+        let looking = await waitUntil(3) { self.server.playlistRequests(spare) > asked }
+        XCTAssertTrue(looking)
+        XCTAssertEqual(ctrl.tiles[1].channel?.id, "ImagenTV.mx@SD")
+        XCTAssertFalse(ctrl.tiles[1].unavailable)
+        server.setHang(spare, false)
+        pick(custom, for: 0, ctrl, qs)
+
+        let replaced = await waitUntil(10) { ctrl.tiles[1].channel?.id == spare && ctrl.tiles[1].isPlaying }
+        XCTAssertTrue(replaced, "tile 1 stayed black: \(ctrl.tiles[1].channel?.id ?? "nil") unavailable=\(ctrl.tiles[1].unavailable)")
+    }
+
     // MARK: Leaving the wall and menu shortcuts on it
 
     func testLeavingTheWallAlwaysStartsTheCurrentChannelAgain() async throws {
