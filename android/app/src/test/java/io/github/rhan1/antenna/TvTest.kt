@@ -29,4 +29,7 @@ class TvTest {
         for (feature in listOf("android.hardware.touchscreen", "android.software.leanback"))
             assertTrue(feature, manifest.contains("""<uses-feature android:name="$feature" android:required="false" />"""))
     }
+
+    @Test fun aBoxWithLittleMemoryPerAppCanLoadAllChannels() =
+        assertTrue(File("src/main/AndroidManifest.xml").readText().contains("android:largeHeap=\"true\""))
 }
