@@ -180,7 +180,7 @@ final class PlayerController: ObservableObject {
         perform(recovery.observe(phase: phase, advancing: advancing, at: now), restartChannel: false)
         let shows = recovery.showsButton(at: now)
         if case .playing = phase {
-            if shows { playingSince = nil }
+            if shows { recordHealthyPlayIfEarned(); playingSince = nil }
             else if advancing, playingSince == nil { playingSince = now }
         }
         if shows != showsReloadButton { showsReloadButton = shows }

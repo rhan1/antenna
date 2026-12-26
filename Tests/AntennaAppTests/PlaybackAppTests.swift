@@ -235,6 +235,33 @@ final class PlaybackAppTests: XCTestCase {
         XCTAssertEqual(server.playlistRequests("backup"), 0, "healthy playback should stay on stream 0")
     }
 
+    // RA-6
+    func testFrozenPictureAfterHealthyPlayDoesNotUseUpTheRetries() async throws {
+        let model = sandbox.makeModel()
+        let player = model.playerController
+        model.play(testChannel("tv", server.url("steady"), server.url("backup")))
+        for freeze in 1...2 {
+            let playing = await waitUntil(15) { player.phase == .playing(stream: 0) && player.secondsAdvanced > 1 }
+            XCTAssertTrue(playing, "phase \(player.phase), errors \(player.errors)")
+            sandbox.clock.advance(by: PlaybackStateMachine.healthyPlayDuration + 1)
+            // The once-a-second check has to see the picture move.
+            try await Task.sleep(nanoseconds: 1_500_000_000)
+            player.player.pause()
+            try await Task.sleep(nanoseconds: 2_200_000_000)
+            sandbox.clock.advance(by: FeedRecoveryPolicy.buttonAfter + 1)
+            let shown = await waitUntil(5) { player.showsReloadButton }
+            XCTAssertTrue(shown, "phase \(player.phase)")
+            sandbox.clock.advance(by: FeedRecoveryPolicy.stallReloadAfter - FeedRecoveryPolicy.buttonAfter)
+            let left = await waitUntil(5) {
+                sandbox.clock.advance(by: 0)
+                return player.phase != .playing(stream: 0)
+            }
+            XCTAssertTrue(left, "phase \(player.phase)")
+            XCTAssertEqual(player.phase, .loading(stream: 0, attempt: 1), "freeze \(freeze): \(player.errors)")
+            sandbox.clock.advance(by: PlaybackStateMachine.retryDelay)
+        }
+    }
+
     // playback-5
     func testWorkingLinkPlayedBeforeRecordedDeadOrBlockedLinks() async {
         let dead = StreamSource(url: server.url("dead"))
