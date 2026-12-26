@@ -27,7 +27,7 @@ val change: String = providers.exec {
 
 val copyAntennaAssets by tasks.registering(Copy::class) {
     from(rootProject.layout.projectDirectory.dir("../Resources")) {
-        include("guide-map.json", "popular.json")
+        include("guide-map.json", "popular.json", "pirate/**")
     }
     into(layout.buildDirectory.dir("generated/antennaAssets"))
 }

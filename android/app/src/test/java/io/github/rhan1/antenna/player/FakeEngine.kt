@@ -3,6 +3,9 @@ package io.github.rhan1.antenna.player
 import android.app.Application
 import android.content.Context
 import android.content.SharedPreferences
+import androidx.media3.common.Tracks
+import androidx.media3.common.TrackGroup
+import androidx.media3.common.Format
 import androidx.media3.common.C
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
@@ -69,6 +72,7 @@ class FakeEngine(private val now: () -> Long) {
             "getCurrentTimeline" -> Timeline.EMPTY
             "getCurrentPosition" -> position + if (wasPlaying) now() - since else 0
             "getVideoSize" -> VideoSize.UNKNOWN
+            "getCurrentTracks" -> tracks
             else -> plain(self, method.name, method.returnType, args)
         }
     } as ExoPlayer
@@ -93,6 +97,13 @@ class FakeEngine(private val now: () -> Long) {
     }
 
     fun pictureArrives() = move(Player.STATE_READY)
+    private var tracks: Tracks = Tracks.EMPTY
+    /** The first data tells what the stream holds. */
+    fun dataArrives(mime: String) {
+        tracks = Tracks(listOf(Tracks.Group(TrackGroup(Format.Builder().setSampleMimeType(mime).build()), false, intArrayOf(C.FORMAT_HANDLED), booleanArrayOf(true))))
+        listeners.toList().forEach { it.onTracksChanged(tracks) }
+    }
+    fun firstFrameShows() = listeners.toList().forEach { it.onRenderedFirstFrame() }
     fun runsDry() = move(Player.STATE_BUFFERING)
     fun fails(error: PlaybackException) {
         state = Player.STATE_IDLE

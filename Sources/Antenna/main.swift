@@ -9,6 +9,7 @@ MainActor.assumeIsolated {
         fputs(error + "\n", stderr)
         exit(1)
     }
+    PirateStartView.prepare()
     Offscreen.isOn = options.offscreen
     Offscreen.size = options.virtualScreen
     let app = NSApplication.shared

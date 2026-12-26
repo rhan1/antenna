@@ -193,7 +193,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             guard requestedChannelPending else { return }
             requestedChannelPending = false
             if let channel = find() { model.play(channel) }
-            else { launchErrors.append("Requested channel was not found in the catalog.") }
+            else { launchErrors.append("Requested channel was not found in the catalog."); rootView?.skipStartScreen() }
         }
     }
 
@@ -226,6 +226,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             w.setFrame(frame, display: false)
             playerWindow = w
             rootView = root
+            root.showStartScreen()
             let fullScreen = FullScreenController(window: w, root: root, prefs: model.prefs, selfTest: options.isSelfTest,
                 allowPrimaryDisplay: options.allowsPrimaryDisplayForProof)
             fullScreen.onChange = { [weak self] active in

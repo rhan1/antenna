@@ -160,9 +160,11 @@ internal fun Settings(spec: Spec, controller: RoutingSettingsController, onClose
             }
             Text("Settings", fontSize = spec.t(17f), fontWeight = FontWeight.Bold, color = Color.White)
         }
-        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp),
-            horizontalAlignment = Alignment.CenterHorizontally) {
-            Column(Modifier.widthIn(max = 920.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) { val page = maxHeight
+        // On a short page the pirate stands right above the Save row, on a long one at its end.
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = page),
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.SpaceBetween) {
+            Column(Modifier.padding(20.dp).widthIn(max = 920.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(20.dp)) {
                 SettingsGroup(spec, "REGION ROUTING") {
                     FormRow(spec, "Provider") {
                         DropdownChoice(spec, listOf(ProviderKind.NONE to "Off", ProviderKind.NORD to "NordVPN", ProviderKind.CUSTOM to "Custom proxies"), controller.provider) { provider ->
@@ -218,6 +220,8 @@ internal fun Settings(spec: Spec, controller: RoutingSettingsController, onClose
                 }
                 Text("Stored encrypted on this tablet. Only Antenna's video traffic uses the proxy.", color = AntennaColors.secondaryLabel, fontSize = spec.t(12f))
             }
+            PirateSea()
+        }
         }
         Row(Modifier.fillMaxWidth().padding(20.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(controller.status, Modifier.weight(1f), fontSize = spec.t(12f), color = AntennaColors.secondaryLabel)

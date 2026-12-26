@@ -88,6 +88,9 @@ final class PlayerRootView: NSView {
     private let barHost: PassThroughHostingView<HoverBarView>
     private let unavailableHost: PassThroughHostingView<RegionStatusView>
     private var statusScale: CGFloat = 1
+    /// The pirate, from the opening of the window until the first picture; nil for the rest of the app's life.
+    private(set) var startScreen: PirateStartView?
+    private var start = StartScreenProgress()
     private let castHost: PassThroughHostingView<CastStatusView>
     private let overlayState = OverlayState()
     private var cancellables: Set<AnyCancellable> = []
@@ -117,6 +120,7 @@ final class PlayerRootView: NSView {
             guard isDocked != oldValue else { return }
             layer?.cornerRadius = isDocked ? 0 : PlayerWindow.cornerRadius
             window?.invalidateCursorRects(for: self)
+            if isDocked { skipStartScreen() }
             updateOverlays(animated: false)
         }
     }
@@ -187,17 +191,51 @@ final class PlayerRootView: NSView {
         let u = NSSize(width: min(bounds.width, 360 * scale), height: 100 * scale)
         unavailableHost.frame = NSRect(x: (bounds.width - u.width) / 2, y: (bounds.height - u.height) / 2, width: u.width, height: u.height)
         castHost.frame = unavailableHost.frame
+        startScreen?.frame = bounds
         updateOverlays(animated: false)
+    }
+
+    // MARK: Start screen
+
+    /// Once, when the app opens its window.
+    func showStartScreen() {
+        guard startScreen == nil, !start.ended else { return }
+        let view = PirateStartView(frame: bounds)
+        guard view.isReady else { start.skip(); return }
+        addSubview(view, positioned: .above, relativeTo: castHost)
+        // The controls stay on top, as they are over any picture.
+        addSubview(barHost, positioned: .above, relativeTo: view)
+        addSubview(muteButton, positioned: .above, relativeTo: barHost)
+        startScreen = view
+        updateOverlays(animated: false)
+    }
+
+    func skipStartScreen() {
+        guard let view = startScreen else { return }
+        start.skip(); startScreen = nil
+        view.leave(fading: false)
+        updateOverlays(animated: false)
+    }
+
+    private func updateStartScreen() {
+        guard let view = startScreen else { return }
+        let player = model.playerController
+        let stopped = player.playSessionCount > 0 && player.phase == .idle
+        start.observe(channel: model.current?.id, reached: player.startStep,
+                      over: player.isUnavailable || player.showsReloadButton || stopped || model.casting.isActive || model.casting.notice != nil || model.isBatmanActive)
+        view.show(start.fraction, channel: model.current?.name)
+        if start.ended { startScreen = nil; view.leave(fading: start.step == .picture) }
     }
 
     // MARK: Overlays
 
     func updateOverlays(animated: Bool) {
+        updateStartScreen()
         muteButton.muted = model.isSilent
         muteButton.isHidden = !HoverZone.showsMuteButton(pointerInside: pointerInside, muted: model.isSilent)
         castHost.isHidden = !model.casting.isActive && model.casting.notice == nil
         videoView.isHidden = model.casting.isActive
-        unavailableHost.isHidden = model.casting.isActive || model.casting.notice != nil || (!model.playerController.showsReloadButton && !model.playerController.showsLoading && model.playerController.connectingCountry == nil)
+        unavailableHost.isHidden = startScreen != nil || model.casting.isActive || model.casting.notice != nil || (!model.playerController.showsReloadButton && !model.playerController.showsLoading && model.playerController.connectingCountry == nil)
         let overPicture = videoView.showsPicture
         if unavailableHost.rootView.overPicture != overPicture { unavailableHost.rootView.overPicture = overPicture }
         let safe = isPlayerFullScreen ? FullScreenLayout.safeRect(in: bounds, insets: fullScreenSafeInsets) : bounds
@@ -277,6 +315,7 @@ final class PlayerRootView: NSView {
     // MARK: Drag and resize
 
     override func mouseDown(with event: NSEvent) {
+        skipStartScreen()
         guard let window, !isDocked else { return }
         if handlePictureClick(count: event.clickCount) { return }
         guard !isPlayerFullScreen else { return }
@@ -331,7 +370,14 @@ final class PlayerRootView: NSView {
         if isPlayerFullScreen { onToggleFullScreen() }
     }
 
+    /// Shortcuts such as Cmd-G pass here before the menu gets them.
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        skipStartScreen()
+        return super.performKeyEquivalent(with: event)
+    }
+
     override func keyDown(with event: NSEvent) {
+        skipStartScreen()
         let mods = event.modifierFlags.intersection([.command, .control, .option])
         guard mods.isEmpty else { return }
         switch event.keyCode {

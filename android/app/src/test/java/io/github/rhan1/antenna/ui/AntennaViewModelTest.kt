@@ -48,6 +48,41 @@ class AntennaViewModelTest {
     private fun pass(seconds: Long) { clock.advanceTimeBy(seconds * 1000); clock.runCurrent() }
     private fun playing() { model.start(); network.push(wifi); model.play(channel); engine.pictureArrives(); pass(15) }
 
+    @Test fun theStartScreenFollowsTheFirstChannelAndNeverComesBack() {
+        val start = { model.startScreen.value }
+        model.start(); network.push(wifi); pass(0)
+        assertEquals(0f, start().fraction)
+        model.play(channel); pass(1)
+        assertEquals(.5f, start().fraction)
+        engine.dataArrives("video/avc")
+        assertEquals(.75f, start().fraction)
+        engine.pictureArrives(); pass(1)
+        assertFalse("ready is not yet a picture", start().ended)
+        engine.firstFrameShows()
+        assertTrue(start().ended)
+        assertEquals(1f, start().fraction)
+        model.play(channel.copy(id = "other")); pass(5)
+        assertTrue(start().ended)
+    }
+    @Test fun aChannelWithSoundOnlyEndsTheStartScreen() {
+        model.start(); network.push(wifi); model.play(channel); pass(1)
+        assertFalse(model.startScreen.value.ended)
+        engine.dataArrives("audio/mp4a-latm"); engine.pictureArrives(); pass(1)
+        assertTrue("sound without a picture", model.startScreen.value.ended)
+    }
+    @Test fun aDeadFirstChannelEndsTheStartScreen() {
+        model.start(); network.push(wifi); model.play(channel); pass(120)
+        assertTrue(model.startScreen.value.ended)
+        assertTrue(model.startScreen.value.fraction < 1f)
+    }
+    @Test fun skippingEndsTheStartScreenAndTheChannelGoesOn() {
+        model.start(); network.push(wifi); model.play(channel); pass(1)
+        model.skipStartScreen()
+        assertTrue(model.startScreen.value.ended)
+        engine.pictureArrives()
+        assertTrue(model.player.state.value.isPlaying)
+    }
+
     // tablet-7
     @Test fun anotherAppKeepsTheSoundItTook() {
         playing()

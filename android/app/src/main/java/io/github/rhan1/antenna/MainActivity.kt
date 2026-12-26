@@ -8,6 +8,7 @@ import android.graphics.Color as AndroidColor
 import android.os.Build
 import android.os.Bundle
 import android.util.Rational
+import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -15,6 +16,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
@@ -35,6 +37,7 @@ import io.github.rhan1.antenna.player.PlaybackStatus
 import io.github.rhan1.antenna.player.PlayerState
 import io.github.rhan1.antenna.ui.AntennaViewModel
 import io.github.rhan1.antenna.ui.design.AntennaApp
+import io.github.rhan1.antenna.ui.design.PirateStartScreen
 import io.github.rhan1.antenna.ui.theme.AntennaTheme
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -57,8 +60,17 @@ class MainActivity : ComponentActivity() {
         setContent {
             AntennaTheme {
                 PipContent(inPictureInPicture, { PipVideoSurface(model) }) { AntennaApp(model, this) }
+                val start by model.startScreen.collectAsState()
+                val current by model.current.collectAsState()
+                PirateStartScreen(start, current?.name, model::skipStartScreen)
             }
         }
+    }
+
+    /** A key skips the start screen and still does its work. */
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_DOWN && !event.isSystem) model.skipStartScreen()
+        return super.dispatchKeyEvent(event)
     }
 
     override fun onStart() { super.onStart(); model.start() }

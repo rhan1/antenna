@@ -66,9 +66,13 @@ final class PlayerController: ObservableObject {
         player.isMuted = muted; player.volume = volume
         mpvEngine?.setAudio(muted: muted, volume: volume)
     }
+    /// How far the app's first start has come, for the start screen; it only ever goes up.
+    @Published private(set) var startStep = StartScreenProgress.Step.opening
+    private func reached(_ step: StartScreenProgress.Step) { if step > startStep { startStep = step } }
     func recordDecodedFrame() {
         guard !observedSuccess, let stream = currentStream else { return }
         observedSuccess = true
+        reached(.picture)
         unavailableReason = nil
         if route == "direct" { shownHere.insert(stream.url) }
         rememberSecondPlayer(for: stream)
@@ -478,6 +482,7 @@ final class PlayerController: ObservableObject {
                 guard let self, self.engineName == "mpv", value.loadCount == self.mpvLoadRequests else { return }
                 self.lastFrameSize = value.presentationSize
                 self.startupSeconds = value.startupSeconds
+                if value.presentationSize.width > 0 || value.state == .playing { self.reached(.dataArrived) }
                 switch value.state {
                 case .playing:
                     if !self.hasPlayedCurrentItem { self.hasPlayedCurrentItem = true; self.send(.didStartPlaying) }
@@ -582,6 +587,7 @@ final class PlayerController: ObservableObject {
     }
 
     private func loadResolved(_ stream: StreamSource) {
+        reached(.addressFound)
         let known = knownEngines[stream.url]
         if known == .mpv { mpvOnlyStreams.insert(currentStreamIndex) }
         if mpvOnlyStreams.contains(currentStreamIndex) || MPVEnginePolicy.initialEngine(for: stream.url, mpvAvailable: MPVEngine.isAvailable) == .mpv {
@@ -630,6 +636,9 @@ final class PlayerController: ObservableObject {
         firstPlayingMediaTime = nil
 
         itemObservers.append(item.observe(\.status, options: [.new]) { [weak self] it, _ in
+            if it.status == .readyToPlay {
+                Task { @MainActor in if let self, self.player.currentItem === it { self.reached(.dataArrived) } }
+            }
             guard it.status == .failed else { return }
             let message = it.error.map { Self.describe($0) } ?? "player item failed"
             Task { @MainActor in

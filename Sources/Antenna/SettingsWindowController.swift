@@ -284,7 +284,8 @@ private struct SettingsRegionsView: View {
                     }
                 }.padding(20).frame(maxWidth: .infinity, alignment: .leading)
             }
-            Divider()
+            // The line above Save is the sea.
+            PirateSea().frame(height: PirateSeaView.height).frame(maxWidth: .infinity).allowsHitTesting(false).accessibilityHidden(true)
             HStack {
                 Text(model.status).font(.callout).textSelection(.enabled).accessibilityIdentifier("regions-status")
                 Spacer()

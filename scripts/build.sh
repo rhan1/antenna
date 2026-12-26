@@ -36,6 +36,7 @@ cp "$bin" "$app/Contents/MacOS/Antenna"
 cp Resources/AppIcon.icns "$app/Contents/Resources/AppIcon.icns"
 cp Resources/guide-map.json "$app/Contents/Resources/guide-map.json"
 cp Resources/popular.json "$app/Contents/Resources/popular.json"
+cp -R Resources/pirate "$app/Contents/Resources/pirate"
 version=$(cat VERSION 2>/dev/null || echo 1.0)
 # The date and short number of the change being built, so that About Antenna tells one build from the next.
 change=$(git log -1 --format=%cs.%h 2>/dev/null || true)

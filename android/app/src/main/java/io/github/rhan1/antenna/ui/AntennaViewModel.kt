@@ -3,11 +3,16 @@ package io.github.rhan1.antenna.ui
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.media3.common.C
+import androidx.media3.common.Player
+import androidx.media3.common.Tracks
 import io.github.rhan1.antenna.AntennaLog
 import io.github.rhan1.antenna.core.Channel
 import io.github.rhan1.antenna.core.FeedPhase
 import io.github.rhan1.antenna.core.FeedRecoveryPolicy
 import io.github.rhan1.antenna.core.LaunchResolver
+import io.github.rhan1.antenna.core.StartScreenProgress
+import io.github.rhan1.antenna.core.StartScreenProgress.Step
 import io.github.rhan1.antenna.data.AntennaRepository
 import io.github.rhan1.antenna.player.AntennaPlayer
 import io.github.rhan1.antenna.player.NetworkMonitor
@@ -22,6 +27,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.takeWhile
 import kotlinx.coroutines.launch
 
 /** Owns one app session, including the channel that Player.stop deliberately clears. */
@@ -47,6 +53,10 @@ class AntennaViewModel @JvmOverloads constructor(application: Application, priva
     private var released = false
     private var wallOpen = false
     private var resumeAfterWall = false
+    private val mutableStartScreen = MutableStateFlow(StartScreenProgress())
+    /** The pirate, from the app's start until the first picture; ended for the rest of this session. */
+    val startScreen = mutableStartScreen.asStateFlow()
+    private var startStep = Step.OPENING
     private val recovery = FeedRecoveryPolicy()
     private val mutableShowReload = MutableStateFlow(false)
     val showReload = mutableShowReload.asStateFlow()
@@ -55,6 +65,34 @@ class AntennaViewModel @JvmOverloads constructor(application: Application, priva
     private var recoveryJob: Job? = null
     private var pendingReload: Job? = null
     private var sampledPosition: Long? = null
+
+    init {
+        player.exoPlayer.addListener(object : Player.Listener {
+            override fun onTracksChanged(tracks: Tracks) { if (!tracks.isEmpty) startReached(Step.DATA_ARRIVED) }
+            override fun onRenderedFirstFrame() { startReached(Step.PICTURE) }
+        })
+        viewModelScope.launch {
+            combine(player.state, mutableCurrent, mutableShowReload) { state, _, _ -> state }.takeWhile { !mutableStartScreen.value.ended }.collect {
+                if (it.status == PlaybackStatus.Loading) startReached(Step.ADDRESS_FOUND) else observeStart()
+            }
+        }
+    }
+
+    private fun startReached(step: Step) {
+        if (mutableStartScreen.value.ended) return
+        startStep = maxOf(startStep, step)
+        observeStart()
+    }
+
+    private fun observeStart() {
+        val state = player.state.value
+        // A channel with sound only never shows a picture.
+        val soundOnly = state.status == PlaybackStatus.Playing && !player.exoPlayer.currentTracks.isEmpty && !player.exoPlayer.currentTracks.containsType(C.TRACK_TYPE_VIDEO)
+        mutableStartScreen.value = mutableStartScreen.value.observe(mutableCurrent.value?.id, startStep,
+            over = state.status is PlaybackStatus.Unavailable || state.pausedByOther || soundOnly || mutableShowReload.value || wallOpen)
+    }
+
+    fun skipStartScreen() { mutableStartScreen.value = mutableStartScreen.value.skip() }
 
     internal fun notePlayback(id: String, succeeded: Boolean, status: Int?) {
         repository.availability.recordPlayback(id, succeeded, status)
@@ -167,6 +205,7 @@ class AntennaViewModel @JvmOverloads constructor(application: Application, priva
 
     fun stop() {
         started = false
+        if (mutableCurrent.value != null) skipStartScreen()
         networkMonitor.stop()
         router.forgetCountry()
         stopRecovery()
@@ -190,6 +229,7 @@ class AntennaViewModel @JvmOverloads constructor(application: Application, priva
 
     fun enterWall() {
         if (wallOpen) return
+        skipStartScreen()
         val status = player.state.value.status
         resumeAfterWall = status == io.github.rhan1.antenna.player.PlaybackStatus.Playing ||
             status == io.github.rhan1.antenna.player.PlaybackStatus.Loading || status is io.github.rhan1.antenna.player.PlaybackStatus.Connecting
