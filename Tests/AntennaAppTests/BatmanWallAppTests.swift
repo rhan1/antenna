@@ -682,6 +682,33 @@ final class BatmanWallAppTests: XCTestCase {
         XCTAssertEqual(ctrl.tiles[0].channel?.id, "CNNInternational.us@NorthAmerica")
     }
 
+    func testOneChannelWithSilentAddressesDoesNotHoldUpTheWall() async throws {
+        Offscreen.size = CGSize(width: 600, height: 400) // 4 tiles: US, MX, BR, UK
+        let silent = (0..<5).map { "silent\($0)" }
+        (silent + ["slowhost"]).forEach { server.setHang($0, true) }
+        let channels = defaultCatalog { id in
+            switch id {
+            case "CBSNews247.us@SD": return silent.map { self.server.url($0) }
+            case "ImagenTV.mx@SD":
+                // The same server under another host name.
+                var other = URLComponents(url: self.server.url("otherhost"), resolvingAgainstBaseURL: false)!
+                other.host = "localhost"
+                return [self.server.url("slowhost"), other.url!]
+            default: return [self.server.url(id)]
+            }
+        }
+        let (_, ctrl, _) = makeController(channels: channels, useFakeClock: true)
+        ctrl.enter()
+        let asked = await waitUntil(3) { self.server.playlistRequests("silent0") == 1 && self.server.playlistRequests("otherhost") > 0 }
+        XCTAssertTrue(asked, "addresses on another host are asked side by side")
+        XCTAssertEqual(server.playlistRequests("silent1"), 0, "one request at a time to the same host")
+        sandbox.clock.advance(by: 5)
+        let opened = await waitUntil(8) { ctrl.tiles.count == 4 && ctrl.tiles.allSatisfy { $0.channel != nil } }
+        XCTAssertTrue(opened, "the wall is still black after the 5 s limit of one channel")
+        XCTAssertEqual(ctrl.tiles.map { $0.channel?.id ?? "" },
+                       ["CNNInternational.us@NorthAmerica", "ImagenTV.mx@SD", "RecordNews.br@SD", "BBCNews.uk@NorthAmerica"])
+    }
+
     // MARK: Leaving the wall and menu shortcuts on it
 
     func testLeavingTheWallAlwaysStartsTheCurrentChannelAgain() async throws {

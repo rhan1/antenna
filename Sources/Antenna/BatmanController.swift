@@ -104,6 +104,9 @@ final class BatmanController: NSObject {
     private var pendingClick: DispatchWorkItem?
     private var lastNetworkReloadAt: TimeInterval?
     static let emptyTileRetryDelay: TimeInterval = 5
+    /// One limit for all addresses of a channel together; whatever is silent until then is not known yet.
+    static let channelCheckLimit: TimeInterval = 5
+    nonisolated private static let earlierAddressGrace: Duration = .seconds(1)
     private var sleepObserver: NSObjectProtocol?
     private var wakeObserver: NSObjectProtocol?
     var makeTranscriber: (String) async -> BatmanTranscribing? = { _ in nil }
@@ -485,17 +488,13 @@ final class BatmanController: NSObject {
             guard !Task.isCancelled, isActive, generation == resolutionGeneration else { return }
             let ids = Set(BatmanLineup.defaultEntries.map(\.id))
             if isNetworkAvailable {
-                var probes: [(Channel, StreamSource?)] = []
-                for id in ids.sorted() where playableCache[id] == nil {
-                    if let channel = model.channel(id: id) { probes.append((channel, lastPlayed[id])) }
-                }
-                let session = liveSession
+                let probes = ids.sorted().filter { playableCache[$0] == nil }.compactMap { model.channel(id: $0) }
                 await withTaskGroup(of: (String, (LiveStatus, StreamSource)?).self) { group in
                     var next = 0
                     func enqueue() {
-                        let (channel, preferred) = probes[next]
+                        let channel = probes[next]
                         next += 1
-                        group.addTask { (channel.id, await Self.checkLive(channel, preferred: preferred, session: session)) }
+                        group.addTask { (channel.id, await self.checkLive(channel)) }
                     }
                     for _ in 0..<min(12, probes.count) { enqueue() }
                     while let (id, playable) = await group.next() {
@@ -556,20 +555,51 @@ final class BatmanController: NSObject {
         }
     }
 
-    nonisolated private static func checkLive(_ channel: Channel, preferred: StreamSource?, session: URLSession) async -> (status: LiveStatus, stream: StreamSource)? {
-        var blocked: (LiveStatus, StreamSource)?
-        var dead: (LiveStatus, StreamSource)?
-        var unanswered = false
-        for stream in BatmanTileView.orderedStreams(for: channel, preferred: preferred) {
-            guard !Task.isCancelled else { return nil }
-            guard let status = await checkLive(stream, session: session) else { unanswered = true; continue }
-            switch status {
-            case .ok: return (status, stream)
-            case .blocked: if blocked == nil { blocked = (status, stream) }
-            case .dead: dead = (status, stream)
+    /// Asks a channel's addresses within one total time limit; nil when that gave no proof either way.
+    private func checkLive(_ channel: Channel) async -> (status: LiveStatus, stream: StreamSource)? {
+        let streams = BatmanTileView.orderedStreams(for: channel, preferred: lastPlayed[channel.id])
+        let session = liveSession
+        let check = Task { await Self.checkLive(streams, session: session) }
+        let limit = DispatchWorkItem { check.cancel() }
+        runLater(Self.channelCheckLimit, limit)
+        defer { limit.cancel() }
+        return await withTaskCancellationHandler { await check.value } onCancel: { check.cancel() }
+    }
+
+    /// Side by side, at most three at once and never two at once to the same host. The first address in the
+    /// channel's order that works wins; once one works, earlier ones still being asked get `earlierAddressGrace`.
+    /// Canceled: decides with the answers so far.
+    nonisolated private static func checkLive(_ streams: [StreamSource], session: URLSession) async -> (status: LiveStatus, stream: StreamSource)? {
+        await withTaskGroup(of: (Int, LiveStatus?)?.self) { group in
+            var waiting = Array(streams.indices), asking = Set<Int>()
+            var answers: [Int: LiveStatus] = [:]
+            var working: Int?
+            func askMore() {
+                while working == nil, !Task.isCancelled, asking.count < 3,
+                      let next = waiting.firstIndex(where: { i in !asking.contains { streams[$0].url.host == streams[i].url.host } }) {
+                    let index = waiting.remove(at: next)
+                    asking.insert(index)
+                    group.addTask { (index, await checkLive(streams[index], session: session)) }
+                }
             }
+            askMore()
+            while !asking.isEmpty, let answer = await group.next() {
+                guard let (index, status) = answer else { break } // the grace is over
+                asking.remove(index)
+                answers[index] = status
+                if status == .ok {
+                    if working == nil { group.addTask { try? await Task.sleep(for: earlierAddressGrace); return nil } }
+                    working = min(index, working ?? index)
+                }
+                if let working, !asking.contains(where: { $0 < working }) { break }
+                askMore()
+            }
+            group.cancelAll()
+            if let working { return (.ok, streams[working]) }
+            for index in streams.indices { if case .blocked(let code)? = answers[index] { return (.blocked(code), streams[index]) } }
+            guard let last = streams.last, answers.count == streams.count else { return nil }
+            return (.dead, last)
         }
-        return blocked ?? (unanswered ? nil : dead)
     }
 
     nonisolated private static func checkLive(_ stream: StreamSource, session: URLSession) async -> LiveStatus? {
@@ -667,7 +697,7 @@ final class BatmanController: NSObject {
                       !tiles.contains(where: { $0.index != index && BatmanLineup.sameChannel($0.channel?.id ?? "", entry.id) }),
                       let channel = model.channel(id: entry.id) else { continue }
                 if playableCache[entry.id]?.status == .dead { continue }
-                let live = await Self.checkLive(channel, preferred: lastPlayed[channel.id], session: liveSession)
+                let live = await checkLive(channel)
                 // Another slot, a manual lineup change, or a network drop may have happened while probing.
                 guard !Task.isCancelled, isActive, isNetworkAvailable, sessionGeneration == generation,
                       resolutionGeneration == resolution, tiles.indices.contains(index), tiles[index].channel?.id == old.id else { return }
