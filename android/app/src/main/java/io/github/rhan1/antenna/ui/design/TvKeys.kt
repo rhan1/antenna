@@ -104,9 +104,13 @@ internal class TvField {
     var editing by mutableStateOf(false)
         private set
     internal var keyboard: SoftwareKeyboardController? = null
+    /** Counts the openings: closed and opened again within one frame is still a new opening. */
+    internal var opened by mutableIntStateOf(0)
+        private set
     private var backHeld = false
+    private var okInside = false
 
-    fun open() { editing = true }
+    fun open() { editing = true; opened++ }
 
     fun close() {
         if (!editing) return
@@ -117,6 +121,12 @@ internal class TvField {
 
     /** The keys went elsewhere by themselves. */
     internal fun left() { editing = false }
+
+    /** An OK or Enter that was pressed in the open field and closed it: its release must not open the field again. */
+    internal fun onOk(isDown: Boolean): Boolean {
+        if (isDown) { okInside = editing; return false }
+        return (okInside && !editing).also { okInside = false }
+    }
 
     /** Back closes the keyboard only; its release belongs to the same press. */
     internal fun onBack(isDown: Boolean): Boolean {
@@ -138,6 +148,7 @@ internal fun Modifier.tvFieldStop(field: TvField, shape: Shape = RoundedCornerSh
     val source = remember { MutableInteractionSource() }
     return tvFocus(source, shape, also = field.editing)
         .onPreInterceptKeyBeforeSoftKeyboard { it.key == Key.Back && field.onBack(it.type == KeyEventType.KeyDown) }
+        .onPreviewKeyEvent { isOk(it.key) && field.onOk(it.type == KeyEventType.KeyDown) }
         .focusRequester(field.stop)
         .clickable(source, null) { if (!field.editing) field.open() }
 }
@@ -149,7 +160,7 @@ internal fun Modifier.tvFieldText(field: TvField): Modifier {
     val input = LocalInputModeManager.current
     val keyboardUp = WindowInsets.isImeVisible
     var wasUp by remember { mutableStateOf(false) }
-    LaunchedEffect(field.editing) {
+    LaunchedEffect(field.editing, field.opened) {
         wasUp = false
         if (field.editing && field.text.take(input)) field.keyboard?.show()
     }

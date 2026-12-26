@@ -49,4 +49,16 @@ class TvKeysTest {
         assertTrue("its release too", field.onBack(false))
         assertFalse(field.onBack(true)); assertFalse(field.onBack(false))
     }
+
+    @Test fun theEnterThatClosesTheFieldDoesNotOpenItAgain() {
+        val field = TvField()
+        assertFalse(field.onOk(true)); assertFalse("OK on the closed field opens it", field.onOk(false))
+        field.open()
+        assertFalse("the field itself gets the press", field.onOk(true))
+        field.close()
+        assertTrue("its release goes nowhere", field.onOk(false))
+        assertFalse(field.onOk(true)); assertFalse("the next press opens it", field.onOk(false))
+        field.open(); field.onOk(true)
+        assertFalse("still typing", field.onOk(false))
+    }
 }
