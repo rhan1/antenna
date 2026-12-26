@@ -71,7 +71,12 @@ class AntennaViewModel @JvmOverloads constructor(application: Application, priva
             override fun onTracksChanged(tracks: Tracks) { if (!tracks.isEmpty) startReached(Step.DATA_ARRIVED) }
             override fun onRenderedFirstFrame() { startReached(Step.PICTURE) }
         })
-        viewModelScope.launch {
+    }
+
+    private var startWatch: Job? = null
+    private fun watchStart() {
+        if (startWatch != null || mutableStartScreen.value.ended) return
+        startWatch = viewModelScope.launch {
             combine(player.state, mutableCurrent, mutableShowReload) { state, _, _ -> state }.takeWhile { !mutableStartScreen.value.ended }.collect {
                 if (it.status == PlaybackStatus.Loading) startReached(Step.ADDRESS_FOUND) else observeStart()
             }
@@ -201,6 +206,7 @@ class AntennaViewModel @JvmOverloads constructor(application: Application, priva
         resolveLaunch()
         if (!wallOpen && previous != null && mutableCurrent.value === previous) player.play(previous)
         startRecovery()
+        watchStart()
     }
 
     fun stop() {
@@ -261,6 +267,7 @@ class AntennaViewModel @JvmOverloads constructor(application: Application, priva
     fun release() {
         if (!released) {
             released = true
+            startWatch?.cancel()
             networkMonitor.stop()
             stopRecovery()
             player.release()
