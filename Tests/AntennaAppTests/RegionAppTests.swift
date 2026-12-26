@@ -292,6 +292,75 @@ final class RegionAppTests: XCTestCase {
         XCTAssertEqual(connects.lookups, 1, "a retry must not switch the VPN again")
     }
 
+    // MARK: RA-1
+
+    /// Lets everything that is due run, for `seconds` on the fake clock.
+    private func pass(_ seconds: Int) async throws {
+        for _ in 0..<seconds {
+            sandbox.clock.advance(by: 1)
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+    }
+
+    func testNetworkChangesOfTheVPNCommandStartNoReload() async throws {
+        let player = makeModel(Country("US"), mode: .always).playerController
+        let connects = Country("GB"), network = sandbox.network
+        router.provider = CommandVPNProvider(connectTemplate: "never-run {country}", restoreCommand: nil)
+        router.connectSystemRoute = { _ in
+            _ = connects.lookUp()
+            await network.push(FakeNetworkPath.vpn)
+        }
+        await network.push(FakeNetworkPath.wifi)
+        player.play(british("bbc"))
+        await waitForPlay(player, route: "command")
+        // The system reports the tunnel's other changes late.
+        await network.push(FakeNetworkPath.wifi)
+        await network.push(FakeNetworkPath.vpn)
+        try await pass(20)
+        await waitForPlay(player, route: "command")
+        XCTAssertEqual(connects.lookups, 1, "the command's own network change ran it again")
+        XCTAssertEqual(player.playSessionCount, 1)
+    }
+
+    func testReloadPlannedBeforeTheVPNCommandDoesNotInterruptIt() async throws {
+        let player = makeModel(Country("US")).playerController
+        let connects = Country("GB"), clock = sandbox.clock
+        router.provider = CommandVPNProvider(connectTemplate: "never-run {country}", restoreCommand: nil)
+        router.connectSystemRoute = { _ in
+            _ = connects.lookUp()
+            await MainActor.run { clock.advance(by: FeedRecoveryPolicy.debounce) }
+        }
+        await sandbox.network.push(FakeNetworkPath.vpn)
+        player.play(british("bbc"))
+        await waitForPlay(player, route: "direct")
+        await sandbox.network.push(FakeNetworkPath.wifi)
+        XCTAssertEqual(clock.pending, 1, "the change came before the command")
+        try await breakOff(player, "CoreMediaErrorDomain", 403)
+        await waitForPlay(player, route: "command")
+        try await pass(10)
+        await waitForPlay(player, route: "command")
+        XCTAssertEqual(connects.lookups, 1)
+        XCTAssertEqual(player.playSessionCount, 1)
+    }
+
+    func testReturningInternetStillReloadsAVPNCommandChannelThatGaveUp() async throws {
+        let player = makeModel(Country("US"), mode: .always).playerController
+        router.provider = CommandVPNProvider(connectTemplate: "never-run {country}", restoreCommand: nil)
+        router.connectSystemRoute = { _ in }
+        await sandbox.network.push(FakeNetworkPath.vpn)
+        player.play(british("bbc"))
+        await waitForPlay(player, route: "command")
+        server.setDrop("bbc", true)
+        await sandbox.network.push(FakeNetworkPath.down)
+        try await breakOff(player)
+        await waitForEnd(player)
+        server.setDrop("bbc", false)
+        await sandbox.network.push(FakeNetworkPath.vpn)
+        sandbox.clock.advance(by: FeedRecoveryPolicy.settleDelay)
+        await waitForPlay(player, route: "command")
+        XCTAssertEqual(player.playSessionCount, 2)
+    }
+
     // MARK: playback-10
 
     func testHiccupOfALabeledChannelThatWorksHereStaysDirect() async throws {
