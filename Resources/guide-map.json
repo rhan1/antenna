@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-26T09:50Z",
+ "generated": "2026-12-26T10:12Z",
  "sources": {
   "O": "https://www.open-epg.com/files/unitedkingdom.xml.gz",
   "PG": "https://i.mjh.nz/PlutoTV/gb.xml.gz",
@@ -10267,13 +10267,6 @@
    "method": "name"
   },
   {
-   "iptvChannel": "BetisTV.es",
-   "feed": "SD",
-   "source": "oepg-spain",
-   "sourceChannel": "BetisTV.es",
-   "method": "name"
-  },
-  {
    "iptvChannel": "Boing.es",
    "feed": "SD",
    "source": "oepg-spain",
@@ -11678,20 +11671,6 @@
    "feed": "SD",
    "source": "oepg-indonesia",
    "sourceChannel": "DensFoodChannel.id",
-   "method": "name"
-  },
-  {
-   "iptvChannel": "DensKnowledge.id",
-   "feed": "SD",
-   "source": "oepg-indonesia",
-   "sourceChannel": "DensKnowledge.id",
-   "method": "name"
-  },
-  {
-   "iptvChannel": "DensLifeStyle.id",
-   "feed": "SD",
-   "source": "oepg-indonesia",
-   "sourceChannel": "DensLifeAndStyle.id",
    "method": "name"
   },
   {
@@ -14089,6 +14068,13 @@
    "method": "name"
   },
   {
+   "iptvChannel": "ArirangRadio.kr",
+   "feed": "SD",
+   "source": "oepg-korea",
+   "sourceChannel": "ArirangRadio.kr",
+   "method": "name"
+  },
+  {
    "iptvChannel": "CJOnStyle.kr",
    "feed": "SD",
    "source": "oepg-korea",
@@ -15073,6 +15059,13 @@
    "feed": "SD",
    "source": "oepg-philippines",
    "sourceChannel": "TapSports.ph",
+   "method": "name"
+  },
+  {
+   "iptvChannel": "ExpressEntertainment.pk",
+   "feed": "SD",
+   "source": "oepg-pakistan",
+   "sourceChannel": "ExpressEntertainment.pk",
    "method": "name"
   },
   {
@@ -19143,6 +19136,27 @@
    "method": "name"
   },
   {
+   "iptvChannel": "BetisTV.es",
+   "feed": "SD",
+   "source": "oepg-spain",
+   "sourceChannel": "BetisTV.es",
+   "method": "name"
+  },
+  {
+   "iptvChannel": "DensKnowledge.id",
+   "feed": "SD",
+   "source": "oepg-indonesia",
+   "sourceChannel": "DensKnowledge.id",
+   "method": "name"
+  },
+  {
+   "iptvChannel": "DensLifeStyle.id",
+   "feed": "SD",
+   "source": "oepg-indonesia",
+   "sourceChannel": "DensLifeAndStyle.id",
+   "method": "name"
+  },
+  {
    "iptvChannel": "DKISS.es",
    "feed": "SD",
    "source": "oepg-spain",
@@ -19798,13 +19812,6 @@
    "feed": "SD",
    "source": "oepg-netherlands",
    "sourceChannel": "RTVMaastricht.nl",
-   "method": "name"
-  },
-  {
-   "iptvChannel": "ExpressEntertainment.pk",
-   "feed": "SD",
-   "source": "oepg-pakistan",
-   "sourceChannel": "ExpressEntertainment.pk",
    "method": "name"
   },
   {
