@@ -19,6 +19,12 @@ if (!hasReleaseSigning) {
     logger.warn("WARNING: release keystore not found, signing with the debug key")
 }
 
+// The date and short number of the change being built, so that the tablet tells one build from the next.
+val change: String = providers.exec {
+    commandLine("git", "log", "-1", "--format=%cs.%h")
+    isIgnoreExitValue = true
+}.standardOutput.asText.get().trim()
+
 val copyAntennaAssets by tasks.registering(Copy::class) {
     from(rootProject.layout.projectDirectory.dir("../Resources")) {
         include("guide-map.json", "popular.json")
@@ -43,7 +49,7 @@ android {
         minSdk = 29
         targetSdk = 36
         versionCode = 1
-        versionName = "1.0.0"
+        versionName = if (change.isEmpty()) "1.0.0" else "1.0.0 ($change)"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         testProguardFiles("test-proguard-rules.pro")
     }
@@ -79,7 +85,10 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     // The unit tests run the real player and view model; Android's own classes answer with empty values there.
-    testOptions { unitTests.isReturnDefaultValues = true }
+    testOptions {
+        unitTests.isReturnDefaultValues = true
+        unitTests.all { it.systemProperty("antenna.versionName", defaultConfig.versionName.orEmpty()) }
+    }
     packaging {
         resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
     }
