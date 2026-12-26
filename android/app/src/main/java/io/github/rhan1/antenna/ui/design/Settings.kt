@@ -22,11 +22,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.key.*
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -169,14 +171,13 @@ internal fun Settings(spec: Spec, controller: RoutingSettingsController, onClose
     val scope = rememberCoroutineScope()
     val tv = LocalIsTv.current
     val scroll = rememberScrollState()
-    // Where the keys go when the button they are on goes dead or away, and where the arrows would pass a control by.
+    // Where the keys go when the button they are on goes dead or away.
     val countryField = rememberTvField()
-    val remove = remember { FocusRequester() }
     val add = remember { FocusRequester() }
-    val test = remember { FocusRequester() }
-    val save = remember { FocusRequester() }
     var onTest by remember { mutableStateOf(false) }
     var onSave by remember { mutableStateOf(false) }
+    var onBack by remember { mutableStateOf(false) }
+    val focus = LocalFocusManager.current
     // Under the last control there is still the ship, so there the page stands at its end.
     LaunchedEffect(onTest || onSave, scroll.maxValue) {
         if (tv && (onTest || onSave)) {
@@ -184,11 +185,18 @@ internal fun Settings(spec: Spec, controller: RoutingSettingsController, onClose
             scroll.animateScrollTo(scroll.maxValue)
         }
     }
-    Column(Modifier.fillMaxSize().background(AntennaColors.background).safeDrawingPadding()) {
+    // Up and Down go through every control in reading order; by their place alone the arrows would pass the wide fields by.
+    val arrows = if (!tv) Modifier else Modifier.onPreviewKeyEvent { e ->
+        val up = e.key == Key.DirectionUp
+        if (!up && e.key != Key.DirectionDown) return@onPreviewKeyEvent false
+        if (e.type == KeyEventType.KeyDown && !(if (up) onBack else onSave)) focus.moveFocus(if (up) FocusDirection.Previous else FocusDirection.Next)
+        true
+    }
+    Column(arrows.fillMaxSize().background(AntennaColors.background).safeDrawingPadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             val back = remember { MutableInteractionSource() }
-            Box(Modifier.size(48.dp).tvFocus(back).nativeSurface().clickable(back, LocalIndication.current, onClick = onClose), contentAlignment = Alignment.Center) {
+            Box(Modifier.onFocusChanged { onBack = it.hasFocus }.size(48.dp).tvFocus(back).nativeSurface().clickable(back, LocalIndication.current, onClick = onClose), contentAlignment = Alignment.Center) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back to guide", tint = Color.White, modifier = Modifier.size(20.dp))
             }
             Text("Settings", fontSize = spec.t(17f), fontWeight = FontWeight.Bold, color = Color.White)
@@ -227,10 +235,10 @@ internal fun Settings(spec: Spec, controller: RoutingSettingsController, onClose
                         FormRow(spec, "Service username") { SettingsField(spec, controller.nordUsername, "Username") { controller.nordUsername = it } }
                         InsetDivider()
                         FormRow(spec, "Service password") {
-                            SettingsField(spec, controller.nordPassword, "Password", secret = true, below = remove.takeUnless { controller.busy }) { controller.nordPassword = it }
+                            SettingsField(spec, controller.nordPassword, "Password", secret = true) { controller.nordPassword = it }
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            SettingsButton(spec, "Remove", Modifier.focusRequester(remove), enabled = !controller.busy) {
+                            SettingsButton(spec, "Remove", enabled = !controller.busy) {
                                 controller.removeNord()
                             }
                         }
@@ -257,7 +265,7 @@ internal fun Settings(spec: Spec, controller: RoutingSettingsController, onClose
                     FormRow(spec, "Country") { SettingsField(spec, controller.country, "Two-letter country code", field = countryField) { controller.country = it } }
                     InsetDivider()
                     SettingsButton(spec, if (controller.busy) "Testing…" else "Test",
-                        Modifier.focusRequester(test).focusProperties { if (tv) down = save }.onFocusChanged { onTest = it.hasFocus },
+                        Modifier.onFocusChanged { onTest = it.hasFocus },
                         enabled = !controller.busy) {
                         // The button goes dead while it runs; the keys wait on the field above it.
                         if (tv) countryField.stop.requestFocus()
@@ -273,7 +281,7 @@ internal fun Settings(spec: Spec, controller: RoutingSettingsController, onClose
         Row(Modifier.fillMaxWidth().padding(20.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(controller.status, Modifier.weight(1f), fontSize = spec.t(12f), color = AntennaColors.secondaryLabel)
             SettingsButton(spec, "Save",
-                Modifier.focusRequester(save).focusProperties { if (tv) up = test }.onFocusChanged { onSave = it.hasFocus },
+                Modifier.onFocusChanged { onSave = it.hasFocus },
                 enabled = !controller.busy, prominent = true) {
                 controller.save()
             }
@@ -328,7 +336,7 @@ private fun <T> DropdownChoice(spec: Spec, options: List<Pair<T, String>>, selec
 
 @Composable
 private fun SettingsField(spec: Spec, value: String, placeholder: String, secret: Boolean = false, field: TvField = rememberTvField(),
-    below: FocusRequester? = null, onChange: (String) -> Unit) {
+    onChange: (String) -> Unit) {
     var show by remember { mutableStateOf(false) }
     val tv = LocalIsTv.current
     // On a TV the field is one stop: the whole surface, or beside Show only the text, so that the button is a stop of its own.
@@ -348,9 +356,7 @@ private fun SettingsField(spec: Spec, value: String, placeholder: String, secret
                     }
                 })
         }
-        // Down from Show would pass the narrow button under the field by.
-        if (secret) SettingsButton(spec, if (show) "Hide" else "Show",
-            if (below == null) Modifier else Modifier.focusProperties { if (tv) down = below }) { show = !show }
+        if (secret) SettingsButton(spec, if (show) "Hide" else "Show") { show = !show }
     }
 }
 
@@ -366,7 +372,6 @@ private fun SettingsButton(spec: Spec, label: String, modifier: Modifier = Modif
 
 @Composable
 private fun ProxyRowEditor(spec: Spec, row: CustomProxyRow, onChange: (CustomProxyRow) -> Unit, onDelete: () -> Unit) {
-    val delete = remember { FocusRequester() }
     var port by remember(row.port) { mutableStateOf(row.port.takeIf { it != 0 }?.toString().orEmpty()) }
     FormRow(spec, "Country") { SettingsField(spec, row.country, "Country") { onChange(row.copy(country = it)) } }
     InsetDivider()
@@ -378,7 +383,7 @@ private fun ProxyRowEditor(spec: Spec, row: CustomProxyRow, onChange: (CustomPro
     InsetDivider()
     FormRow(spec, "Username (optional)") { SettingsField(spec, row.username.orEmpty(), "Username") { onChange(row.copy(username = it.ifEmpty { null })) } }
     InsetDivider()
-    FormRow(spec, "Password (optional)") { SettingsField(spec, row.password.orEmpty(), "Password", secret = true, below = delete) { onChange(row.copy(password = it.ifEmpty { null })) } }
+    FormRow(spec, "Password (optional)") { SettingsField(spec, row.password.orEmpty(), "Password", secret = true) { onChange(row.copy(password = it.ifEmpty { null })) } }
     validate(row)?.let { Text(it, color = AntennaColors.red, fontSize = spec.t(12f)) }
-    SettingsButton(spec, "Delete", Modifier.focusRequester(delete), onClick = onDelete)
+    SettingsButton(spec, "Delete", onClick = onDelete)
 }
