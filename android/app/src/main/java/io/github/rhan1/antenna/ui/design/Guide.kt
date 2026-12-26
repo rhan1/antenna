@@ -6,19 +6,26 @@ import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.rememberScrollableState
 import androidx.compose.foundation.gestures.scrollable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.UnfoldMore
@@ -38,10 +45,13 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.key.*
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -49,9 +59,12 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -60,6 +73,7 @@ import androidx.compose.ui.window.PopupProperties
 import androidx.lifecycle.compose.LifecycleStartEffect
 import coil3.compose.AsyncImage
 import java.util.concurrent.ConcurrentHashMap
+import io.github.rhan1.antenna.LocalIsTv
 import io.github.rhan1.antenna.core.LogoContrast
 import coil3.toBitmap
 import android.graphics.Bitmap
@@ -86,6 +100,7 @@ import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.text.NumberFormat
@@ -243,30 +258,33 @@ fun AntennaApp(model: AntennaViewModel, activity: Activity) {
             else -> BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
                 val stackHeader = maxWidth < 1200.dp
                 val pictureWidth = minOf(spec.pictureWidth, maxWidth - 40.dp)
+                // New each time the guide comes back: the keys then start on the playing channel's row again.
+                val focus = if (LocalIsTv.current) remember { GuideFocus() } else null
                 val header: @Composable (Modifier) -> Unit = { modifier ->
                     GuideHeader(spec, repository, current, now, programs, clock, current?.id in favorites,
-                        onFavorite = { current?.let { model.toggleFavorite(it.id) } }, onFullScreen = { fullScreen = true }, onBatman = enterWall, modifier)
+                        onFavorite = { current?.let { model.toggleFavorite(it.id) } }, onFullScreen = { fullScreen = true }, onBatman = enterWall, modifier.tvSpot(focus, null))
                 }
-                Column(Modifier.fillMaxSize()) {
+                Column(Modifier.fillMaxSize().tvKeys(focus)) {
                     if (stackHeader) {
                         Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 16.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            picture(Modifier.size(pictureWidth, pictureWidth * 9f / 16f).clip(RoundedCornerShape(12.dp)), true)
+                            picture(Modifier.size(pictureWidth, pictureWidth * 9f / 16f).clip(RoundedCornerShape(12.dp)).tvSpot(focus, GuideFocus.Reload), true)
                             header(Modifier.fillMaxWidth().height(spec.pictureHeight))
                         }
                     } else {
                         Row(Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp).height(spec.pictureHeight)) {
-                            picture(Modifier.size(spec.pictureWidth, spec.pictureHeight).clip(RoundedCornerShape(12.dp)), true)
+                            picture(Modifier.size(spec.pictureWidth, spec.pictureHeight).clip(RoundedCornerShape(12.dp)).tvSpot(focus, GuideFocus.Reload), true)
                             Spacer(Modifier.width(24.dp))
                             header(Modifier.weight(1f).fillMaxHeight())
                         }
                     }
                     Spacer(Modifier.height(12.dp))
-                    FilterBar(spec, repository, filter, menuOptions, model.prefs::setFilter) { settingsOpen = true }
+                    FilterBar(spec, repository, filter, menuOptions, model.prefs::setFilter, Modifier.tvSpot(focus, null)) { settingsOpen = true }
                     Spacer(Modifier.height(8.dp))
                     GuideGrid(spec, rows, current?.id, favorites, repository, routing, programs, clock, list, model::play, model::toggleFavorite, Modifier.weight(1f),
+                        focus = focus, reloadShown = showReload || showLoading, onFullScreen = { fullScreen = true },
                         empty = if (!noMatch) null else { modifier ->
-                            EmptyGuide(spec, filter.favoritesOnly && favorites.isEmpty(), hidden, modifier) { model.prefs.setFilter(repository.clearedFilter(filter, routing)) }
+                            EmptyGuide(spec, filter.favoritesOnly && favorites.isEmpty(), hidden, modifier, focus) { model.prefs.setFilter(repository.clearedFilter(filter, routing)) }
                         })
                 }
             }
@@ -341,17 +359,18 @@ private fun HeaderButton(
     surfaceTag: String? = null,
     icon: @Composable () -> Unit,
 ) {
+    val focus = remember { MutableInteractionSource() }
     Box(
         modifier
             .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
             .then(if (contentDescription != null) Modifier.semantics { this.contentDescription = contentDescription } else Modifier)
-            .clickable(onClick = onClick),
+            .clickable(focus, LocalIndication.current, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Row(
             Modifier
                 .then(if (surfaceTag != null) Modifier.testTag(surfaceTag) else Modifier)
-                .nativeSurface(active)
+                .tvFocus(focus).nativeSurface(active)
                 .padding(horizontal = spec.d(12f), vertical = spec.d(8f)),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(if (label != null) spec.d(5f) else 0.dp),
@@ -420,7 +439,7 @@ internal suspend fun guideMenuOptions(repository: AntennaRepository, filter: Gui
     }
 
 @Composable
-private fun FilterBar(spec: Spec, repository: AntennaRepository, filter: GuideFilterState, menuOptions: Pair<List<FilterOption>, List<FilterOption>>, onChange: (GuideFilterState) -> Unit, onSettings: () -> Unit) {
+private fun FilterBar(spec: Spec, repository: AntennaRepository, filter: GuideFilterState, menuOptions: Pair<List<FilterOption>, List<FilterOption>>, onChange: (GuideFilterState) -> Unit, modifier: Modifier = Modifier, onSettings: () -> Unit) {
     var countryOpen by remember { mutableStateOf(false) }
     val catalog by repository.catalog.collectAsState()
     val index by repository.index.collectAsState()
@@ -438,7 +457,7 @@ private fun FilterBar(spec: Spec, repository: AntennaRepository, filter: GuideFi
             onChange(filter.copy(region = it, country = null, subdivision = null))
         }
         Box {
-            NativeButton(spec, menuTitle(countryName?.let { "Country: $it" } ?: "Country"), filter.country != null, Modifier.testTag("pill-country")
+            NativeButton(spec, menuTitle(countryName?.let { "Country: $it" } ?: "Country"), filter.country != null, Modifier.testTag("pill-country").tvReturn(countryOpen)
                 .semantics { contentDescription = "Country filter" }, chevron = true, surfaceHeight = uniform) { countryOpen = true }
             if (countryOpen) CountryPicker(spec, countries, filter.country, onPick = {
                 onChange(filter.copy(country = it, subdivision = null)); countryOpen = false
@@ -459,13 +478,14 @@ private fun FilterBar(spec: Spec, repository: AntennaRepository, filter: GuideFi
         NativeButton(spec, "Hide unavailable", filter.hideUnavailable, surfaceHeight = uniform) { onChange(filter.copy(hideUnavailable = !filter.hideUnavailable)) }
     }
     val gear: @Composable () -> Unit = {
-        Box(Modifier.size(spec.minTarget).clickable(onClick = onSettings).semantics { contentDescription = "Settings" }, contentAlignment = Alignment.Center) {
-            Box(Modifier.size(uniform).nativeSurface().testTag("filter-gear-surface"), contentAlignment = Alignment.Center) {
+        val focus = remember { MutableInteractionSource() }
+        Box(Modifier.size(spec.minTarget).clickable(focus, LocalIndication.current, onClick = onSettings).semantics { contentDescription = "Settings" }, contentAlignment = Alignment.Center) {
+            Box(Modifier.size(uniform).tvFocus(focus).nativeSurface().testTag("filter-gear-surface"), contentAlignment = Alignment.Center) {
                 Icon(Icons.Filled.Settings, null, tint = Color.White.copy(alpha = .7f), modifier = Modifier.size(spec.d(16f)))
             }
         }
     }
-    Column(Modifier.fillMaxWidth().background(spec.stripColor)) {
+    Column(modifier.fillMaxWidth().background(spec.stripColor)) {
         Box(Modifier.fillMaxWidth().height(0.5.dp).background(AntennaColors.separator))
         Row(Modifier.fillMaxWidth().padding(start = spec.d(20f), end = spec.d(12f), top = spec.d(8f), bottom = spec.d(8f)),
             verticalAlignment = Alignment.CenterVertically) {
@@ -486,7 +506,7 @@ private fun menuTitle(title: String) = (if (title.length > 24) title.take(23) + 
 @Composable
 internal fun NativeButton(spec: Spec, label: String, active: Boolean, modifier: Modifier = Modifier, chevron: Boolean = false, surfaceHeight: Dp? = null, onClick: () -> Unit) {
     val focus = remember { MutableInteractionSource() }
-    Box(modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp).clickable(interactionSource = focus, indication = null, onClick = onClick), contentAlignment = Alignment.Center) {
+    Box(modifier.tvInView(focus, label).defaultMinSize(minWidth = 48.dp, minHeight = 48.dp).clickable(interactionSource = focus, indication = null, onClick = onClick), contentAlignment = Alignment.Center) {
         Row((if (surfaceHeight != null) Modifier.height(surfaceHeight) else Modifier)
             .tvFocus(focus).nativeSurface(active)
             .padding(horizontal = spec.d(12f), vertical = if (surfaceHeight != null) 0.dp else spec.d(8f)), verticalAlignment = Alignment.CenterVertically,
@@ -497,17 +517,42 @@ internal fun NativeButton(spec: Spec, label: String, active: Boolean, modifier: 
     }
 }
 
+/** On a TV the button the keys are on stays fully in view when its words grow. */
+@Composable
+private fun Modifier.tvInView(source: InteractionSource, label: String): Modifier {
+    if (!LocalIsTv.current) return this
+    val focused by source.collectIsFocusedAsState()
+    val view = remember { BringIntoViewRequester() }
+    LaunchedEffect(label) { withFrameNanos { }; if (focused) view.bringIntoView() }
+    return bringIntoViewRequester(view)
+}
+
+/** On a TV the keys are on this button again once its menu is closed. */
+@Composable
+private fun Modifier.tvReturn(open: Boolean): Modifier {
+    var opened by remember { mutableStateOf(false) }
+    LaunchedEffect(open) { if (open) opened = true }
+    return tvStart(opened && !open)
+}
+
+/** Where a menu starts: the selected entry, else the first one, which stands for all. */
+internal fun menuStart(options: List<FilterOption>, selected: String?): Int = options.indexOfFirst { it.code == selected } + 1
+
 @Composable
 private fun MenuPill(spec: Spec, label: String, selected: String?, selectedName: String?, allLabel: String, options: () -> List<FilterOption>, surfaceHeight: Dp? = null, modifier: Modifier = Modifier, optionTagPrefix: String? = null, showCounts: Boolean = true, onSelect: (String?) -> Unit) {
     var open by remember { mutableStateOf(false) }
     val rows = if (open) options() else emptyList()
     Box {
-        NativeButton(spec, menuTitle(if (selected == null) label else "$label: ${selectedName ?: selected}"), selected != null, modifier, chevron = true, surfaceHeight = surfaceHeight) { open = true }
+        NativeButton(spec, menuTitle(if (selected == null) label else "$label: ${selectedName ?: selected}"), selected != null, modifier.tvReturn(open), chevron = true, surfaceHeight = surfaceHeight) { open = true }
         if (open) Popup(offset = IntOffset(0, with(LocalDensity.current) { ((spec.minTarget + UNIFORM_CONTROL_HEIGHT) / 2 + 4.dp).roundToPx() }), onDismissRequest = { open = false }, properties = PopupProperties(focusable = true)) {
-            LazyColumn(Modifier.width(spec.d(260f)).heightIn(max = spec.d(380f)).clip(RoundedCornerShape(spec.d(8f))).background(spec.popoverColor)
-                .border(1.dp, Color.White.copy(alpha = .1f), RoundedCornerShape(spec.d(8f))).padding(vertical = spec.d(5f))) {
-                item { MenuRow(spec, allLabel, selected == null, optionTagPrefix?.let { Modifier.testTag(it + "0") } ?: Modifier) { onSelect(null); open = false } }
-                itemsIndexed(rows, key = { _, o -> o.code }) { _, option -> MenuRow(spec, if (showCounts) "${option.name} (${option.count})" else option.name, selected == option.code, optionTagPrefix?.let { Modifier.testTag(it + option.code) } ?: Modifier) { onSelect(option.code); open = false } }
+            val start = if (LocalIsTv.current) remember { menuStart(rows, selected) } else -1
+            // Once: the entry must not take the keys again when it is scrolled back into view.
+            var started by remember { mutableStateOf(false) }
+            val first = Modifier.onFocusChanged { if (it.isFocused) started = true }
+            LazyColumn(Modifier.tvMenu().width(spec.d(260f)).heightIn(max = spec.d(380f)).clip(RoundedCornerShape(spec.d(8f))).background(spec.popoverColor)
+                .border(1.dp, Color.White.copy(alpha = .1f), RoundedCornerShape(spec.d(8f))).padding(vertical = spec.d(5f)), state = rememberLazyListState(start.coerceAtLeast(0))) {
+                item { MenuRow(spec, allLabel, selected == null, (optionTagPrefix?.let { Modifier.testTag(it + "0") } ?: Modifier).then(if (start == 0) first else Modifier), start = start == 0 && !started) { onSelect(null); open = false } }
+                itemsIndexed(rows, key = { _, o -> o.code }) { i, option -> MenuRow(spec, if (showCounts) "${option.name} (${option.count})" else option.name, selected == option.code, (optionTagPrefix?.let { Modifier.testTag(it + option.code) } ?: Modifier).then(if (start == i + 1) first else Modifier), start = start == i + 1 && !started) { onSelect(option.code); open = false } }
             }
         }
     }
@@ -530,13 +575,16 @@ private val UNIFORM_CONTROL_HEIGHT = 36.dp
 @Composable
 private fun UniformSearchField(spec: Spec, text: String, modifier: Modifier, onChange: (String) -> Unit) {
     val focus = remember { FocusRequester() }
-    Box(modifier.defaultMinSize(minHeight = spec.minTarget).clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { focus.requestFocus() },
+    val tv = LocalIsTv.current
+    val field = rememberTvField()
+    Box(modifier.defaultMinSize(minHeight = spec.minTarget).then(if (tv) Modifier else Modifier.clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { focus.requestFocus() }),
         contentAlignment = Alignment.Center) {
-        Row(Modifier.fillMaxWidth().height(UNIFORM_CONTROL_HEIGHT).nativeSurface().testTag("filter-search-surface").padding(horizontal = spec.d(10f)),
+        Row(Modifier.fillMaxWidth().height(UNIFORM_CONTROL_HEIGHT).tvFieldStop(field).nativeSurface().testTag("filter-search-surface").padding(horizontal = spec.d(10f)),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(spec.d(6f))) {
             Icon(Icons.Filled.Search, null, tint = Color.White.copy(alpha = .5f), modifier = Modifier.size(spec.d(15f)))
             BasicTextField(text, onChange, singleLine = true, textStyle = TextStyle(color = Color.White, fontSize = spec.t(13f)),
-                cursorBrush = SolidColor(AntennaColors.teal), modifier = Modifier.weight(1f).focusRequester(focus).semantics { contentDescription = "Search channels" },
+                cursorBrush = SolidColor(AntennaColors.teal), keyboardOptions = if (tv) KeyboardOptions(imeAction = ImeAction.Done) else KeyboardOptions.Default,
+                keyboardActions = if (tv) KeyboardActions(onDone = { field.close() }) else KeyboardActions.Default, modifier = Modifier.weight(1f).focusRequester(focus).tvFieldText(field).semantics { contentDescription = "Search channels" },
                 decorationBox = { inner -> Box(contentAlignment = Alignment.CenterStart) {
                     if (text.isEmpty()) Text("Search channels", color = AntennaColors.tertiaryLabel, fontSize = spec.t(13f), maxLines = 1)
                     inner()
@@ -549,14 +597,15 @@ internal fun guideOffset(offset: Float, slotPx: Float, viewportPx: Int): Float =
     offset.coerceIn(0f, (slotPx * (AXIS_SPAN / HALF_HOUR) - viewportPx).coerceAtLeast(0f))
 
 @Composable
-private fun EmptyGuide(spec: Spec, noFavorites: Boolean, hidden: Int, modifier: Modifier, onClear: () -> Unit) {
-    Box(modifier, contentAlignment = Alignment.Center) {
+private fun EmptyGuide(spec: Spec, noFavorites: Boolean, hidden: Int, modifier: Modifier, focus: GuideFocus?, onClear: () -> Unit) {
+    // The OK that took the last favorite away is still held when this appears: it must not press the button.
+    Box(modifier.tvMenu(), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(if (noFavorites) "No favorites yet" else "No channels match", Modifier.testTag("guide-empty"), color = spec.secondaryText, fontSize = spec.t(13f))
                 if (!noFavorites && hidden > 0) Text("$hidden hidden as unavailable", color = spec.secondaryText, fontSize = spec.t(13f))
             }
-            NativeButton(spec, "Clear filters", false, surfaceHeight = UNIFORM_CONTROL_HEIGHT, onClick = onClear)
+            NativeButton(spec, "Clear filters", false, if (focus == null) Modifier else Modifier.focusRequester(focus.requester).tvSpot(focus, GuideFocus.Clear), surfaceHeight = UNIFORM_CONTROL_HEIGHT, onClick = onClear)
         }
     }
 }
@@ -564,7 +613,7 @@ private fun EmptyGuide(spec: Spec, noFavorites: Boolean, hidden: Int, modifier: 
 @Composable
 private fun GuideGrid(spec: Spec, rows: List<Channel>, playingId: String?, favorites: List<String>, repository: AntennaRepository, routing: RoutingSettings,
     programs: Map<String, List<GuideProgram>>, clock: Long, state: LazyListState, onPlay: (Channel) -> Unit, onFavorite: (String) -> Unit, modifier: Modifier,
-    empty: (@Composable (Modifier) -> Unit)? = null) {
+    focus: GuideFocus?, reloadShown: Boolean, onFullScreen: () -> Unit, empty: (@Composable (Modifier) -> Unit)? = null) {
     val axisStart = clock / HALF_HOUR * HALF_HOUR
     val density = LocalDensity.current
     val slotPx = with(density) { spec.slotWidth.toPx() }
@@ -574,10 +623,26 @@ private fun GuideGrid(spec: Spec, rows: List<Channel>, playingId: String?, favor
     val hScroll = rememberScrollableState { delta -> val old = offsetX; offsetX = guideOffset(offsetX - delta, slotPx, viewportPx); old - offsetX }
     val catalog by repository.catalog.collectAsState()
     val directory by repository.directory.collectAsState()
+    // Decided while the old rows are still there: when the focused one goes, Android puts the keys on some other control by itself.
+    val to = if (focus == null) null else remember(focus, rows, empty == null, playingId, reloadShown) {
+        focus.next(rows.map { it.id }, empty != null, playingId, reloadShown)
+    }
+    if (focus != null) {
+        val input = LocalInputModeManager.current
+        LaunchedEffect(focus, rows, empty == null, playingId, reloadShown) {
+            if (to == null) return@LaunchedEffect
+            withFrameNanos { } // the new rows are laid out
+            if (state.isScrollInProgress) snapshotFlow { state.isScrollInProgress }.first { !it }
+            if (focus.at != to) return@LaunchedEffect
+            if (to is GuideFocus.Row && !state.showsAllOf(to.id)) state.scrollToItem(rows.indexOfFirst { it.id == to.id })
+            if (focus.moving) focus.requester.take(input)
+        }
+    }
     Column(modifier.fillMaxWidth().background(spec.gridColor).onSizeChanged {
         viewportPx = (it.width - columnPx).coerceAtLeast(0)
         offsetX = guideOffset(offsetX, slotPx, viewportPx)
-    }.scrollable(hScroll, Orientation.Horizontal)) {
+    }.then(if (focus == null) Modifier.scrollable(hScroll, Orientation.Horizontal)
+        else Modifier.scrollable(hScroll, Orientation.Horizontal, overscrollEffect = null, bringIntoViewSpec = StripStays))) {
         TimeAxis(spec, axisStart, clock, offsetX, slotPx, rows.size)
         if (empty != null) empty(Modifier.weight(1f).fillMaxWidth())
         else Box(Modifier.weight(1f)) {
@@ -585,7 +650,8 @@ private fun GuideGrid(spec: Spec, rows: List<Channel>, playingId: String?, favor
                 itemsIndexed(rows, key = { _, c -> c.id }) { _, channel ->
                     val playing = channel.id == playingId
                     val interaction = remember { MutableInteractionSource() }
-                    Row(Modifier.fillMaxWidth().height(spec.rowHeight)
+                    Row(Modifier.fillMaxWidth().height(spec.rowHeight).tvFocus(interaction, RectangleShape)
+                        .tvRow(focus, channel.id, to, { hScroll.dispatchRawDelta(it) }, slotPx, onClick = { if (playing) onFullScreen() else onPlay(channel) }, onHold = { onFavorite(channel.id) })
                         .clickable(interactionSource = interaction, indication = null) { onPlay(channel) }
                         .testTag("guide-row-${channel.id}").semantics {
                             channelCountry = directory.details[channel.id]?.country ?: channel.country.orEmpty()
@@ -602,6 +668,46 @@ private fun GuideGrid(spec: Spec, rows: List<Channel>, playingId: String?, favor
 
 }
 
+/** On a TV every scroller moves the focused control to its own favorite place; the time strip moves only by Left and Right. */
+private val StripStays = object : BringIntoViewSpec {
+    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float) = 0f
+}
+
+private fun LazyListState.showsAllOf(id: String): Boolean = layoutInfo.run {
+    visibleItemsInfo.any { it.key == id && it.offset >= viewportStartOffset && it.offset + it.size <= viewportEndOffset }
+}
+
+/** Left and Right on a row move the time strip by one slot; null for every other key. */
+internal fun stripDelta(key: Key, slotPx: Float): Float? = when (key) {
+    Key.DirectionLeft -> slotPx
+    Key.DirectionRight -> -slotPx
+    else -> null
+}
+
+/** A guide row on a TV: OK, held OK and the time strip. Left and Right never leave the row, also at the strip's end. */
+@Composable
+private fun Modifier.tvRow(focus: GuideFocus?, id: String, to: GuideFocus.Spot?, scrollStrip: (Float) -> Unit, slotPx: Float, onClick: () -> Unit, onHold: () -> Unit): Modifier {
+    if (focus == null) return this
+    return then(if (to == GuideFocus.Row(id)) Modifier.focusRequester(focus.requester) else Modifier)
+        .tvSpot(focus, GuideFocus.Row(id))
+        .onPreviewKeyEvent { e ->
+            val delta = stripDelta(e.key, slotPx) ?: return@onPreviewKeyEvent false
+            if (e.type == KeyEventType.KeyDown) scrollStrip(delta)
+            true
+        }.tvPress(onClick, onHold)
+}
+
+/** Tells [focus] when the keys arrive here. */
+private fun Modifier.tvSpot(focus: GuideFocus?, spot: GuideFocus.Spot?): Modifier =
+    if (focus == null) this else onFocusChanged { if (it.hasFocus) focus.took(spot) }
+
+/** Tells [focus] about every new arrow or OK. An OK still held while the keys move on must not press what is on their way. */
+private fun Modifier.tvKeys(focus: GuideFocus?): Modifier = if (focus == null) this else onPreviewKeyEvent { e ->
+    val moves = isOk(e.key) || e.key == Key.DirectionUp || e.key == Key.DirectionDown || e.key == Key.DirectionLeft || e.key == Key.DirectionRight
+    if (moves && e.type == KeyEventType.KeyDown && e.nativeKeyEvent.repeatCount == 0) focus.key()
+    isOk(e.key) && focus.moving
+}
+
 @Composable
 private fun ChannelCell(spec: Spec, channel: Channel, playing: Boolean, favorite: Boolean, repository: AntennaRepository, routing: RoutingSettings,
     flag: String, category: String?, onFavorite: (String) -> Unit) {
@@ -613,7 +719,7 @@ private fun ChannelCell(spec: Spec, channel: Channel, playing: Boolean, favorite
             drawRect(spec.separatorColor, Offset(inset, size.height - .5.dp.toPx()), Size(size.width - inset, .5.dp.toPx()))
         }) {
         Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.width(48.dp).fillMaxHeight().clickable { onFavorite(channel.id) }.semantics {
+            Box(Modifier.width(48.dp).fillMaxHeight().then(if (LocalIsTv.current) Modifier.focusProperties { canFocus = false } else Modifier).clickable { onFavorite(channel.id) }.semantics {
                 contentDescription = if (favorite) "Remove ${channel.name} from favorites" else "Add ${channel.name} to favorites"
             }, contentAlignment = Alignment.Center) {
                 Text(if (favorite) "★" else "☆", color = if (favorite) AntennaColors.teal else Color.White.copy(alpha = .6f), fontSize = spec.t(15f))
@@ -757,6 +863,55 @@ private fun isNoonOrMidnight(t: Long): Boolean {
 
 internal fun timeLabel(millis: Long): String = SimpleDateFormat("h:mm a", Locale.US).format(Date(millis))
 private fun shortTime(millis: Long): String = SimpleDateFormat("h:mm", Locale.US).format(Date(millis))
+
+/**
+ * Where the keys are in the guide on a TV, and where they go when its rows change. Until the first arrow or OK they follow
+ * the playing channel's row; after that they move by themselves only when the control they are on is gone.
+ */
+internal class GuideFocus {
+    sealed interface Spot
+    data class Row(val id: String) : Spot
+    /** The "Clear filters" button of an empty guide. */
+    data object Clear : Spot
+    /** The small picture's Reload button. */
+    data object Reload : Spot
+
+    /** Sits on the row or button that [next] named. */
+    val requester = FocusRequester()
+    private var follow = true
+    /** What took the keys last; null is the header or the filter bar, which are always there. */
+    private var last: Spot? = null
+    /** Where the keys are to go, until they are there. What Android focuses by itself in the meantime counts for nothing. */
+    private var goal: Spot? = null
+    val at: Spot? get() = goal ?: last
+    val moving: Boolean get() = goal != null
+
+    fun took(spot: Spot?) {
+        last = spot
+        if (spot == goal) goal = null
+    }
+
+    fun key() {
+        follow = false
+        goal = null
+    }
+
+    /** The guide's rows are now [rows]; [empty] shows "Clear filters". Null leaves the keys where they are. */
+    fun next(rows: List<String>, empty: Boolean, playing: String?, reload: Boolean): Spot? {
+        val from = at
+        if (!follow && (from == null || from == Reload && reload)) return null
+        val playingRow = playing?.takeIf { (follow || from == Reload) && it in rows }
+        val sameRow = (from as? Row)?.id?.takeIf { !follow && it in rows }
+        val to = when {
+            rows.isNotEmpty() -> Row(playingRow ?: sameRow ?: rows.first())
+            empty -> Clear
+            // Not computed yet: remember what is gone.
+            else -> { if (!follow) goal = from; return null }
+        }
+        if (moving || to != last) goal = to
+        return to
+    }
+}
 
 internal class GuideListState(private val repository: AntennaRepository) {
     private var watched: Map<String, PopularityWatchRecord> = repository.prefs.history.snapshot()
