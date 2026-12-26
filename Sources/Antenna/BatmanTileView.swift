@@ -111,7 +111,7 @@ final class BatmanTileView: NSView, AVPlayerItemLegibleOutputPushDelegate {
         video.masksToBounds = true
         layer?.addSublayer(video)
         focusBorder.borderWidth = 2
-        focusBorder.borderColor = NSColor(srgbRed: 46/255, green: 184/255, blue: 176/255, alpha: 1).cgColor
+        focusBorder.borderColor = ButtonChrome.nsTeal.cgColor
         focusBorder.isHidden = true
         layer?.addSublayer(focusBorder)
         configurePill(hoverPill, opacity: 0.55)

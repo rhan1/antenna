@@ -62,7 +62,7 @@ final class QuickSwitchController: NSObject, NSWindowDelegate, NSTextFieldDelega
     private let headerHeight: CGFloat = 50
     private let rowHeight: CGFloat = 48
     private let footerHeight: CGFloat = 35
-    private let accent = NSColor(srgbRed: 46/255, green: 184/255, blue: 176/255, alpha: 1)
+    private let accent = ButtonChrome.nsTeal
 
     init(model: AppModel, nowTitle: @escaping (Channel) -> String?, flag: @escaping (String) -> String, openGuide: @escaping () -> Void, directoryStore: DirectoryStore? = nil) {
         self.model = model

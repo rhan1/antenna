@@ -237,7 +237,7 @@ final class GuideContentView: NSView {
 
 // MARK: - Header
 
-private let teal = Color(red: 0x2E / 255.0, green: 0xB8 / 255.0, blue: 0xB0 / 255.0)
+private let teal = ButtonChrome.teal
 
 private let guideTimeFormatter: DateFormatter = {
     let f = DateFormatter(); f.locale = Locale(identifier: "en_US"); f.dateFormat = "h:mm a"; return f

@@ -584,7 +584,7 @@ struct HoverBarView: View {
                 Button { model.toggleFavorite(cur.id) } label: {
                     Image(systemName: fav ? "star.fill" : "star")
                         .font(.system(size: 11 * scale, weight: .semibold))
-                        .foregroundStyle(fav ? Color(red: 0x2E / 255.0, green: 0xB8 / 255.0, blue: 0xB0 / 255.0) : .white)
+                        .foregroundStyle(fav ? ButtonChrome.teal : .white)
                 }
                 .buttonStyle(.plain)
                 .fixedSize()
