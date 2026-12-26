@@ -34,6 +34,27 @@ final class PlayerCloseAppTests: XCTestCase {
         let back = await waitUntil(5) { window.isVisible }
         XCTAssertTrue(back, "a channel was started and its window stayed closed")
     }
+
+    // RB-8
+    func testReloadBringsAClosedPlayerBack() async throws {
+        let sandbox = try AppSandbox()
+        defer { sandbox.close() }
+        let app = try sandbox.launchApp(channels: [testChannel("news", deadURL)], start: "news")
+        let window = try XCTUnwrap(NSApp.windows.first { $0 is PlayerWindow && $0.delegate === app } as? PlayerWindow)
+        window.performClose(nil)
+        XCTAssertFalse(window.isVisible)
+        XCTAssertFalse(sandbox.isPlaying(app.model))
+
+        app.reloadChannel(nil)
+        XCTAssertTrue(sandbox.isPlaying(app.model))
+        XCTAssertTrue(window.isVisible, "the channel plays and its window stayed closed")
+
+        app.openGuide(nil)
+        XCTAssertFalse(window.isVisible)
+        app.reloadChannel(nil)
+        XCTAssertFalse(window.isVisible, "the guide shows the picture, the small window stays away")
+        app.popOutPlayer()
+    }
 }
 
 private extension AppSandbox {

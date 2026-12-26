@@ -249,11 +249,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         w.makeFirstResponder(rootView)
     }
 
-    private func showPlayerForStartedChannel() {
+    private func showPlayerForStartedChannel(activate: Bool = false) {
         guard let w = playerWindow, !w.isVisible, guideController?.isOpen != true, batmanController?.isActive != true,
               model.playerController.hasActivePlayback || model.casting.isActive else { return }
         if w.isMiniaturized { w.deminiaturize(nil) }
-        showPlayerWindow(activate: false)
+        showPlayerWindow(activate: activate)
     }
 
     func windowWillClose(_ notification: Notification) {
@@ -475,6 +475,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         if model.casting.isActive { model.casting.reload() }
         else if model.casting.stoppedOnTV { model.casting.playHere() }
         else { model.playerController.reload() }
+        if playerWindow?.isMiniaturized != true { showPlayerForStartedChannel(activate: true) }
     }
     @objc func actualSize(_ sender: Any?) { resizePlayer(to: FrameRules.defaultSize) }
     @objc func doubleSize(_ sender: Any?) { resizePlayer(to: CGSize(width: FrameRules.defaultSize.width * 2, height: FrameRules.defaultSize.height * 2)) }
