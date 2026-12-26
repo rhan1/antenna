@@ -8,7 +8,7 @@ Enumerates:
   - Every country file listed on https://www.open-epg.com/app/guides.php
 
 Matches against the live iptv-org public catalog using Antenna's exact listing rules:
-  1. Keeps the 18 hand-verified mappings ("method": "verified"), which always win conflicts.
+  1. Keeps the hand-verified mappings ("method": "verified"), which always win conflicts.
   2. "method": "id"   — source channel ID (length >= 8) appears verbatim with
                         non-alphanumeric boundaries in an iptv-org stream URL.
   3. "method": "name" — normalized name AND normalized country are equal and
@@ -50,7 +50,7 @@ LEGACY_URL_TO_CODE = {
     "https://www.open-epg.com/files/unitedkingdom.xml.gz": "O",
 }
 
-# The 18 hand-verified source channel mappings.
+# The hand-verified source channel mappings.
 # Kept intact and always win conflicts against automated rows.
 VERIFIED_ROWS: list[dict[str, Any]] = [
     {"iptvChannel": "BloombergTV.us", "feed": "Plus", "source": "SG", "sourceChannel": "GBBA3300033C2", "method": "verified"},
@@ -68,6 +68,10 @@ VERIFIED_ROWS: list[dict[str, Any]] = [
     {"iptvChannel": "EuronewsEnglish.fr", "feed": None, "source": "PG", "sourceChannel": "5ca1da6c593a5d78f0e7edce", "method": "verified"},
     {"iptvChannel": "NHKWorldJapan.jp", "feed": None, "source": "O", "sourceChannel": "NHKWorld.uk", "method": "verified"},
     {"iptvChannel": "TRTWorld.tr", "feed": None, "source": "O", "sourceChannel": "TRTWorld.uk", "method": "verified"},
+    {"iptvChannel": "FoxNewsChannel.us", "feed": None, "source": "oepg-unitedstates", "sourceChannel": "FoxNews.us", "method": "verified"},
+    {"iptvChannel": "HBOHits.us", "feed": None, "source": "oepg-unitedstates", "sourceChannel": "HBOHits.us", "method": "verified"},
+    {"iptvChannel": "DiscoveryFamily.us", "feed": None, "source": "oepg-unitedstates", "sourceChannel": "DiscoveryFamilyChannel.us", "method": "verified"},
+    {"iptvChannel": "BabyFirst.us", "feed": None, "source": "oepg-unitedstates", "sourceChannel": "BabyFirstTV.us", "method": "verified"},
     {"iptvChannel": "NewsmaxTV.us", "feed": None, "source": "XG", "sourceChannel": "64305451fc3be5947773c339-6abd4743e1b65dffbc995e44", "method": "verified"},
     {"iptvChannel": "LiveNOWfromFOX.us", "feed": None, "source": "PU", "sourceChannel": "63d025db4e83e700086eaa96", "method": "verified"},
     {"iptvChannel": "ScrippsNews.us", "feed": None, "source": "PU", "sourceChannel": "5459795fc9f133a519bc0bef", "method": "verified"},

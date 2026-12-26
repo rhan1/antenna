@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-26T08:41Z",
+ "generated": "2026-12-26T09:50Z",
  "sources": {
   "O": "https://www.open-epg.com/files/unitedkingdom.xml.gz",
   "PG": "https://i.mjh.nz/PlutoTV/gb.xml.gz",
@@ -219,6 +219,34 @@
    "feed": null,
    "source": "O",
    "sourceChannel": "TRTWorld.uk",
+   "method": "verified"
+  },
+  {
+   "iptvChannel": "FoxNewsChannel.us",
+   "feed": null,
+   "source": "oepg-unitedstates",
+   "sourceChannel": "FoxNews.us",
+   "method": "verified"
+  },
+  {
+   "iptvChannel": "HBOHits.us",
+   "feed": null,
+   "source": "oepg-unitedstates",
+   "sourceChannel": "HBOHits.us",
+   "method": "verified"
+  },
+  {
+   "iptvChannel": "DiscoveryFamily.us",
+   "feed": null,
+   "source": "oepg-unitedstates",
+   "sourceChannel": "DiscoveryFamilyChannel.us",
+   "method": "verified"
+  },
+  {
+   "iptvChannel": "BabyFirst.us",
+   "feed": null,
+   "source": "oepg-unitedstates",
+   "sourceChannel": "BabyFirstTV.us",
    "method": "verified"
   },
   {
@@ -10302,13 +10330,6 @@
    "method": "name"
   },
   {
-   "iptvChannel": "DKISS.es",
-   "feed": "SD",
-   "source": "oepg-spain",
-   "sourceChannel": "DKISS.es",
-   "method": "name"
-  },
-  {
    "iptvChannel": "ElToroTV.es",
    "feed": "SD",
    "source": "oepg-spain",
@@ -14467,6 +14488,13 @@
    "method": "name"
   },
   {
+   "iptvChannel": "AztecaDeportesNetwork.mx",
+   "feed": "SD",
+   "source": "imjh-plex-mx",
+   "sourceChannel": "608049aefa2b8ae93c2c3a63-6a4af78195c72f33f18ad29f",
+   "method": "name"
+  },
+  {
    "iptvChannel": "AztecaUno.mx",
    "feed": "\u0050lus1",
    "source": "oepg-mexico",
@@ -15045,6 +15073,13 @@
    "feed": "SD",
    "source": "oepg-philippines",
    "sourceChannel": "TapSports.ph",
+   "method": "name"
+  },
+  {
+   "iptvChannel": "HumTV.pk",
+   "feed": "HD",
+   "source": "oepg-pakistan",
+   "sourceChannel": "HUMTV.pk",
    "method": "name"
   },
   {
@@ -15801,13 +15836,6 @@
    "feed": "SD",
    "source": "oepg-romania",
    "sourceChannel": "KanalD.ro",
-   "method": "name"
-  },
-  {
-   "iptvChannel": "KanalD2.ro",
-   "feed": "SD",
-   "source": "oepg-romania",
-   "sourceChannel": "KanalD2.ro",
    "method": "name"
   },
   {
@@ -17911,6 +17939,13 @@
    "method": "name"
   },
   {
+   "iptvChannel": "HasbroLegends.us",
+   "feed": "SD",
+   "source": "imjh-plex-us",
+   "sourceChannel": "6a1610bebdf296985fd95603-69153a4be449c6fdde65a65d",
+   "method": "name"
+  },
+  {
    "iptvChannel": "HBOComedy.us",
    "feed": "East",
    "source": "oepg-unitedstates",
@@ -19108,6 +19143,20 @@
    "method": "name"
   },
   {
+   "iptvChannel": "DKISS.es",
+   "feed": "SD",
+   "source": "oepg-spain",
+   "sourceChannel": "DKISS.es",
+   "method": "name"
+  },
+  {
+   "iptvChannel": "KanalD2.ro",
+   "feed": "SD",
+   "source": "oepg-romania",
+   "sourceChannel": "KanalD2.ro",
+   "method": "name"
+  },
+  {
    "iptvChannel": "Andromeda.us",
    "feed": "Spain",
    "source": "imjh-plutotv-ca",
@@ -19738,13 +19787,6 @@
    "method": "name"
   },
   {
-   "iptvChannel": "AztecaDeportesNetwork.mx",
-   "feed": "SD",
-   "source": "imjh-plex-mx",
-   "sourceChannel": "608049aefa2b8ae93c2c3a63-6a4af78195c72f33f18ad29f",
-   "method": "name"
-  },
-  {
    "iptvChannel": "WapTV.ng",
    "feed": "SD",
    "source": "oepg-nigeria",
@@ -19763,13 +19805,6 @@
    "feed": "SD",
    "source": "oepg-pakistan",
    "sourceChannel": "ExpressEntertainment.pk",
-   "method": "name"
-  },
-  {
-   "iptvChannel": "HumTV.pk",
-   "feed": "HD",
-   "source": "oepg-pakistan",
-   "sourceChannel": "HUMTV.pk",
    "method": "name"
   },
   {
@@ -20183,13 +20218,6 @@
    "feed": "SD",
    "source": "imjh-plex-us",
    "sourceChannel": "6a1610bebdf296985fd95603-60a53634126de9002e694bc2",
-   "method": "name"
-  },
-  {
-   "iptvChannel": "HasbroLegends.us",
-   "feed": "SD",
-   "source": "imjh-plex-us",
-   "sourceChannel": "6a1610bebdf296985fd95603-69153a4be449c6fdde65a65d",
    "method": "name"
   },
   {

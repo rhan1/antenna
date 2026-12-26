@@ -39,11 +39,13 @@ final class GuideListUpdateTests: XCTestCase {
         XCTAssertEqual(fresh.newest, builtIn)
     }
 
-    func testASavedListThatCannotBeReadGivesTheBuiltInOne() throws {
+    func testASavedListThatCannotBeReadGivesTheBuiltInOne() async throws {
         let broken = folder.appendingPathComponent("broken.json")
         try Data("{".utf8).write(to: broken)
-        XCTAssertEqual(GuideSourcesStore(cacheDirectory: folder, mapURL: broken, fallbackURL: builtIn).map.rows.count, 1200)
-        XCTAssertEqual(GuideSourcesStore(cacheDirectory: folder, mapURL: broken).map.rows.count, 0)
+        let rescued = await GuideSourcesStore(cacheDirectory: folder, mapURL: broken, fallbackURL: builtIn).map.rows.count
+        let alone = await GuideSourcesStore(cacheDirectory: folder, mapURL: broken).map.rows.count
+        XCTAssertEqual(rescued, 1200)
+        XCTAssertEqual(alone, 0)
     }
 
     func testAnOldBrokenOrTinyListAndNoAnswerChangeNothing() async {
