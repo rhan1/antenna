@@ -338,9 +338,9 @@ internal fun BatmanWall(model: AntennaViewModel, activity: Activity, onExit: () 
                                     .background(Color.Black.copy(alpha = .7f)).padding(horizontal = 6.dp, vertical = 2.dp).testTag("batman-live-caption-$i"),
                                     color = Color.White, fontSize = if (isEnlarged) 20.sp else 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             }
-                            // The ring of the keys lies outside, the teal of the heard tile inside it.
-                            if (session.audible == i) Box(Modifier.fillMaxSize().padding(if (isTv && focused && windowFocused) 3.dp else 0.dp).border(2.dp, AntennaColors.teal))
-                            if (isTv) Box(Modifier.fillMaxSize().tvFocus(source, RectangleShape))
+                            // The ring of the keys lies outside, the teal of the heard tile inside it; the large picture is alone and needs none.
+                            if (session.audible == i) Box(Modifier.fillMaxSize().padding(if (isTv && !isEnlarged && focused && windowFocused) 3.dp else 0.dp).border(2.dp, AntennaColors.teal))
+                            if (isTv && !isEnlarged) Box(Modifier.fillMaxSize().tvFocus(source, RectangleShape))
                             if (status == "Loading") CircularProgressIndicator(Modifier.align(Alignment.Center).size(24.dp), color = AntennaColors.teal)
                             if (status == "Unavailable" || status == "Connecting") Text(status, Modifier.align(Alignment.Center), color = Color.White, fontSize = 12.sp)
                             if (namedTile == i && tileLabel.isNotEmpty()) {
