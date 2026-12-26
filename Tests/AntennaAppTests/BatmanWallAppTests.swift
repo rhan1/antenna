@@ -703,6 +703,11 @@ final class BatmanWallAppTests: XCTestCase {
         let asked = await waitUntil(3) { self.server.playlistRequests("silent0") == 1 && self.server.playlistRequests("otherhost") > 0 }
         XCTAssertTrue(asked, "addresses on another host are asked side by side")
         XCTAssertEqual(server.playlistRequests("silent1"), 0, "one request at a time to the same host")
+        let others = BatmanLineup.defaultEntries.map(\.id).filter { !["CBSNews247.us@SD", "ImagenTV.mx@SD"].contains($0) }
+        let onlyOneLeft = await waitUntil(5) {
+            others.allSatisfy { self.server.playlistRequests($0) > 0 } && self.sandbox.clock.pending == 1
+        }
+        XCTAssertTrue(onlyOneLeft, "every other channel is answered, only the limit of the silent one still runs")
         sandbox.clock.advance(by: 5)
         let opened = await waitUntil(8) { ctrl.tiles.count == 4 && ctrl.tiles.allSatisfy { $0.channel != nil } }
         XCTAssertTrue(opened, "the wall is still black after the 5 s limit of one channel")
