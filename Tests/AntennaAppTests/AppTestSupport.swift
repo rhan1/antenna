@@ -206,6 +206,7 @@ final class LoopbackHLS: @unchecked Sendable {
 
     func url(_ name: String) -> URL { URL(string: "http://127.0.0.1:\(listener.port!.rawValue)/\(name)/index.m3u8")! }
     /// How often the playlist of `name` was asked for.
+    var requests: [String] { lock.withLock { log } }
     func playlistRequests(_ name: String) -> Int { lock.withLock { log.filter { $0 == "/\(name)/index.m3u8" }.count } }
     /// Close connections for `name` with no HTTP response, simulating a lost network.
     func setDrop(_ name: String, _ on: Bool) { lock.withLock { if on { dropped.insert(name) } else { dropped.remove(name) } } }

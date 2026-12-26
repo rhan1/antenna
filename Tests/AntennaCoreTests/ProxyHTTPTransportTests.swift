@@ -73,6 +73,33 @@ import Testing
         #expect(fixture.calls.last?.contains("Proxy-Authorization") == false)
         #expect(relay.stats.bytesRelayed == body.utf8.count)
     }
+    /// How one request through `port` ends, or nil when it is still open after five seconds.
+    private func outcome(port: Int, from localPort: NWEndpoint.Port? = nil) async -> String? {
+        await withCheckedContinuation { result in
+            let queue = DispatchQueue(label: "antenna.test-transport")
+            nonisolated(unsafe) var body = Data(), ended = false
+            func end(_ text: String?) { if !ended { ended = true; result.resume(returning: text) } }
+            let transport = ProxyHTTPTransport(config: .init(host: "127.0.0.1", port: port),
+                request: URLRequest(url: URL(string: "http://example.com/a.ts")!), queue: queue, response: { _ in }, data: { body += $0 },
+                authenticationFailure: {}, completion: { end($0.map { _ in "failed" } ?? String(decoding: body, as: UTF8.self)) })
+            transport.localPort = localPort
+            transport.start()
+            queue.asyncAfter(deadline: .now() + 5) { end(nil); transport.cancel() }
+        }
+    }
+    @Test func aLocalPortThatIsTakenDoesNotHoldUpTheStream() async throws {
+        let fixture = try Fixture(reply: "HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\npass"), other = try Fixture(reply: "")
+        defer { fixture.stop(); other.stop() }
+        let taken = try #require(other.listener.port)
+        #expect(await outcome(port: fixture.port, from: taken) == "pass")
+    }
+    @Test func aRegionServerThatRefusesTheConnectionFailsAtOnce() async throws {
+        let fixture = try Fixture(reply: "")
+        let port = fixture.port
+        fixture.stop()
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(await outcome(port: port) == "failed")
+    }
     @Test func rejectedAuthenticationFailsWithoutDirectFallbackOrRecovery() async throws {
         let fixture = try Fixture(reply: "", reject: true)
         defer { fixture.stop() }

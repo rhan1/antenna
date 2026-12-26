@@ -8,6 +8,9 @@ final class ProxyHTTPTransport: @unchecked Sendable {
     private let request: URLRequest
     private let queue: DispatchQueue
     private var connection: NWConnection?
+    private var reconnects = 0
+    /// The local port of the first try; only a test sets it.
+    var localPort: NWEndpoint.Port?
     private var buffer = Data()
     private var socks: ProxySOCKS5?
     private enum Phase { case socks, connect, headers, body }
@@ -40,7 +43,12 @@ final class ProxyHTTPTransport: @unchecked Sendable {
     private func connect() {
         guard let url = request.url, let host = url.host, url.scheme == "http", url.user == nil, url.password == nil,
               let port = NWEndpoint.Port(rawValue: UInt16(config.port)) else { complete(URLError(.badURL)); return }
-        let params = config.scheme == .https ? NWParameters(tls: NWProtocolTLS.Options(), tcp: NWProtocolTCP.Options()) : NWParameters.tcp
+        let tcp = NWProtocolTCP.Options()
+        // The system keeps a failed connection's state for this server and these settings; other settings start afresh.
+        tcp.noDelay = reconnects > 0
+        let params = NWParameters(tls: config.scheme == .https ? NWProtocolTLS.Options() : nil, tcp: tcp)
+        if reconnects > 1 { params.serviceClass = .responsiveData }
+        if let localPort { params.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: localPort) }
         let c = NWConnection(host: NWEndpoint.Host(config.host), port: port, using: params)
         connection = c
         c.stateUpdateHandler = { [weak self] state in
@@ -60,11 +68,23 @@ final class ProxyHTTPTransport: @unchecked Sendable {
                     text += "Proxy-Authorization: Basic \(token)\r\n"
                 }
                 self.send(Data((text + "\r\n").utf8)); self.receive()
+            case .waiting(let error): self.wait(after: error)
             case .failed(let error): self.complete(error)
             default: break
             }
         }
         armTimeout(); c.start(queue: queue)
+    }
+    /// A waiting connection tries again only when the network changes. That helps a lost line, but not a local port
+    /// that is taken (now and then the system picks one, and then again for every connection to this server for ten
+    /// seconds or more), nor a server that refuses.
+    private func wait(after error: NWError) {
+        if error == .posix(.ECONNREFUSED) { complete(error); return }
+        guard error == .posix(.EADDRINUSE) || error == .posix(.EADDRNOTAVAIL), reconnects < 2 else { return }
+        reconnects += 1
+        localPort = nil
+        connection?.stateUpdateHandler = nil; connection?.cancel()
+        connect()
     }
     private func armTimeout() {
         timeout?.cancel()

@@ -123,7 +123,8 @@ final class RegionAppTests: XCTestCase {
             runRetries(player)
             return false
         }
-        XCTAssertTrue(plays(), "phase \(player.phase), route \(player.route), reason \(player.unavailableReason ?? "none"), errors \(player.errors)",
+        XCTAssertTrue(plays(), "phase \(player.phase), route \(player.route), reason \(player.unavailableReason ?? "none"), errors \(player.errors), "
+                      + "relay \(router.relayStats.map { "\($0)" } ?? "none"), server asked for \(server.requests)",
                       file: file, line: line)
     }
 
