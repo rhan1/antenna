@@ -1,5 +1,6 @@
 package io.github.rhan1.antenna.ui.design
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -107,7 +108,6 @@ internal class TvField {
     /** Counts the openings: closed and opened again within one frame is still a new opening. */
     internal var opened by mutableIntStateOf(0)
         private set
-    private var backHeld = false
     private var okInside = false
 
     fun open() { editing = true; opened++ }
@@ -127,12 +127,6 @@ internal class TvField {
         if (isDown) { okInside = editing; return false }
         return (okInside && !editing).also { okInside = false }
     }
-
-    /** Back closes the keyboard only; its release belongs to the same press. */
-    internal fun onBack(isDown: Boolean): Boolean {
-        if (isDown && editing) { backHeld = true; close(); return true }
-        return backHeld.also { if (!isDown) backHeld = false }
-    }
 }
 
 @Composable
@@ -146,8 +140,9 @@ internal fun rememberTvField(): TvField {
 internal fun Modifier.tvFieldStop(field: TvField, shape: Shape = RoundedCornerShape(8.dp)): Modifier {
     if (!LocalIsTv.current) return this
     val source = remember { MutableInteractionSource() }
+    // The keyboard gets its Back itself: taken away from it, the TV keyboard goes on eating the arrows although it is gone.
+    BackHandler(field.editing) { field.close() }
     return tvFocus(source, shape, also = field.editing)
-        .onPreInterceptKeyBeforeSoftKeyboard { it.key == Key.Back && field.onBack(it.type == KeyEventType.KeyDown) }
         .onPreviewKeyEvent { isOk(it.key) && field.onOk(it.type == KeyEventType.KeyDown) }
         .focusRequester(field.stop)
         .clickable(source, null) { if (!field.editing) field.open() }

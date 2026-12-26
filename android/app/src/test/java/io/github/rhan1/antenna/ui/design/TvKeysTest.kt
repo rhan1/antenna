@@ -41,15 +41,6 @@ class TvKeysTest {
         assertFalse(held.swallows(false, 0))
     }
 
-    @Test fun backOnlyClosesTheKeyboard() {
-        val field = TvField()
-        assertFalse("without the keyboard Back belongs to the screen", field.onBack(true))
-        field.open()
-        assertTrue(field.onBack(true)); assertFalse(field.editing)
-        assertTrue("its release too", field.onBack(false))
-        assertFalse(field.onBack(true)); assertFalse(field.onBack(false))
-    }
-
     @Test fun theEnterThatClosesTheFieldDoesNotOpenItAgain() {
         val field = TvField()
         assertFalse(field.onOk(true)); assertFalse("OK on the closed field opens it", field.onOk(false))
