@@ -1,7 +1,7 @@
 <p align="center"><img src="Resources/icon-source.png" width="220" alt="Antenna app icon: a wood-cabinet TV showing color bars"></p>
 <h1 align="center">Antenna</h1>
 
-A small native live TV app for Mac and Android tablets. See [Android tablets](#android-tablets) for the Android build and setup. On Mac, it shows live TV in a borderless 16:9 window (no title bar, rounded corners, normal window level) with a click-to-mute button in the bottom-right corner, a hover bar for switching channels, a program guide window that docks the live picture above a TV-style channel grid, and a quick-switch search panel over the free [iptv-org](https://github.com/iptv-org/iptv) catalog. Antenna opens on the last channel you watched.
+A small native live TV app for Mac, Android tablets and Android TV boxes. See [Android tablets](#android-tablets) for the Android build and setup, and [Android TV boxes](#android-tv-boxes) to install it on a TV. On Mac, it shows live TV in a borderless 16:9 window (no title bar, rounded corners, normal window level) with a click-to-mute button in the bottom-right corner, a hover bar for switching channels, a program guide window that docks the live picture above a TV-style channel grid, and a quick-switch search panel over the free [iptv-org](https://github.com/iptv-org/iptv) catalog. Antenna opens on the last channel you watched.
 
 Swift, SwiftUI + AppKit + AVFoundation. macOS 26. When mpv is installed, a second engine (libmpv) plays what the Mac player cannot, including 4K streams.
 
@@ -34,7 +34,7 @@ To update later: `git pull && scripts/build.sh && cp -R build/Antenna.app /Appli
 
 ## Android tablets
 
-Requires Android 10 (API 29) or newer. Built and tested on an Android 16 tablet.
+Requires Android 8 (API 26) or newer. Built and tested on an Android 16 tablet.
 
 The tablet app looks and works like the Mac app, adapted for touch: the same guide layout (live picture top-left, channel details and UP NEXT beside it, filters, and the channel grid with a red now line), the same buttons and colors, and every control at least 48 dp. It includes favorites, a full-quality player including 4K where the device can decode it, and automatic return to the last channel you watched.
 
@@ -95,6 +95,27 @@ cd android
 ```
 
 Run the connected tests on an Android emulator, not on a tablet you use: afterwards the app is uninstalled, which erases its favorites, pins, settings and proxy login. Tests that lack what they need (a picture, a speech model, a helper's input) show as skipped.
+
+## Android TV boxes
+
+The same app runs on Android TV boxes with Android 8 or newer and needs nothing but the remote.
+
+1. On the box, open the Play Store and install the free app **Downloader**.
+2. Open Downloader, allow it to install apps when Android asks, and enter this address:
+   `https://github.com/rhan1/antenna/releases/latest/download/antenna.apk`
+3. Choose **Install**. Antenna is then among the apps on the TV's home screen.
+
+| Key | In the guide | In full screen | In Batman mode |
+|---|---|---|---|
+| Up / Down | Move from row to row; from the first row up to the filters and buttons | Next / previous channel | Move between the tiles; from the top row up to CC and the bat |
+| Left / Right | Move the program times | Show the bar, then move along it | Move between the tiles |
+| OK | Play the channel; OK again for full screen | Show the bar, or press the button with the white ring | Hear the tile; OK again makes it large |
+| Hold OK | Add to or remove from favorites | Unpin a pinned channel on the bar | Replace the channel, captions, reset |
+| Back | Close a menu or the keyboard | Hide the bar, then return to the guide | Leave the large picture, then Batman mode |
+
+A white ring shows where you are. Channel up and down on the remote also change the channel in full screen. There is no floating picture on a TV: Home stops the channel.
+
+![The guide on an Android TV box, with the white ring on the playing channel](docs/shots/tv-guide.png)
 
 ## What it plays
 
