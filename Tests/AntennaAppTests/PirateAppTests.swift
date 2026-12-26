@@ -43,6 +43,24 @@ final class PirateAppTests: XCTestCase {
         XCTAssertNil(root.startScreen, "only at the start of the app")
     }
 
+    /// Nobody pulls frames for a window that is hidden, minimized or covered: the sound must not wait for one.
+    func testAChannelThatStartsUnseenIsHeard() async throws {
+        let server = try await LoopbackHLS.start(), sandbox = try AppSandbox()
+        defer { sandbox.close(); server.stop() }
+        let app = try sandbox.launchApp(channels: [testChannel("news", server.url("news"))], start: "news")
+        let root = try root(of: app)
+        let video = try XCTUnwrap(root.subviews.compactMap { $0 as? VideoView }.first)
+        video.offscreenTimer?.invalidate()
+        app.model.muted = false; app.model.volume = 0 // unmuted without a sound
+        let player = app.model.playerController
+        XCTAssertTrue(player.player.isMuted)
+        let heard = await waitUntil(15) { !player.player.isMuted }
+        XCTAssertTrue(heard, "the channel plays and stays silent because nobody sees the window")
+        XCTAssertTrue(player.isPlaying)
+        XCTAssertNil(root.startScreen)
+        app.model.muted = true
+    }
+
     func testAKeySkipsItAndStillDoesItsWork() throws {
         let sandbox = try AppSandbox(), silent = URL(string: "http://10.255.255.1/never.m3u8")!
         defer { sandbox.close() }

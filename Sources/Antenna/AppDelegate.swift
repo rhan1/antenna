@@ -107,7 +107,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let guideFolder = GuideDirectoryResolver(folderFile: dataDir.appendingPathComponent("Guide/folder"))
         let guideList = GuideModel.guideMapURL().map { GuideListUpdate(builtIn: $0, directory: dataDir) }
         // Self-tests use the built-in list and fetch no other.
-        guideStore = (options.isSelfTest ? GuideModel.guideMapURL() : guideList?.newest).map { GuideSourcesStore(cacheDirectory: dataDir, mapURL: $0, fetcher: HTTPGuideFetcher(resolver: guideFolder)) }
+        guideStore = (options.isSelfTest ? GuideModel.guideMapURL() : guideList?.newest).map { GuideSourcesStore(cacheDirectory: dataDir, mapURL: $0, fallbackURL: GuideModel.guideMapURL(), fetcher: HTTPGuideFetcher(resolver: guideFolder)) }
         // The guide store is the only schedule source: it downloads each source file at most once per 6 h and shares it with the grid.
         let schedule = ScheduleService(providers: guideStore.map { [GuideSourcesScheduleProvider(store: $0)] } ?? [])
         let prefs = Preferences(defaults: defaults)

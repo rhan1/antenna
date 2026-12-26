@@ -207,6 +207,7 @@ final class PlayerRootView: NSView {
         // The controls stay on top, as they are over any picture.
         addSubview(barHost, positioned: .above, relativeTo: view)
         addSubview(muteButton, positioned: .above, relativeTo: barHost)
+        view.onSeenChange = { [weak self] in self?.updateOverlays(animated: false) }
         startScreen = view
         // Silent like its pictures: the channel is heard once it can be seen.
         model.playerController.holdsSound = true
@@ -232,7 +233,10 @@ final class PlayerRootView: NSView {
         guard let view = startScreen else { return }
         let player = model.playerController
         let stopped = player.playSessionCount > 0 && player.phase == .idle
-        start.observe(channel: model.current?.id, reached: player.startStep, seenLongEnough: startSeenLongEnough,
+        // No frame is drawn for a window nobody sees: there the playing channel itself is the last step.
+        var reached = player.startStep
+        if case .playing = player.phase, !view.isSeen { reached = .picture }
+        start.observe(channel: model.current?.id, reached: reached, seenLongEnough: startSeenLongEnough,
                       over: player.isUnavailable || player.showsReloadButton || stopped || model.casting.isActive || model.casting.notice != nil || model.isBatmanActive)
         view.show(start.fraction, channel: model.current?.name)
         guard start.ended else { return }
@@ -425,7 +429,7 @@ final class VideoView: NSView {
     private weak var controller: PlayerController?
     private let frameLayer = CALayer()
     private var link: CADisplayLink?
-    private var offscreenTimer: Timer?
+    private(set) var offscreenTimer: Timer?
     private var engineObservation: AnyCancellable?
     /// Called when a picture appears or goes away.
     var onPictureChange: () -> Void = {}

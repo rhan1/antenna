@@ -158,6 +158,9 @@ struct PirateArt: @unchecked Sendable {
     private let revealed = CAShapeLayer()
     private let name = CALayer()
     private(set) var tuningText = ""
+    /// The window was hidden, covered or shown again.
+    var onSeenChange: () -> Void = {}
+    override func seenChanged() { super.seenChanged(); onSeenChange() }
     /// What the bar shows, 0...1; it runs to the step reached, never beyond.
     private(set) var shown = 0.0
     private var target = 0.0

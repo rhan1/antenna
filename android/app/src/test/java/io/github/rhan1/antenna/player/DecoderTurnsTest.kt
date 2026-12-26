@@ -26,6 +26,19 @@ class DecoderTurnsTest {
         if (method.returnType == Boolean::class.javaPrimitiveType) true else null
     } as MediaCodecAdapter
 
+    @Test fun everyTileTakesTurnsWithOrWithoutOnDeviceSpeech() {
+        val context = TestApplication(java.io.File("build"))
+        fun turns(tile: Boolean, tap: TileAudioTap?): Boolean {
+            val factory = tileOrPlainRenderers(context, tile, tap)
+            val get = generateSequence<Class<*>>(factory.javaClass) { it.superclass }
+                .firstNotNullOf { c -> c.declaredMethods.firstOrNull { it.name == "getCodecAdapterFactory" } }.apply { isAccessible = true }
+            return get.invoke(factory) is DecoderTurns
+        }
+        assertTrue(turns(tile = true, tap = TileAudioTap()))
+        assertTrue("a tablet without on-device speech locks up", turns(tile = true, tap = null))
+        assertEquals(false, turns(tile = false, tap = null))
+    }
+
     @Test fun sixteenTilesEmptyAndCloseTheirDecodersOneAtATime() {
         val turn = Any()
         val go = CountDownLatch(1)

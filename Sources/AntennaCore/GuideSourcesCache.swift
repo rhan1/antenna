@@ -304,12 +304,13 @@ public actor GuideSourcesStore {
     public init(
         cacheDirectory: URL,
         mapURL: URL,
+        fallbackURL: URL? = nil,
         fetcher: any GuideFetcher = HTTPGuideFetcher(),
         maxCacheBytes: Int64 = GuideSourcesStore.defaultMaxCacheBytes,
         urlResolver: @escaping @Sendable (String) -> URL? = GuideSources.url(for:),
         now: @escaping @Sendable () -> Date = Date.init
     ) {
-        let loaded = (try? GuideSourceMap.load(from: mapURL)) ?? GuideSourceMap()
+        let loaded = [mapURL, fallbackURL].lazy.compactMap { $0 }.compactMap { try? GuideSourceMap.load(from: $0) }.first ?? GuideSourceMap()
         self.init(
             cacheDirectory: cacheDirectory,
             map: loaded,

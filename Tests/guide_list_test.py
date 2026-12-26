@@ -31,10 +31,11 @@ class GuideList(unittest.TestCase):
 
     def test_a_worse_list_is_refused(self):
         old = {"sources": {"S": "x"}, "guides": [row(f"c{i}") for i in range(99)] + [row("checked", method="verified")]}
-        self.assertEqual(builder.problems(old, old), [])
-        self.assertIn("only", builder.problems({**old, "guides": old["guides"][20:]}, old)[0])
-        self.assertIn("hand-checked", builder.problems({**old, "guides": old["guides"][:-1]}, old)[0])
-        self.assertIn("address", builder.problems({**old, "sources": {}}, old)[0])
+        self.assertEqual(builder.problems(old, old, 0), [])
+        self.assertIn("only 100", builder.problems(old, old)[0])
+        self.assertIn("only", builder.problems({**old, "guides": old["guides"][20:]}, old, 0)[0])
+        self.assertIn("hand-checked", builder.problems({**old, "guides": old["guides"][:-1]}, old, 0)[0])
+        self.assertIn("address", builder.problems({**old, "sources": {}}, old, 0)[0])
 
     def test_the_date_comes_first_and_the_file_reads_back(self):
         with tempfile.TemporaryDirectory() as folder:

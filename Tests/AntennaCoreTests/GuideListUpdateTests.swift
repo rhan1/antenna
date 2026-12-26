@@ -39,6 +39,13 @@ final class GuideListUpdateTests: XCTestCase {
         XCTAssertEqual(fresh.newest, builtIn)
     }
 
+    func testASavedListThatCannotBeReadGivesTheBuiltInOne() throws {
+        let broken = folder.appendingPathComponent("broken.json")
+        try Data("{".utf8).write(to: broken)
+        XCTAssertEqual(GuideSourcesStore(cacheDirectory: folder, mapURL: broken, fallbackURL: builtIn).map.rows.count, 1200)
+        XCTAssertEqual(GuideSourcesStore(cacheDirectory: folder, mapURL: broken).map.rows.count, 0)
+    }
+
     func testAnOldBrokenOrTinyListAndNoAnswerChangeNothing() async {
         let answers: [Data?] = [list("2026-12-26T08:00Z"), list("2026-12-01T08:00Z"), list("2027-01-02T05:00Z", rows: 20),
                                 Data(list("2027-01-02T05:00Z").dropLast(40)), Data("<html>".utf8), nil]

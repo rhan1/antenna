@@ -75,7 +75,7 @@ class AntennaPlayer(
     private val parts: PlayerParts = PlayerParts(),
 ) {
     private val selector = DefaultTrackSelector(context)
-    private val engine = parts.engine?.invoke(selector) ?: ExoPlayer.Builder(context, (if (tile && audioTap != null) audioTap.renderersFactory(context) else DefaultRenderersFactory(context)).setEnableDecoderFallback(true))
+    private val engine = parts.engine?.invoke(selector) ?: ExoPlayer.Builder(context, tileOrPlainRenderers(context, tile, audioTap).setEnableDecoderFallback(true))
         .setTrackSelector(selector)
         .apply {
             if (tile) setLoadControl(DefaultLoadControl.Builder()
@@ -367,6 +367,13 @@ class AntennaPlayer(
         stop(); released = true; onStall = null
         engine.release()
     }
+}
+
+@androidx.annotation.OptIn(UnstableApi::class)
+internal fun tileOrPlainRenderers(context: Context, tile: Boolean, audioTap: TileAudioTap?): DefaultRenderersFactory = when {
+    !tile -> DefaultRenderersFactory(context)
+    audioTap != null -> audioTap.renderersFactory(context)
+    else -> TurnTakingRenderers(context)
 }
 
 internal fun newDirectPlaybackClient(): OkHttpClient = OkHttpClient.Builder()

@@ -806,11 +806,12 @@ def kept(before: list[dict[str, Any]], rows: list[dict[str, Any]], scanned: list
     return [row for row in before if stays(row)]
 
 
-def problems(new: dict[str, Any], old: dict[str, Any]) -> list[str]:
+def problems(new: dict[str, Any], old: dict[str, Any], least: int = 2000) -> list[str]:
     """What speaks against giving the new list to every app; an empty list means it is good."""
     found = []
     rows, before = new["guides"], old["guides"]
-    if len(rows) < len(before) * 0.85:
+    # The fixed number catches a list that shrinks a little every week.
+    if len(rows) < max(len(before) * 0.85, least):
         found.append(f"only {len(rows)} guides, {len(before)} before")
     def verified(data: list[dict[str, Any]]) -> set[tuple]:
         return {(r["iptvChannel"], r["feed"], r["source"], r["sourceChannel"]) for r in data if r["method"] == "verified"}
