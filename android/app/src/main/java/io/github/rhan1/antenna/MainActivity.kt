@@ -14,7 +14,10 @@ import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -59,7 +62,7 @@ class MainActivity : ComponentActivity() {
         if (tv) tvConfiguration(newBase)?.let(::applyOverrideConfiguration)
     }
 
-    @OptIn(ExperimentalMaterial3Api::class)
+    @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -73,7 +76,9 @@ class MainActivity : ComponentActivity() {
         setContent {
             AntennaTheme {
                 // On a TV the white ring alone shows where the keys are, without Material's gray square behind it.
-                CompositionLocalProvider(*if (tv) arrayOf(LocalIsTv provides true, LocalRippleConfiguration provides null) else emptyArray()) {
+                // Lists scroll only as far as the focused control needs; Android's own TV rule would cut the first row.
+                CompositionLocalProvider(*if (tv) arrayOf(LocalIsTv provides true, LocalRippleConfiguration provides null,
+                    LocalBringIntoViewSpec provides object : BringIntoViewSpec {}) else emptyArray()) {
                     PipContent(inPictureInPicture, { PipVideoSurface(model) }) { AntennaApp(model, this) }
                     val start by model.startScreen.collectAsState()
                     val current by model.current.collectAsState()
