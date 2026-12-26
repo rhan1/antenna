@@ -46,10 +46,10 @@ android {
 
     defaultConfig {
         applicationId = "io.github.rhan1.antenna"
-        minSdk = 29
+        minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = if (change.isEmpty()) "1.0.0" else "1.0.0 ($change)"
+        versionCode = 2
+        versionName = if (change.isEmpty()) "1.1.0" else "1.1.0 ($change)"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         testProguardFiles("test-proguard-rules.pro")
     }

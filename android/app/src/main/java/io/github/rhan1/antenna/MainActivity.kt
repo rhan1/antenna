@@ -2,6 +2,7 @@ package io.github.rhan1.antenna
 
 import android.app.Activity
 import android.app.PictureInPictureParams
+import android.content.Context
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Color as AndroidColor
@@ -15,7 +16,10 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.LocalRippleConfiguration
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -46,7 +50,15 @@ class MainActivity : ComponentActivity() {
     private lateinit var model: AntennaViewModel
     val forceMuted: Boolean get() = intent.getBooleanExtra("muted", false)
     private var inPictureInPicture by mutableStateOf(false)
+    private var tv = false
 
+    override fun attachBaseContext(newBase: Context) {
+        tv = forcedTv ?: isTv(newBase)
+        super.attachBaseContext(newBase)
+        if (tv) tvConfiguration(newBase)?.let(::applyOverrideConfiguration)
+    }
+
+    @OptIn(ExperimentalMaterial3Api::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -59,12 +71,18 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch { observePictureInPicture(model) }
         setContent {
             AntennaTheme {
-                PipContent(inPictureInPicture, { PipVideoSurface(model) }) { AntennaApp(model, this) }
-                val start by model.startScreen.collectAsState()
-                val current by model.current.collectAsState()
-                PirateStartScreen(start, current?.name, model::startScreenShown, model::skipStartScreen)
+                // On a TV the white ring alone shows where the keys are, without Material's gray square behind it.
+                CompositionLocalProvider(*if (tv) arrayOf(LocalIsTv provides true, LocalRippleConfiguration provides null) else emptyArray()) {
+                    PipContent(inPictureInPicture, { PipVideoSurface(model) }) { AntennaApp(model, this) }
+                    val start by model.startScreen.collectAsState()
+                    val current by model.current.collectAsState()
+                    PirateStartScreen(start, current?.name, model::startScreenShown, model::skipStartScreen)
+                }
             }
         }
+        // Tests choose with the extra "tv"; the intent is not known yet when the screen size is set.
+        val forced = if (intent.hasExtra("tv")) intent.getBooleanExtra("tv", false) else null
+        if (forced != forcedTv) { forcedTv = forced; if ((forced ?: isTv(applicationContext)) != tv) recreate() }
     }
 
     /** A key skips the start screen and still does its work. */
@@ -96,7 +114,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun supportsPip(): Boolean = packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
+    private fun supportsPip(): Boolean = !tv && packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
 
     private suspend fun observePictureInPicture(model: AntennaViewModel) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || !supportsPip()) return
@@ -116,6 +134,8 @@ class MainActivity : ComponentActivity() {
         }
         return builder.build()
     }
+
+    private companion object { var forcedTv: Boolean? = null }
 }
 
 @Composable

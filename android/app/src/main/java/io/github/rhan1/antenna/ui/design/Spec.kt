@@ -2,9 +2,18 @@ package io.github.rhan1.antenna.ui.design
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.InteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -58,4 +67,15 @@ internal fun androidx.compose.ui.Modifier.nativeSurface(active: Boolean = false,
     return this.clip(shape)
         .background(if (active) AntennaColors.teal else if (strong) AntennaColors.fillStrong else AntennaColors.fill)
         .then(if (active) androidx.compose.ui.Modifier else androidx.compose.ui.Modifier.border(.5.dp, AntennaColors.hairline, shape))
+}
+
+/**
+ * The white ring of the control the keys are on, in that control's own corner shape. [source] is the interaction source of
+ * the control's clickable or focusable; the modifier goes on the visible surface.
+ */
+@Composable
+internal fun Modifier.tvFocus(source: InteractionSource, shape: Shape = RoundedCornerShape(8.dp), also: Boolean = false): Modifier {
+    val focused by source.collectIsFocusedAsState()
+    val shown = (focused || also) && LocalInputModeManager.current.inputMode == InputMode.Keyboard && LocalWindowInfo.current.isWindowFocused
+    return if (shown) border(3.dp, Color.White, shape) else this
 }
