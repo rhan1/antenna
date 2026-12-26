@@ -118,6 +118,7 @@ class AntennaPlayer(
     private var released = false
 
     init {
+        if (tile) engine.videoScalingMode = C.VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING
         resetQuality()
         setMuted(tile)
         engine.addListener(object : Player.Listener {

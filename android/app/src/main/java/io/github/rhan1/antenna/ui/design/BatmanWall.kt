@@ -230,7 +230,8 @@ internal fun BatmanWall(model: AntennaViewModel, activity: Activity, onExit: () 
                                         player = session.players[i].exoPlayer
                                         keepScreenOn = true
                                         useController = false
-                                        resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                                        // The view is exactly the tile; the player crops the picture. ZOOM would spill over the neighbors.
+                                        resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FILL
                                         subtitleView?.apply {
                                             setApplyEmbeddedStyles(false)
                                             setApplyEmbeddedFontSizes(false)

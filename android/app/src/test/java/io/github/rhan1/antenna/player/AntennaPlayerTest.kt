@@ -63,6 +63,12 @@ class AntennaPlayerTest {
     @After fun end() { scope.cancel() }
 
     // tablet-2
+    @Test fun onlyAWallTileCropsItsPictureToTheTile() {
+        player()
+        assertEquals(C.VIDEO_SCALING_MODE_DEFAULT, engine.scalingMode)
+        player(tile = true)
+        assertEquals(C.VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING, engine.scalingMode)
+    }
     @Test fun blockedFirstAddressPlaysTheNextOne() {
         val player = player(); player.play(channel("a", "b"))
         engine.fails(httpError(403)); pass(0)

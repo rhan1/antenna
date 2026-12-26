@@ -37,6 +37,20 @@ class BatmanWallGridTest {
         assertTrue(BatmanLayout.wallGrid(width, height, 0).tiles.isEmpty())
     }
 
+    /** Pixels and density of tablets, foldables and phones, both ways up: every column and row is the same size, to the one pixel that does not divide. */
+    @Test fun tilesAreEvenOnEveryScreen() {
+        val screens = listOf(2960 to 1848, 2800 to 1752, 2560 to 1600, 2304 to 1440, 2000 to 1200, 1920 to 1080, 1340 to 800, 1280 to 800,
+            2208 to 1768, 2176 to 1812, 3120 to 1440, 2400 to 1080, 2424 to 1080, 3840 to 2160)
+        for ((long, short) in screens) for ((w, h) in listOf(long to short, short to long)) for (density in listOf(1.0, 1.5, 2.0, 2.625, 3.5)) for (limit in 1..16) {
+            val grid = BatmanLayout.wallGrid(w / density, h / density, limit)
+            val tiles = BatmanLayout.tileRects(grid.columns, grid.rows, w.toDouble(), h.toDouble())
+            val name = "$w x $h at $density, $limit tiles"
+            assertTrue(name, BatmanLayout.coversExactly(tiles, w.toDouble(), h.toDouble()))
+            assertTrue(name, tiles.maxOf { it.width } - tiles.minOf { it.width } <= 1.0)
+            assertTrue(name, tiles.maxOf { it.height } - tiles.minOf { it.height } <= 1.0)
+        }
+    }
+
     @Test fun sixteenDecodersAllPlayTiles() {
         assertEquals(16, DecoderBudgets.instanceLimit(16)) // no spare when it is all that stands between 15 and 16
         assertEquals(16, DecoderBudgets.instanceLimit(17))

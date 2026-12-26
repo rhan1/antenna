@@ -2,6 +2,10 @@ package io.github.rhan1.antenna.ui
 
 import android.graphics.Bitmap
 import android.util.Log
+import android.view.SurfaceView
+import android.view.View
+import android.view.ViewGroup
+import androidx.core.view.children
 import androidx.compose.ui.test.*
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -36,6 +40,12 @@ class BatmanGridTest {
         }
         assertEquals(wall.right, tiles.last().right, 1f)
         assertEquals(wall.bottom, tiles.last().bottom, 1f)
+        // The picture itself, not only its box: a wider one would cover part of its neighbor.
+        fun pictures(view: View): List<View> = if (view is SurfaceView) listOf(view) else (view as? ViewGroup)?.children?.flatMap(::pictures)?.toList().orEmpty()
+        compose.waitUntil(30_000) { compose.runOnUiThread { pictures(compose.activity.window.decorView).count { it.width > 0 } == count } }
+        Thread.sleep(8_000) // a channel's own shape arrives with its first picture
+        val shown = compose.runOnUiThread { pictures(compose.activity.window.decorView).map { it.width to it.height } }
+        shown.forEach { (w, h) -> assertTrue("picture $w x $h in tile ${tiles[0]}", abs(w - wall.width / columns) <= 2f && abs(h - wall.height / rows) <= 2f) }
         Log.i("ANTENNA_TEST", "batman_grid budget=$budget grid=${columns}x$rows wall=${wall.width.toInt()}x${wall.height.toInt()} tile=${tiles[0].width.toInt()}x${tiles[0].height.toInt()}")
         if (budget == 16 && InstrumentationRegistry.getArguments().getString("captureGrid") != null) {
             Thread.sleep(12_000)

@@ -35,6 +35,8 @@ class FakeEngine(private val now: () -> Long) {
         private set
     var watchesHeadphones = false
         private set
+    var scalingMode = C.VIDEO_SCALING_MODE_DEFAULT
+        private set
     private var suppression = Player.PLAYBACK_SUPPRESSION_REASON_NONE
     private var wasPlaying = false
     private var since = 0L
@@ -63,6 +65,7 @@ class FakeEngine(private val now: () -> Long) {
             "getVolume" -> volume
             "setAudioAttributes" -> { asksForSound = args[1] as Boolean; null }
             "setHandleAudioBecomingNoisy" -> { watchesHeadphones = args[0] as Boolean; null }
+            "setVideoScalingMode" -> { scalingMode = args[0] as Int; null }
             "getCurrentTimeline" -> Timeline.EMPTY
             "getCurrentPosition" -> position + if (wasPlaying) now() - since else 0
             "getVideoSize" -> VideoSize.UNKNOWN
