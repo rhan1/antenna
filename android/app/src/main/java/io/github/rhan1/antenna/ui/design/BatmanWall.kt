@@ -10,10 +10,14 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -34,12 +38,14 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
@@ -63,6 +69,7 @@ import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.PlayerView
 import androidx.media3.ui.SubtitleView
 import androidx.media3.common.util.UnstableApi
+import io.github.rhan1.antenna.LocalIsTv
 import io.github.rhan1.antenna.MainActivity
 import io.github.rhan1.antenna.core.BatmanLayout
 import io.github.rhan1.antenna.core.BatmanSlot
@@ -95,6 +102,26 @@ internal fun AntennaViewModel.closeWall(onExit: () -> Unit) {
     onExit()
     if (player.state.value.status == PlaybackStatus.Idle) reload()
 }
+
+internal enum class WallOk { SOUND, LARGE, WALL }
+
+/** OK on a tile of a TV: its sound first, then the large picture, and from there the wall again. */
+internal fun wallOk(heard: Boolean, large: Boolean): WallOk = if (large) WallOk.WALL else if (heard) WallOk.LARGE else WallOk.SOUND
+
+/** Where Up leads from the top row: CC, above the tiles. */
+internal const val WALL_BUTTONS = -1
+
+/** The tile an arrow leads to, [WALL_BUTTONS], or the same tile at the other edges; null for every other key. A large tile is alone. */
+internal fun wallArrow(key: Key, tile: Int, columns: Int, tiles: Int, large: Boolean): Int? = when (key) {
+    Key.DirectionUp -> if (large || tile < columns) WALL_BUTTONS else tile - columns
+    Key.DirectionDown -> if (large || tile + columns >= tiles) tile else tile + columns
+    Key.DirectionLeft -> if (large || tile % columns == 0) tile else tile - 1
+    Key.DirectionRight -> if (large || tile % columns == columns - 1) tile else tile + 1
+    else -> null
+}
+
+/** The tile that gets the keys: the one that had them, else the one that is heard, else the first; a smaller grid has fewer. */
+internal fun wallStart(last: Int?, heard: Int?, tiles: Int): Int = (last ?: heard ?: 0).coerceIn(0, (tiles - 1).coerceAtLeast(0))
 
 /** CC and the bat: six seconds when the wall opens, three after every tap. */
 internal class WallButtonsTimer(private val scope: CoroutineScope, private val now: () -> Long = SystemClock::elapsedRealtime) {
@@ -195,7 +222,29 @@ internal fun BatmanWall(model: AntennaViewModel, activity: Activity, onExit: () 
             val states = session.players.map { it.state.collectAsState().value }
             val playing = states.count { it.isPlaying }
             val buttons = remember { WallButtonsTimer(scope) }
-            Box(Modifier.fillMaxSize().pointerInput(buttons) {
+            val isTv = LocalIsTv.current
+            val input = LocalInputModeManager.current
+            val windowFocused = LocalWindowInfo.current.isWindowFocused
+            val stops = remember { List(BatmanLayout.WALL_TILES) { FocusRequester() } }
+            val cc = remember { FocusRequester() }
+            val bat = remember { FocusRequester() }
+            var last by remember { mutableStateOf<Int?>(null) }
+            var onWall by remember { mutableStateOf(false) }
+            var onButtons by remember { mutableStateOf(false) }
+            suspend fun toTile() {
+                val tile = wallStart(enlarged ?: last, session.audible, rects.size)
+                last = tile
+                stops[tile].take(input)
+            }
+            if (isTv) {
+                // At the start, after the large picture, a menu, the sheet or a smaller grid: never without a place for the keys.
+                LaunchedEffect(session, enlarged, windowFocused, onWall) { if (windowFocused && !(onWall && onButtons)) toTile() }
+                LaunchedEffect(buttons.visible) { if (!buttons.visible && onButtons) toTile() }
+            }
+            Box((if (!isTv) Modifier else Modifier.onFocusChanged { onWall = it.hasFocus }.onPreviewKeyEvent { e ->
+                if (e.type == KeyEventType.KeyDown) buttons.show()
+                false
+            }).fillMaxSize().pointerInput(buttons) {
                 // Sees every touch first and takes none, so the tile under it still gets its tap.
                 awaitPointerEventScope {
                     while (true) if (awaitPointerEvent(PointerEventPass.Initial).changes.any { it.changedToDownIgnoreConsumed() }) buttons.show()
@@ -220,6 +269,31 @@ internal fun BatmanWall(model: AntennaViewModel, activity: Activity, onExit: () 
                             listOf(flag, channel.name).filter { it.isNotEmpty() }.joinToString(" ")
                         }.orEmpty()
                         val isEnlarged = enlarged == i
+                        val source = remember { MutableInteractionSource() }
+                        val focused by source.collectIsFocusedAsState()
+                        val listen = {
+                            session.sound(i)
+                            namedTile = i
+                            nameNonce++
+                        }
+                        val keys = if (!isTv) Modifier else Modifier.tvPress(
+                            onClick = {
+                                last = i
+                                when (wallOk(session.audible == i, isEnlarged)) {
+                                    WallOk.SOUND -> listen()
+                                    WallOk.LARGE -> enlarged = i
+                                    WallOk.WALL -> enlarged = null
+                                }
+                            },
+                            onHold = { menu = true },
+                        ).onPreviewKeyEvent { e ->
+                            val next = (if (e.type == KeyEventType.KeyDown) wallArrow(e.key, i, grid.columns, rects.size, isEnlarged) else null)
+                                ?: return@onPreviewKeyEvent false
+                            last = if (next == WALL_BUTTONS) i else next
+                            // CC may only just be appearing.
+                            if (next == WALL_BUTTONS) scope.launch { cc.take(input) } else stops[next].requestFocus()
+                            true
+                        }.focusRequester(stops[i]).focusable(interactionSource = source)
                         Box(Modifier.offset { IntOffset(x, y) }.size(with(density) { w.toDp() }, with(density) { h.toDp() })
                             .testTag("batman-tile-$i").semantics {
                                 text = AnnotatedString(status)
@@ -255,12 +329,8 @@ internal fun BatmanWall(model: AntennaViewModel, activity: Activity, onExit: () 
                                 onRelease = { it.player = null },
                                 modifier = Modifier.fillMaxSize(),
                             )
-                            Box(Modifier.fillMaxSize().pointerInput(session, i, enlarged) { detectTapGestures(
-                                onTap = {
-                                    session.sound(i)
-                                    namedTile = i
-                                    nameNonce++
-                                },
+                            Box(Modifier.fillMaxSize().then(keys).pointerInput(session, i, enlarged) { detectTapGestures(
+                                onTap = { listen() },
                                 onDoubleTap = { enlarged = if (enlarged == i) null else i }, onLongPress = { menu = true }) })
                             if (captions && session.liveCaptionIndex == i && session.liveCaption.isNotEmpty()) {
                                 // On-device live captions for the audible tile without broadcast captions (subtitle look).
@@ -268,7 +338,9 @@ internal fun BatmanWall(model: AntennaViewModel, activity: Activity, onExit: () 
                                     .background(Color.Black.copy(alpha = .7f)).padding(horizontal = 6.dp, vertical = 2.dp).testTag("batman-live-caption-$i"),
                                     color = Color.White, fontSize = if (isEnlarged) 20.sp else 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             }
-                            if (session.audible == i) Box(Modifier.fillMaxSize().border(2.dp, AntennaColors.teal))
+                            // The ring of the keys lies outside, the teal of the heard tile inside it.
+                            if (session.audible == i) Box(Modifier.fillMaxSize().padding(if (isTv && focused && windowFocused) 3.dp else 0.dp).border(2.dp, AntennaColors.teal))
+                            if (isTv) Box(Modifier.fillMaxSize().tvFocus(source, RectangleShape))
                             if (status == "Loading") CircularProgressIndicator(Modifier.align(Alignment.Center).size(24.dp), color = AntennaColors.teal)
                             if (status == "Unavailable" || status == "Connecting") Text(status, Modifier.align(Alignment.Center), color = Color.White, fontSize = 12.sp)
                             if (namedTile == i && tileLabel.isNotEmpty()) {
@@ -301,6 +373,7 @@ internal fun BatmanWall(model: AntennaViewModel, activity: Activity, onExit: () 
                                 ) {
                                     Column(
                                         Modifier
+                                            .tvMenu()
                                             .width(spec.d(240f))
                                             .clip(menuShape)
                                             .background(spec.popoverColor)
@@ -308,7 +381,7 @@ internal fun BatmanWall(model: AntennaViewModel, activity: Activity, onExit: () 
                                             .padding(vertical = spec.d(5f))
                                             .testTag("batman-tile-menu"),
                                     ) {
-                                        MenuRow(spec, "Replace channel…", false) { menu = false; picker = i }
+                                        MenuRow(spec, "Replace channel…", false, start = true) { menu = false; picker = i }
                                         MenuRow(spec, "Show captions", captions) { captions = !captions; session.captions(captions); menu = false }
                                         Box(
                                             Modifier
@@ -325,7 +398,18 @@ internal fun BatmanWall(model: AntennaViewModel, activity: Activity, onExit: () 
                     }
                     }
                 }
-                WallControls(spec, captions, { model.closeWall(onExit) }, buttons.visible) {
+                val buttonKeys = if (!isTv) Modifier else Modifier.onFocusChanged { onButtons = it.hasFocus }.onPreviewKeyEvent { e ->
+                    if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                    when (e.key) {
+                        Key.DirectionLeft -> cc.requestFocus()
+                        Key.DirectionRight -> bat.requestFocus()
+                        Key.DirectionDown -> (enlarged ?: (grid.columns - 1)).let { last = it; stops[it].requestFocus() }
+                        Key.DirectionUp -> Unit
+                        else -> return@onPreviewKeyEvent false
+                    }
+                    true
+                }
+                WallControls(spec, captions, { model.closeWall(onExit) }, buttons.visible, buttonKeys, cc, bat) {
                     captions = !captions
                     session.captions(captions)
                 }
@@ -346,17 +430,19 @@ internal fun BatmanWall(model: AntennaViewModel, activity: Activity, onExit: () 
 
 @Composable
 internal fun BoxScope.WallControls(
-    spec: Spec, captions: Boolean, onExit: () -> Unit, visible: Boolean, onCaptions: () -> Unit,
+    spec: Spec, captions: Boolean, onExit: () -> Unit, visible: Boolean, keys: Modifier, cc: FocusRequester, bat: FocusRequester, onCaptions: () -> Unit,
 ) {
     AnimatedVisibility(visible, Modifier.align(Alignment.TopEnd), enter = fadeIn(), exit = fadeOut()) {
-        WallButtons(spec, captions, onExit, onCaptions)
+        WallButtons(spec, captions, onExit, keys, cc, bat, onCaptions)
     }
 }
 
 @Composable
-private fun WallButtons(spec: Spec, captions: Boolean, onExit: () -> Unit, onCaptions: () -> Unit) {
+private fun WallButtons(spec: Spec, captions: Boolean, onExit: () -> Unit, keys: Modifier, cc: FocusRequester, bat: FocusRequester, onCaptions: () -> Unit) {
+    val ccSource = remember { MutableInteractionSource() }
+    val batSource = remember { MutableInteractionSource() }
     Row(
-        Modifier.padding(8.dp),
+        keys.padding(8.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -365,7 +451,8 @@ private fun WallButtons(spec: Spec, captions: Boolean, onExit: () -> Unit, onCap
                 .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                 .testTag("batman-cc")
                 .semantics { selected = captions; contentDescription = "Show captions" }
-                .clickable(onClick = onCaptions),
+                .focusRequester(cc)
+                .clickable(ccSource, LocalIndication.current, onClick = onCaptions),
             contentAlignment = Alignment.Center,
         ) {
             Box(
@@ -373,6 +460,7 @@ private fun WallButtons(spec: Spec, captions: Boolean, onExit: () -> Unit, onCap
                     .height(32.dp)
                     .widthIn(min = 32.dp)
                     .testTag("batman-cc-surface")
+                    .tvFocus(ccSource)
                     .clip(RoundedCornerShape(8.dp))
                     .then(if (!captions) Modifier.background(AntennaColors.material) else Modifier)
                     .nativeSurface(captions)
@@ -393,13 +481,15 @@ private fun WallButtons(spec: Spec, captions: Boolean, onExit: () -> Unit, onCap
                 .size(48.dp)
                 .testTag("batman-exit")
                 .semantics { contentDescription = "Batman mode" }
-                .clickable(onClick = onExit),
+                .focusRequester(bat)
+                .clickable(batSource, LocalIndication.current, onClick = onExit),
             contentAlignment = Alignment.Center,
         ) {
             Box(
                 Modifier
                     .size(32.dp)
                     .testTag("batman-exit-surface")
+                    .tvFocus(batSource)
                     .clip(RoundedCornerShape(8.dp))
                     .background(AntennaColors.material)
                     .nativeSurface(),
@@ -435,6 +525,7 @@ internal fun BatmanChannelPicker(
     ) {
         Column(
             Modifier
+                .tvMenu()
                 .fillMaxWidth()
                 .heightIn(max = 520.dp)
                 .padding(horizontal = 20.dp)
@@ -483,14 +574,18 @@ private fun BatmanChannelPickerBody(
     val keyboard = LocalSoftwareKeyboardController.current
     val window = LocalWindowInfo.current
     val list = rememberLazyListState()
+    val isTv = LocalIsTv.current
+    val field = rememberTvField()
+    val tvRows = remember { TvRows(list, field) }
     val submit: () -> Unit = {
         val target = channels.getOrNull(highlighted) ?: channels.firstOrNull()
-        target?.let { onPick(it.id) }
+        if (isTv) field.close() else target?.let { onPick(it.id) }
     }
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(if (isTv) Modifier.onFocusChanged { tvRows.inSheet = it.hasFocus } else Modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(
             Modifier
                 .fillMaxWidth()
+                .tvSheetField(tvRows)
                 .clip(RoundedCornerShape(10.dp))
                 .background(AntennaColors.fill)
                 .padding(horizontal = 8.dp),
@@ -512,9 +607,10 @@ private fun BatmanChannelPickerBody(
                     .testTag("batman-picker-search")
                     .semantics { contentDescription = "Search channels" }
                     .focusRequester(focus)
+                    .tvFieldText(field)
                     .onFocusChanged { searchFocused = it.isFocused }
                     .onPreviewKeyEvent { e ->
-                        if (e.type != KeyEventType.KeyDown) false else when (e.key) {
+                        if (isTv) field.onSheetKey(e.key, e.type) else if (e.type != KeyEventType.KeyDown) false else when (e.key) {
                             Key.DirectionDown -> {
                                 if (channels.isNotEmpty()) highlighted = (highlighted + 1).coerceAtMost(channels.size - 1)
                                 true
@@ -523,8 +619,7 @@ private fun BatmanChannelPickerBody(
                                 if (channels.isNotEmpty()) highlighted = (highlighted - 1).coerceAtLeast(0)
                                 true
                             }
-                            Key.Enter, Key.NumPadEnter -> { submit(); true }
-                            else -> false
+                            else -> if (isOk(e.key)) { submit(); true } else false
                         }
                     },
                 decorationBox = { inner ->
@@ -540,7 +635,7 @@ private fun BatmanChannelPickerBody(
                 val countryCode = directory.details[channel.id]?.country ?: channel.country
                 val flag = flagsByCode[countryCode].orEmpty()
                 val label = listOf(flag, channel.name).filter { it.isNotEmpty() }.joinToString(" ")
-                BatmanPickerRow(spec, label, channel.id == selectedId, i == highlighted, channel.id) { onPick(channel.id) }
+                BatmanPickerRow(spec, label, channel.id == selectedId, i == highlighted, channel.id, tvRows, i) { onPick(channel.id) }
             }
             if (channels.isEmpty() && query.isNotEmpty()) item {
                 Text("No channel matches “$query”", Modifier.padding(8.dp), color = AntennaColors.secondaryLabel, fontSize = spec.t(13f))
@@ -548,7 +643,7 @@ private fun BatmanChannelPickerBody(
         }
     }
     LaunchedEffect(sheetShown, window.isWindowFocused) {
-        if (!sheetShown || !window.isWindowFocused) return@LaunchedEffect
+        if (isTv || !sheetShown || !window.isWindowFocused) return@LaunchedEffect
         // Frame waits keep retries tied to composition/layout rather than a fixed animation delay.
         repeat(8) {
             withFrameNanos { }
@@ -559,6 +654,7 @@ private fun BatmanChannelPickerBody(
             }
         }
     }
+    if (isTv) tvRows.Follow(remember(channels) { channels.map { it.id } }, selectedId, sheetShown && window.isWindowFocused)
     var opened by remember { mutableStateOf(false) }
     LaunchedEffect(channels) {
         if (!opened && channels.isNotEmpty()) {
@@ -567,21 +663,24 @@ private fun BatmanChannelPickerBody(
         }
     }
     LaunchedEffect(highlighted, channels) {
-        if (highlighted in channels.indices) list.animateScrollToItem(highlighted)
+        if (!isTv && highlighted in channels.indices) list.animateScrollToItem(highlighted)
     }
 }
 
 @Composable
-private fun BatmanPickerRow(spec: Spec, label: String, selected: Boolean, highlighted: Boolean, id: String, onClick: () -> Unit) {
-    val active = highlighted
+private fun BatmanPickerRow(spec: Spec, label: String, selected: Boolean, highlighted: Boolean, id: String, tvRows: TvRows, index: Int, onClick: () -> Unit) {
+    val source = remember { MutableInteractionSource() }
+    val focused by source.collectIsFocusedAsState()
+    val active = if (LocalIsTv.current) focused else highlighted
     Row(
         Modifier
             .fillMaxWidth()
             .heightIn(min = 48.dp)
             .testTag("batman-picker-row-$id")
+            .tvSheetRow(tvRows, id, index, source)
             .clip(RoundedCornerShape(8.dp))
             .background(if (active) AntennaColors.teal else Color.Transparent)
-            .clickable(onClick = onClick)
+            .clickable(source, LocalIndication.current, onClick = onClick)
             .padding(horizontal = 8.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
