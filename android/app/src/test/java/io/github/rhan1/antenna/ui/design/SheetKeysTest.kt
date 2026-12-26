@@ -24,9 +24,9 @@ class SheetKeysTest {
         for (key in listOf(Key.DirectionCenter, Key.Enter, Key.NumPadEnter)) {
             val field = TvField().apply { open() }
             assertTrue(field.onSheetKey(key, KeyEventType.KeyDown))
-            assertTrue("a held key does not open it again", field.editing)
+            assertFalse("a held key does not close it", field.closing)
             assertTrue(field.onSheetKey(key, KeyEventType.KeyUp))
-            assertFalse(field.editing)
+            assertTrue(field.closing)
         }
     }
 

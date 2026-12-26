@@ -23,6 +23,7 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.SoftwareKeyboardController
 import androidx.compose.ui.unit.dp
 import io.github.rhan1.antenna.LocalIsTv
+import kotlinx.coroutines.delay
 
 /** OK on the remote, and Enter on a keyboard. */
 internal fun isOk(key: Key) = key == Key.DirectionCenter || key == Key.Enter || key == Key.NumPadEnter
@@ -110,22 +111,31 @@ internal class TvField {
         private set
     private var okInside = false
 
-    fun open() { editing = true; opened++ }
+    /** The keyboard is asked to go; the keys leave the text only when it is gone. The TV keyboard goes on eating the arrows when it loses its text first. */
+    internal var closing by mutableStateOf(false)
+        private set
+
+    fun open() { editing = true; closing = false; opened++ }
 
     fun close() {
         if (!editing) return
-        runCatching { stop.requestFocus() }
-        editing = false
+        closing = true
         keyboard?.hide()
     }
 
+    internal fun closed() {
+        if (!editing) return
+        runCatching { stop.requestFocus() }
+        left()
+    }
+
     /** The keys went elsewhere by themselves. */
-    internal fun left() { editing = false }
+    internal fun left() { editing = false; closing = false }
 
     /** An OK or Enter that was pressed in the open field and closed it: its release must not open the field again. */
     internal fun onOk(isDown: Boolean): Boolean {
         if (isDown) { okInside = editing; return false }
-        return (okInside && !editing).also { okInside = false }
+        return (okInside && (closing || !editing)).also { okInside = false }
     }
 }
 
@@ -161,7 +171,13 @@ internal fun Modifier.tvFieldText(field: TvField): Modifier {
     }
     LaunchedEffect(field.editing, keyboardUp) {
         if (!field.editing) return@LaunchedEffect
-        if (keyboardUp) wasUp = true else if (wasUp) field.close()
+        if (keyboardUp) wasUp = true else if (wasUp) field.closed()
+    }
+    LaunchedEffect(field.closing) {
+        if (!field.closing) return@LaunchedEffect
+        // Without a keyboard on the screen, or with one that does not say when it goes, a moment is enough.
+        delay(if (keyboardUp) 1000 else 100)
+        field.closed()
     }
     var had by remember { mutableStateOf(false) }
     return focusRequester(field.text).onFocusChanged {
