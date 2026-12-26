@@ -150,9 +150,12 @@ final class BatmanTests: XCTestCase {
     }
 
     func testPreferences() {
-        let name = "batman-test-\(UUID().uuidString)"
+        // An absolute-path suite keeps test preferences out of ~/Library/Preferences.
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("batman-test-\(UUID().uuidString)")
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let name = folder.appendingPathComponent("defaults").path
         let defaults = UserDefaults(suiteName: name)!
-        defer { defaults.removePersistentDomain(forName: name) }
         let preferences = Preferences(defaults: defaults)
         XCTAssertFalse(preferences.batmanCaptions)
         preferences.batmanCaptions = true
@@ -164,5 +167,9 @@ final class BatmanTests: XCTestCase {
         XCTAssertEqual(reopened.batmanOverrides, [3: "CNN.us@SD"])
         reopened.batmanOverrides = [:]
         XCTAssertNil(defaults.object(forKey: "batmanLineupOverrides"))
+        defaults.synchronize()
+        let library = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask)[0]
+        let leftover = library.appendingPathComponent("Preferences/\(folder.lastPathComponent).plist")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: leftover.path), "the test left a settings file in Library/Preferences")
     }
 }

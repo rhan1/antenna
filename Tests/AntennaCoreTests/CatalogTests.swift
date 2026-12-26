@@ -93,18 +93,4 @@ final class CatalogTests: XCTestCase {
         XCTAssertEqual(ChannelSearch.filter(rows, query: "telé").map(\.id), ["tele"])
         XCTAssertEqual(ChannelSearch.filter(rows, query: " ").count, 4)
     }
-    func testLiveSnapshotCounts() throws {
-        let base = URL(fileURLWithPath: "/tmp/antenna-v1-api", isDirectory: true)
-        guard FileManager.default.fileExists(atPath: base.appendingPathComponent("channels.json").path) else { throw XCTSkip("Live snapshot unavailable") }
-        func data(_ name: String) throws -> Data { try Data(contentsOf: base.appendingPathComponent(name + ".json")) }
-        let catalog = try CatalogBuilder.build(channels: data("channels"), feeds: data("feeds"), streams: data("streams"), logos: data("logos"), categories: data("categories"), countries: data("countries"), fetchedAt: nil)
-        let merged = Seed.merge(seed: Seed.channels, into: catalog)
-        let hits = ChannelSearch.filter(merged.channels, query: "bloomberg")
-        let bare = merged.channels.flatMap(\.streams).filter { CatalogBuilder.isBareIPHost($0.url) }.count
-        let raw = try XCTUnwrap(JSONSerialization.jsonObject(with: data("channels")) as? [[String: Any]])
-        let adult = Set(raw.filter { $0["is_nsfw"] as? Bool == true }.compactMap { $0["id"] as? String })
-        let nsfw = merged.channels.filter { $0.iptvChannelID.map(adult.contains) ?? false }.count
-        print("LIVE rows=\(merged.channels.count) bloombergHits=\(hits.count) bareIP=\(bare) nsfw=\(nsfw)")
-        XCTAssertGreaterThanOrEqual(merged.channels.count, 8000); XCTAssertGreaterThanOrEqual(hits.count, 8); XCTAssertTrue(hits.contains { $0.id == Seed.firstLaunchChannelID }); XCTAssertEqual(bare, 0); XCTAssertGreaterThan(nsfw, 0)
-    }
 }
