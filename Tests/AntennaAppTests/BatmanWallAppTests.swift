@@ -1064,6 +1064,47 @@ final class BatmanWallAppTests: XCTestCase {
         XCTAssertEqual(window.level, raised, "back in Antenna the wall covers the screen again")
     }
 
+    // RB-9
+    func testWallStepsBackWhenTheAppInFrontOpensAWindowLater() async throws {
+        Offscreen.size = CGSize(width: 600, height: 400)
+        let (_, ctrl, _) = makeController(channels: [])
+        let clock = FakeClock()
+        ctrl.runLater = { delay, work in if delay == 1 { clock.schedule(after: delay, work) } }
+        ctrl.enter()
+        let window = try XCTUnwrap(ctrl.window)
+        let raised = window.level
+        let screen = ScreenGeometry.topLeftRect(fromAppKit: window.frame)
+        let other = try XCTUnwrap(NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first)
+        func switchTo(_ running: NSRunningApplication) async {
+            NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.didActivateApplicationNotification, object: NSWorkspace.shared,
+                                                       userInfo: [NSWorkspace.applicationUserInfoKey: running])
+            await Task { @MainActor in }.value
+        }
+
+        ctrl.windowsOfApp = { _ in [] }
+        await switchTo(other)
+        XCTAssertEqual(window.level, raised)
+        clock.advance(by: 1)
+        let looksAgain = await waitUntil(2) { clock.pending == 1 }
+        XCTAssertTrue(looksAgain, "nobody looks again while the app in front has no window")
+        ctrl.windowsOfApp = { _ in [screen.insetBy(dx: 100, dy: 100)] }
+        clock.advance(by: 1)
+        let lowered = await waitUntil(2) { window.level == .normal }
+        XCTAssertTrue(lowered, "the wall covers the window that was opened after the switch")
+        XCTAssertEqual(clock.pending, 0, "still looking although the wall stepped back")
+
+        await switchTo(.current)
+        XCTAssertEqual(window.level, raised)
+        XCTAssertEqual(clock.pending, 0, "looking while Antenna is in front")
+
+        ctrl.windowsOfApp = { _ in [] }
+        await switchTo(other)
+        ctrl.exit()
+        clock.advance(by: 1)
+        try await Task.sleep(nanoseconds: 100_000_000)
+        XCTAssertEqual(clock.pending, 0, "still looking after the wall ended")
+    }
+
     func testDoubleClickOnHeardTileKeepsSoundAndCaptionsRunning() async throws {
         Offscreen.size = CGSize(width: 600, height: 400)
         let (model, ctrl, _) = makeController(channels: defaultCatalog(), useFakeClock: true)

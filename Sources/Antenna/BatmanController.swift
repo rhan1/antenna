@@ -443,16 +443,42 @@ final class BatmanController: NSObject {
         applyAudio()
     }
 
+    /// The next look for a window that the app in front opens after the switch.
+    private var windowLook: DispatchWorkItem?
+
     private func appActivated(_ pid: pid_t) {
-        guard let window else { return }
+        windowLook?.cancel(); windowLook = nil
+        guard window != nil else { return }
         let own = pid == ProcessInfo.processInfo.processIdentifier
+        setRaised(pid, own: own, frontWindows: own ? [] : windowsOfApp(pid))
+    }
+
+    private func setRaised(_ pid: pid_t, own: Bool, frontWindows: [CGRect]) {
+        guard let window else { return }
         let was = window.level == Self.raisedLevel
         let raised = RaisedWindowRule.isRaised(was, screen: ScreenGeometry.topLeftRect(fromAppKit: window.frame),
-                                               frontIsThisApp: own, frontWindows: own ? [] : windowsOfApp(pid))
-        guard raised != was else { return }
-        window.level = raised ? Self.raisedLevel : .normal
-        // Lowering alone can leave the wall in front of the app that was switched to.
-        if raised { window.orderFront(nil) } else { window.orderBack(nil) }
+                                               frontIsThisApp: own, frontWindows: frontWindows)
+        if raised != was {
+            window.level = raised ? Self.raisedLevel : .normal
+            // Lowering alone can leave the wall in front of the app that was switched to.
+            if raised { window.orderFront(nil) } else { window.orderBack(nil) }
+        }
+        guard raised, !own else { return }
+        let work = DispatchWorkItem { [weak self, weak window] in
+            MainActor.assumeIsolated { if let window, window === self?.window { self?.lookAgain(pid, at: window) } }
+        }
+        windowLook = work
+        runLater(1, work)
+    }
+
+    /// The window list can take several frames to arrive, so it is not read on the main thread.
+    private func lookAgain(_ pid: pid_t, at wall: BatmanWindow) {
+        let work = windowLook, look = windowsOfApp
+        Task {
+            let windows = await Task.detached { look(pid) }.value
+            guard work === windowLook, wall === window else { return }
+            setRaised(pid, own: false, frontWindows: windows)
+        }
     }
 
     private func screenParametersChanged() {
