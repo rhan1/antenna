@@ -381,7 +381,6 @@ final class GuideModel: ObservableObject {
 
     private(set) var filteredRows: [Channel] = []
     var hiddenCount: Int { app.availability.hideUnavailable ? filteredRows.filter { app.isChannelUnavailable($0) }.count : 0 }
-    var countText: String { "\(filteredRows.count - hiddenCount) channels · \(hiddenCount) hidden" }
     var hideUnavailable: Bool { app.availability.hideUnavailable }
     func setHideUnavailable(_ hide: Bool) { Task { await app.availabilityStore.setHideUnavailable(hide) } }
     private(set) var lastFilterMs: Double = 0

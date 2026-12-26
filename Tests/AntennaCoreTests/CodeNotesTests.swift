@@ -18,4 +18,20 @@ final class CodeNotesTests: XCTestCase {
         }
         XCTAssertEqual(found.sorted(), [])
     }
+
+    func testTheTealIsWrittenOnceAndTheUnreadCountTextIsGone() throws {
+        let sources = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Sources")
+        let teal = try NSRegularExpression(pattern: "(0x2E|46) ?/ ?255")
+        var written: [String] = []
+        let files = try XCTUnwrap(FileManager.default.enumerator(at: sources, includingPropertiesForKeys: nil))
+        for case let file as URL in files where file.pathExtension == "swift" {
+            let text = try String(contentsOf: file, encoding: .utf8)
+            let count = teal.numberOfMatches(in: text, range: NSRange(text.startIndex..., in: text))
+            written += Array(repeating: file.lastPathComponent, count: count)
+        }
+        XCTAssertEqual(written.sorted(), ["ButtonChrome.swift"])
+        let guide = try String(contentsOf: sources.appendingPathComponent("Antenna/GuideModel.swift"), encoding: .utf8)
+        XCTAssertFalse(guide.contains("var countText"), "nothing reads GuideModel.countText")
+    }
 }

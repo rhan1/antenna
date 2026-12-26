@@ -10,7 +10,8 @@ import SwiftUI
 enum ChromeRole { case filter, header, hoverPill, hoverGuide, row }
 
 enum ButtonChrome {
-    static let teal = Color(red: 0x2E / 255.0, green: 0xB8 / 255.0, blue: 0xB0 / 255.0)
+    static let nsTeal = NSColor(srgbRed: 0x2E / 255.0, green: 0xB8 / 255.0, blue: 0xB0 / 255.0, alpha: 1)
+    static let teal = Color(nsColor: nsTeal)
     static let cornerRadius: CGFloat = 5
     static let fill = Color.white.opacity(0.12)
     /// Over video the bar's glass is darker than a window background, so its buttons get a little more fill.
