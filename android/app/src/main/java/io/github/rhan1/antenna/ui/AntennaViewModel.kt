@@ -16,6 +16,7 @@ import io.github.rhan1.antenna.player.PlaybackStatus
 import io.github.rhan1.antenna.player.PlayerParts
 import io.github.rhan1.antenna.routing.AppStreamRouter
 import io.github.rhan1.antenna.routing.RoutingSettingsStore
+import io.github.rhan1.antenna.ui.design.RoutingSettingsController
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -34,6 +35,10 @@ class AntennaViewModel @JvmOverloads constructor(application: Application, priva
         ::notePlayback, viewModelScope, parts = parts)
     private val mutableCurrent = MutableStateFlow<Channel?>(null)
     val current = mutableCurrent.asStateFlow()
+    /** What he typed in Settings, kept while the floating window replaces the screen. It holds passwords: memory only, gone when Settings closes. */
+    private var openRoutingForm: RoutingSettingsController? = null
+    internal fun routingForm() = openRoutingForm ?: RoutingSettingsController(router).also { openRoutingForm = it }
+    internal fun closeRoutingForm() { openRoutingForm = null }
     private var configured = false
     private var forceMuted = false
     private var launchResolver: LaunchResolver? = null
@@ -146,8 +151,12 @@ class AntennaViewModel @JvmOverloads constructor(application: Application, priva
     fun start() {
         if (released) return
         started = true
+        var lastPath: Any? = null
         networkMonitor.start { snapshot ->
-            router.forgetCountry()
+            // Android also reports a new signal strength; only another network can mean another country.
+            val path = snapshot to networkMonitor.connection
+            if (lastPath != null && lastPath != path) router.forgetCountry()
+            lastPath = path
             if (started && !released && !wallOpen) perform(recovery.pathChanged(snapshot, parts.now()))
         }
         val previous = mutableCurrent.value

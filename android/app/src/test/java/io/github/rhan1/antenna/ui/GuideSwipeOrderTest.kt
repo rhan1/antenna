@@ -1,5 +1,6 @@
 package io.github.rhan1.antenna.ui
 
+import androidx.compose.foundation.lazy.LazyListState
 import io.github.rhan1.antenna.core.Catalog
 import io.github.rhan1.antenna.core.CatalogCountry
 import io.github.rhan1.antenna.core.Channel
@@ -12,6 +13,7 @@ import io.github.rhan1.antenna.data.CatalogStore
 import io.github.rhan1.antenna.player.TestApplication
 import io.github.rhan1.antenna.routing.RoutingSettings
 import io.github.rhan1.antenna.ui.design.GuideListState
+import io.github.rhan1.antenna.ui.design.clearedFilter
 import io.github.rhan1.antenna.ui.design.guideVisibility
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -164,5 +166,43 @@ class GuideSwipeOrderTest {
 
         val afterDead = requireNotNull(state.adjacent(next.id, +1))
         assertEquals("frozen full-screen list must step to the next channel instead of resetting to row 0", initial[4].id, afterDead.id)
+    }
+
+    // RB-10
+    @Test fun aNewSearchOrFilterShowsTheListFromTheTop() {
+        val state = GuideListState(repositoryWithChannels(2))
+        val list = LazyListState(17, 8)
+        fun place() = list.firstVisibleItemIndex to list.firstVisibleItemScrollOffset
+
+        state.showRows(GuideFilterState(), list)
+        assertEquals("coming back to the guide keeps the place", 17 to 8, place())
+        state.showRows(GuideFilterState(), list)
+        state.showRows(GuideFilterState(hideUnavailable = true), list)
+        assertEquals("Hide unavailable keeps the place", 17 to 8, place())
+        state.showRows(GuideFilterState(hideUnavailable = true, searchText = "news"), list)
+        assertEquals("a search starts at its best match", 0 to 0, place())
+
+        val other = GuideListState(repositoryWithChannels(2))
+        val scrolled = LazyListState(17, 8)
+        other.showRows(GuideFilterState(), scrolled)
+        other.showRows(GuideFilterState(country = "US"), scrolled)
+        assertEquals("a filter starts at the top", 0, scrolled.firstVisibleItemIndex)
+    }
+
+    // RB-12
+    @Test fun clearFiltersKeepsHideUnavailableUnlessNothingWouldBeLeft() {
+        val repo = repositoryWithChannels(3)
+        val hide = GuideFilterState(hideUnavailable = true)
+        val routing = RoutingSettings()
+        repo.availability.recordPlayback("ch-0", false, 404)
+        assertEquals("clearing a search should keep Hide unavailable on", hide,
+            repo.clearedFilter(hide.copy(searchText = "zzzz", country = "US"), routing))
+        assertEquals(GuideFilterState(), repo.clearedFilter(GuideFilterState(searchText = "zzzz"), routing))
+
+        repo.availability.recordPlayback("ch-1", false, 404)
+        repo.availability.recordPlayback("ch-2", false, 404)
+        assertEquals("every channel is hidden: the switch goes off too", GuideFilterState(),
+            repo.clearedFilter(hide.copy(searchText = "zzzz"), routing))
+        assertEquals(GuideFilterState(), repo.clearedFilter(hide, routing))
     }
 }

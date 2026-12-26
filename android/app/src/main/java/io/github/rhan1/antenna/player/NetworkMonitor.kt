@@ -14,6 +14,8 @@ interface NetworkMonitor {
     fun stop()
     /** The app's one answer to "is the internet there"; without it, no failure counts against a channel. */
     fun isOnline(): Boolean = true
+    /** The network and addresses of the last report: two Wi-Fis or two VPN servers have the same snapshot. */
+    val connection: Any? get() = null
 }
 
 class SystemNetworkMonitor(context: Context) : NetworkMonitor {
@@ -21,6 +23,8 @@ class SystemNetworkMonitor(context: Context) : NetworkMonitor {
     private val handler = Handler(Looper.getMainLooper())
     private var callback: ConnectivityManager.NetworkCallback? = null
     private var generation = 0
+    override var connection: Any? = null
+        private set
 
     /** Android has reached the internet over this network; a hotel login page or a dead router does not count. */
     override fun isOnline(): Boolean = connectivity.activeNetwork?.let(connectivity::getNetworkCapabilities).let {
@@ -37,7 +41,9 @@ class SystemNetworkMonitor(context: Context) : NetworkMonitor {
                 val network = connectivity.activeNetwork
                 val capabilities = network?.let(connectivity::getNetworkCapabilities)
                 val interfaces = mutableListOf<String>()
-                network?.let(connectivity::getLinkProperties)?.interfaceName?.let(interfaces::add)
+                val link = network?.let(connectivity::getLinkProperties)
+                link?.interfaceName?.let(interfaces::add)
+                connection = network to link?.linkAddresses?.map { it.address }?.toSet()
                 val transports = listOf(
                     NetworkCapabilities.TRANSPORT_CELLULAR to "cellular",
                     NetworkCapabilities.TRANSPORT_WIFI to "wifi",

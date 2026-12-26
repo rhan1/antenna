@@ -150,8 +150,7 @@ internal class RoutingSettingsController(private val router: AppStreamRouter) {
 
 /** The complete routing form, presented in grouped Apple-style panels. */
 @Composable
-internal fun Settings(spec: Spec, router: AppStreamRouter, onClose: () -> Unit) {
-    val controller = remember(router) { RoutingSettingsController(router) }
+internal fun Settings(spec: Spec, controller: RoutingSettingsController, onClose: () -> Unit) {
     val scope = rememberCoroutineScope()
     Column(Modifier.fillMaxSize().background(AntennaColors.background).safeDrawingPadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),

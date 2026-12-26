@@ -118,6 +118,7 @@ fun AntennaApp(model: AntennaViewModel, activity: Activity) {
     var settingsOpen by rememberSaveable { mutableStateOf(false) }
     val guideOpen = !fullScreen && !wallOpen && !settingsOpen
     val listState = remember(repository) { GuideListState(repository) }
+    val list = rememberLazyListState()
     val availabilityKey = if (filter.hideUnavailable || (filter.minQualityLines ?: 0) > 0) availabilityRevision else 0L
     val menuFilter = filter.copy(searchText = "")
     val menuOptions by produceState(emptyList<FilterOption>() to emptyList<FilterOption>(),
@@ -128,7 +129,9 @@ fun AntennaApp(model: AntennaViewModel, activity: Activity) {
     // The catalog the rows were last computed from: an empty list before that is not "no match".
     var rowsCatalog by remember(repository) { mutableStateOf<Any?>(null) }
     val rows by produceState(emptyList<Channel>(), filter, favorites, catalog, directory, index, availabilityKey, routing, guideOpen) {
-        value = withContext(Dispatchers.Default) { listState.computeRows(filter, favorites, routing, guideOpen) }
+        val next = withContext(Dispatchers.Default) { listState.computeRows(filter, favorites, routing, guideOpen) }
+        listState.showRows(filter, list)
+        value = next
         rowsCatalog = catalog
     }
     val noMatch = rows.isEmpty() && catalog.channels.isNotEmpty() && rowsCatalog === catalog
@@ -163,7 +166,6 @@ fun AntennaApp(model: AntennaViewModel, activity: Activity) {
         }
     }
     val recents by model.prefs.recents.recents.collectAsState()
-    val list = rememberLazyListState()
     var visibleRows by remember { mutableStateOf(emptyList<Channel>()) }
     val programs = remember(repository) { mutableStateMapOf<String, List<GuideProgram>>() }
     val loadedAt = remember(repository) { mutableMapOf<String, Long>() }
@@ -210,7 +212,8 @@ fun AntennaApp(model: AntennaViewModel, activity: Activity) {
         setImmersive(activity, fullScreen || wallOpen)
         onDispose { setImmersive(activity, false) }
     }
-    BackHandler(!wallOpen && (settingsOpen || fullScreen)) { if (settingsOpen) settingsOpen = false else fullScreen = false }
+    val closeSettings = { settingsOpen = false; model.closeRoutingForm() }
+    BackHandler(!wallOpen && (settingsOpen || fullScreen)) { if (settingsOpen) closeSettings() else fullScreen = false }
 
     val currentPrograms = current?.let { programs[it.id] }.orEmpty()
     val (now, next) = GuideSchedule.nowNext(currentPrograms, clock)
@@ -234,7 +237,7 @@ fun AntennaApp(model: AntennaViewModel, activity: Activity) {
     Surface(Modifier.fillMaxSize(), color = spec.windowColor, contentColor = Color.White) {
         when {
             wallOpen -> BatmanWall(model, activity, exitWall)
-            settingsOpen -> Settings(spec, model.router) { settingsOpen = false }
+            settingsOpen -> Settings(spec, remember { model.routingForm() }, closeSettings)
             fullScreen -> picture(Modifier.fillMaxSize(), false)
             else -> BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
                 val stackHeader = maxWidth < 1200.dp
@@ -262,7 +265,7 @@ fun AntennaApp(model: AntennaViewModel, activity: Activity) {
                     Spacer(Modifier.height(8.dp))
                     GuideGrid(spec, rows, current?.id, favorites, repository, routing, programs, clock, list, model::play, model::toggleFavorite, Modifier.weight(1f),
                         empty = if (!noMatch) null else { modifier ->
-                            EmptyGuide(spec, filter.favoritesOnly && favorites.isEmpty(), hidden, modifier) { model.prefs.setFilter(GuideFilterState()) }
+                            EmptyGuide(spec, filter.favoritesOnly && favorites.isEmpty(), hidden, modifier) { model.prefs.setFilter(repository.clearedFilter(filter, routing)) }
                         })
                 }
             }
@@ -370,6 +373,12 @@ internal fun AntennaRepository.guideVisibility(started: Boolean, scope: Coroutin
     } else if (!loading.value && now - (catalog.value.fetchedAtMillis ?: 0L) >= CatalogStore.REFRESH_MILLIS) {
         scope.launch { start() }
     }
+}
+
+/** As on the Mac: "Hide unavailable" stays on unless it alone empties the list. */
+internal fun AntennaRepository.clearedFilter(filter: GuideFilterState, routing: RoutingSettings): GuideFilterState {
+    val rowsLeft = filter.hideUnavailable && catalog.value.channels.any { !availability.isUnavailable(it, routing) }
+    return GuideFilterState(hideUnavailable = rowsLeft)
 }
 
 internal suspend fun guideMenuOptions(repository: AntennaRepository, filter: GuideFilterState) =
@@ -747,6 +756,7 @@ private fun shortTime(millis: Long): String = SimpleDateFormat("h:mm", Locale.US
 internal class GuideListState(private val repository: AntennaRepository) {
     private var watched: Map<String, PopularityWatchRecord> = repository.prefs.history.snapshot()
     private var lastFilter: GuideFilterState? = null
+    private var shownFilter: GuideFilterState? = null
     private var wasGuideOpen = false
     private var fullScreen = false
     private var fullScreenOrder: List<Channel> = emptyList()
@@ -775,6 +785,13 @@ internal class GuideListState(private val repository: AntennaRepository) {
             }
         }
         return next
+    }
+
+    /** Called with the new rows, not with the key press: a new search or filter starts at the top; "Hide unavailable" keeps the place. */
+    fun showRows(filter: GuideFilterState, list: LazyListState) {
+        val next = filter.copy(hideUnavailable = false)
+        if (shownFilter != null && shownFilter != next) list.requestScrollToItem(0)
+        shownFilter = next
     }
 
     fun onFullScreen(active: Boolean) = synchronized(this) {
