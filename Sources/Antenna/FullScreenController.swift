@@ -22,6 +22,7 @@ final class FullScreenController {
     var onChange: (Bool) -> Void = { _ in }
     /// Where another app's windows are; tests answer with their own.
     var windowsOfApp: (pid_t) -> [CGRect] = RaisedWindowRule.windows(ofProcess:)
+    var runLater: (TimeInterval, DispatchWorkItem) -> Void = { DispatchQueue.main.asyncAfter(deadline: .now() + $0, execute: $1) }
     /// Whether a screen is still plugged in (nil: the window was on no screen), and the screens there are now.
     var isAttached: (NSNumber?) -> Bool = { id in
         id == nil || NSScreen.screens.contains { ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber) == id }
@@ -57,16 +58,39 @@ final class FullScreenController {
         if let appObserver { NSWorkspace.shared.notificationCenter.removeObserver(appObserver) }
     }
 
+    /// The next look for a window that the app in front opens after the switch.
+    private var windowLook: DispatchWorkItem?
+
     private func appActivated(_ pid: pid_t) {
+        windowLook?.cancel(); windowLook = nil
         guard isFullScreen else { return }
         let own = pid == ProcessInfo.processInfo.processIdentifier
+        setRaised(pid, own: own, frontWindows: own ? [] : windowsOfApp(pid))
+    }
+
+    private func setRaised(_ pid: pid_t, own: Bool, frontWindows: [CGRect]) {
         let was = window.level == Self.raisedLevel
         let raised = RaisedWindowRule.isRaised(was, screen: ScreenGeometry.topLeftRect(fromAppKit: window.frame),
-                                               frontIsThisApp: own, frontWindows: own ? [] : windowsOfApp(pid))
-        guard raised != was else { return }
-        window.level = raised ? Self.raisedLevel : .normal
-        // Lowering alone can leave the picture in front of the app that was switched to.
-        if raised { window.orderFront(nil) } else { window.orderBack(nil) }
+                                               frontIsThisApp: own, frontWindows: frontWindows)
+        if raised != was {
+            window.level = raised ? Self.raisedLevel : .normal
+            // Lowering alone can leave the picture in front of the app that was switched to.
+            if raised { window.orderFront(nil) } else { window.orderBack(nil) }
+        }
+        guard raised, !own else { return }
+        let work = DispatchWorkItem { [weak self] in MainActor.assumeIsolated { self?.lookAgain(pid) } }
+        windowLook = work
+        runLater(1, work)
+    }
+
+    /// The window list can take several frames to arrive, so it is not read on the main thread.
+    private func lookAgain(_ pid: pid_t) {
+        let work = windowLook, look = windowsOfApp
+        Task {
+            let windows = await Task.detached { look(pid) }.value
+            guard let work, work === windowLook else { return }
+            setRaised(pid, own: false, frontWindows: windows)
+        }
     }
 
     func toggle() {
@@ -97,6 +121,7 @@ final class FullScreenController {
 
     func exit() {
         guard let savedFrame else { return }
+        windowLook?.cancel(); windowLook = nil
         let frame = restoredFrame(savedFrame, on: savedDisplay)
         // Keep isPlayerFullScreen true until the exact floating geometry is restored.
         root.fullScreenSafeInsets = .init()
