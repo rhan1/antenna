@@ -9,8 +9,8 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class GuideFocusTest {
-    private fun GuideFocus.show(vararg rows: String, empty: Boolean = false, playing: String? = null, reload: Boolean = false) =
-        next(rows.toList(), empty, playing, reload)
+    private fun GuideFocus.show(vararg rows: String, empty: Boolean = false, playing: String? = null, reload: Boolean = false, filter: Any? = null) =
+        next(rows.toList(), empty, playing, reload, filter)
 
     /** The keys are on [spot] because the user put them there. */
     private fun on(spot: GuideFocus.Spot?, vararg rows: String) = GuideFocus().apply {
@@ -48,12 +48,19 @@ class GuideFocusTest {
         assertFalse(focus.moving)
     }
 
-    @Test fun aRowThatIsGoneGivesTheFocusToTheFirstRow() {
+    @Test fun aRowThatGoesByItselfGivesTheFocusToTheOneInItsPlace() {
+        val focus = on(Row("c"), "a", "b", "c", "d")
+        assertEquals("a dead channel is hidden", Row("d"), focus.show("a", "b", "d", playing = "a"))
+        focus.took(Row("d"))
+        assertEquals("the last row", Row("b"), focus.show("a", "b", playing = "a"))
+    }
+
+    @Test fun aRowTakenAwayByAFilterGivesTheFocusToTheFirstRow() {
         val focus = on(Row("c"), "a", "b", "c")
-        assertEquals(Row("a"), focus.show("a", "b", playing = "b"))
+        assertEquals(Row("a"), focus.show("a", "b", playing = "b", filter = "news"))
         focus.took(null) // Android's own choice, before the first row has it
         assertTrue(focus.moving)
-        assertEquals("the rows change again on the way", Row("b"), focus.show("b", playing = "b"))
+        assertEquals("the rows change again on the way", Row("b"), focus.show("b", playing = "b", filter = "news"))
         focus.took(Row("b"))
         assertFalse(focus.moving)
     }

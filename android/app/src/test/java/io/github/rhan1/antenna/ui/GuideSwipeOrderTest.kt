@@ -210,4 +210,18 @@ class GuideSwipeOrderTest {
             repo.clearedFilter(hide.copy(searchText = "zzzz"), routing))
         assertEquals(GuideFilterState(), repo.clearedFilter(hide, routing))
     }
+
+    @Test fun aNewFavoriteStaysInItsPlaceOnATvUntilTheGuideOpensAgain() {
+        val filter = GuideFilterState()
+        for (tv in listOf(true, false)) {
+            val state = GuideListState(repositoryWithChannels(), keepsPlaces = tv)
+            fun rows(favorites: List<String>, open: Boolean = true, by: GuideFilterState = filter) = state.computeRows(by, favorites, RoutingSettings(), open).map { it.id }
+            val before = rows(emptyList())
+            val low = before[12]
+            assertEquals("tv=$tv", if (tv) 12 else 0, rows(listOf(low)).indexOf(low))
+            assertEquals("only favorites", listOf(low), rows(listOf(low), by = filter.copy(favoritesOnly = true)))
+            rows(listOf(low), open = false)
+            assertEquals("the guide opens again", low, rows(listOf(low)).first())
+        }
+    }
 }

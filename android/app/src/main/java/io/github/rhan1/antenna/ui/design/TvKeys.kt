@@ -24,7 +24,10 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.SoftwareKeyboardController
 import androidx.compose.ui.unit.dp
 import io.github.rhan1.antenna.LocalIsTv
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 
 /** OK on the remote, and Enter on a keyboard. */
 internal fun isOk(key: Key) = key == Key.DirectionCenter || key == Key.Enter || key == Key.NumPadEnter
@@ -224,7 +227,12 @@ internal class TvList(private val state: LazyListState) {
         if (seen.none { it.index == row }) {
             val above = row < (seen.firstOrNull() ?: state.layoutInfo.visibleItemsInfo.firstOrNull() ?: return@collect).index
             val spare = state.layoutInfo.run { viewportEndOffset - viewportStartOffset - (visibleItemsInfo.lastOrNull()?.size ?: 0) }
-            state.scrollToItem(row, if (above) 0 else -spare)
+            try { state.scrollToItem(row, if (above) 0 else -spare) } catch (_: CancellationException) {
+                // Another scroll came between: the next press starts anew.
+                currentCoroutineContext().ensureActive()
+                goal = null
+                return@collect
+            }
         }
         if (!runCatching { stops[row]?.requestFocus(FocusDirection.Enter) == true }.getOrDefault(false) && goal == row) goal = null
     }

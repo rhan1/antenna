@@ -103,7 +103,7 @@ internal fun Player(
     isFavorite: Boolean, fullScreen: Boolean, docked: Boolean,
     onPlay: (Channel) -> Unit, onGuide: () -> Unit, onToggleFavorite: () -> Unit, onToggleFullScreen: () -> Unit,
     onToggleMute: () -> Unit, onPrevious: () -> Unit, onNext: () -> Unit, modifier: Modifier = Modifier,
-    showSwipeHint: Boolean = false,
+    showSwipeHint: Boolean = false, onHintSeen: () -> Unit = {},
     onBatman: () -> Unit = {},
     showReload: Boolean = false, onReload: () -> Unit = {}, showLoading: Boolean = false,
     pinnedChannels: List<Channel> = emptyList(), isPinned: Boolean = false, onTogglePin: (String) -> Unit = {},
@@ -192,6 +192,8 @@ internal fun Player(
             // The control under the keys can vanish: a recent that now plays, an unpinned channel.
             LaunchedEffect(focusLosses) { withFrameNanos { }; if (!focusInside) home.take(input) }
             BackHandler(barVisible) { barVisible = false }
+            // Up and Down change the channel only without the bar: the hint waits for that.
+            LaunchedEffect(showSwipeHint, barVisible) { if (showSwipeHint && !barVisible) { delay(6000); onHintSeen() } }
         }
         if (!loading) when (val status = state.status) {
             PlaybackStatus.Loading -> CircularProgressIndicator(Modifier.align(Alignment.Center), color = AntennaColors.teal)
@@ -245,7 +247,7 @@ internal fun Player(
                 .clip(RoundedCornerShape(8.dp)).background(AntennaColors.material).padding(6.dp),
                 color = AntennaColors.secondaryLabel, fontSize = spec.t(9f))
         }
-        if (showSwipeHint && fullScreen) Text(if (tv) "Press up or down to change channel" else "Swipe up or down to change channel",
+        if (showSwipeHint && fullScreen && !(tv && barVisible)) Text(if (tv) "Press up or down to change channel" else "Swipe up or down to change channel",
             Modifier.align(Alignment.BottomStart).padding(start = 10.dp, bottom = 48.dp)
                 .clip(RoundedCornerShape(10.dp)).background(AntennaColors.material).padding(horizontal = 12.dp, vertical = 8.dp),
             color = Color.White, fontSize = spec.t(11f))

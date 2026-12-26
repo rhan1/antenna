@@ -133,7 +133,8 @@ fun AntennaApp(model: AntennaViewModel, activity: Activity) {
     var wallOpen by remember { mutableStateOf(false) }
     var settingsOpen by rememberSaveable { mutableStateOf(false) }
     val guideOpen = !fullScreen && !wallOpen && !settingsOpen
-    val listState = remember(repository) { GuideListState(repository) }
+    val keepsPlaces = LocalIsTv.current
+    val listState = remember(repository) { GuideListState(repository, keepsPlaces) }
     val list = rememberLazyListState()
     val availabilityKey = if (filter.hideUnavailable || (filter.minQualityLines ?: 0) > 0) availabilityRevision else 0L
     val menuFilter = filter.copy(searchText = "")
@@ -173,9 +174,10 @@ fun AntennaApp(model: AntennaViewModel, activity: Activity) {
         onStopOrDispose { repository.guideVisibility(false, scope) }
     }
     var showSwipeHint by rememberSaveable { mutableStateOf(false) }
+    val tv = LocalIsTv.current
     LaunchedEffect(fullScreen) {
         showSwipeHint = fullScreen && !model.prefs.fullScreenSwipeHintShown
-        if (showSwipeHint) {
+        if (showSwipeHint && !tv) {
             model.prefs.fullScreenSwipeHintShown = true
             delay(6000)
             showSwipeHint = false
@@ -248,7 +250,8 @@ fun AntennaApp(model: AntennaViewModel, activity: Activity) {
             onToggleFullScreen = { fullScreen = !fullScreen }, onToggleMute = model::toggleMute,
             onBatman = enterWall, showReload = showReload, onReload = model::reload, showLoading = showLoading,
             pinnedChannels = pinnedChannels, isPinned = current?.id in pinnedIds, onTogglePin = togglePin,
-            onPrevious = { adjacent(-1) }, onNext = { adjacent(1) }, modifier = modifier, showSwipeHint = showSwipeHint)
+            onPrevious = { adjacent(-1) }, onNext = { adjacent(1) }, modifier = modifier, showSwipeHint = showSwipeHint,
+            onHintSeen = { model.prefs.fullScreenSwipeHintShown = true; showSwipeHint = false })
     }
     Surface(Modifier.fillMaxSize(), color = spec.windowColor, contentColor = Color.White) {
         when {
@@ -282,7 +285,7 @@ fun AntennaApp(model: AntennaViewModel, activity: Activity) {
                     FilterBar(spec, repository, filter, menuOptions, model.prefs::setFilter, Modifier.tvSpot(focus, null)) { settingsOpen = true }
                     Spacer(Modifier.height(8.dp))
                     GuideGrid(spec, rows, current?.id, favorites, repository, routing, programs, clock, list, model::play, model::toggleFavorite, Modifier.weight(1f),
-                        focus = focus, reloadShown = showReload || showLoading, onFullScreen = { fullScreen = true },
+                        focus = focus, filter = filter, reloadShown = showReload || showLoading, onFullScreen = { fullScreen = true },
                         empty = if (!noMatch) null else { modifier ->
                             EmptyGuide(spec, filter.favoritesOnly && favorites.isEmpty(), hidden, modifier, focus) { model.prefs.setFilter(repository.clearedFilter(filter, routing)) }
                         })
@@ -615,7 +618,7 @@ private fun EmptyGuide(spec: Spec, noFavorites: Boolean, hidden: Int, modifier: 
 @Composable
 private fun GuideGrid(spec: Spec, rows: List<Channel>, playingId: String?, favorites: List<String>, repository: AntennaRepository, routing: RoutingSettings,
     programs: Map<String, List<GuideProgram>>, clock: Long, state: LazyListState, onPlay: (Channel) -> Unit, onFavorite: (String) -> Unit, modifier: Modifier,
-    focus: GuideFocus?, reloadShown: Boolean, onFullScreen: () -> Unit, empty: (@Composable (Modifier) -> Unit)? = null) {
+    focus: GuideFocus?, filter: GuideFilterState, reloadShown: Boolean, onFullScreen: () -> Unit, empty: (@Composable (Modifier) -> Unit)? = null) {
     val axisStart = clock / HALF_HOUR * HALF_HOUR
     val density = LocalDensity.current
     val slotPx = with(density) { spec.slotWidth.toPx() }
@@ -627,7 +630,7 @@ private fun GuideGrid(spec: Spec, rows: List<Channel>, playingId: String?, favor
     val directory by repository.directory.collectAsState()
     // Decided while the old rows are still there: when the focused one goes, Android puts the keys on some other control by itself.
     val to = if (focus == null) null else remember(focus, rows, empty == null, playingId, reloadShown) {
-        focus.next(rows.map { it.id }, empty != null, playingId, reloadShown)
+        focus.next(rows.map { it.id }, empty != null, playingId, reloadShown, filter)
     }
     if (focus != null) {
         val input = LocalInputModeManager.current
@@ -886,6 +889,8 @@ internal class GuideFocus {
     private var last: Spot? = null
     /** Where the keys are to go, until they are there. What Android focuses by itself in the meantime counts for nothing. */
     private var goal: Spot? = null
+    private var shown: List<String> = emptyList()
+    private var shownFilter: Any? = null
     val at: Spot? get() = goal ?: last
     val moving: Boolean get() = goal != null
 
@@ -899,14 +904,19 @@ internal class GuideFocus {
         goal = null
     }
 
-    /** The guide's rows are now [rows]; [empty] shows "Clear filters". Null leaves the keys where they are. */
-    fun next(rows: List<String>, empty: Boolean, playing: String?, reload: Boolean): Spot? {
+    /**
+     * The guide's rows are now [rows]; [empty] shows "Clear filters". Null leaves the keys where they are. A row that went by
+     * itself gives the keys to the one in its place, one that a new [filter] took away to the first.
+     */
+    fun next(rows: List<String>, empty: Boolean, playing: String?, reload: Boolean, filter: Any? = null): Spot? {
         val from = at
+        val place = if (filter == shownFilter) (from as? Row)?.let { shown.indexOf(it.id) } ?: -1 else -1
+        if (rows.isNotEmpty() || empty) { shown = rows; shownFilter = filter }
         if (!follow && (from == null || from == Reload && reload)) return null
         val playingRow = playing?.takeIf { (follow || from == Reload) && it in rows }
         val sameRow = (from as? Row)?.id?.takeIf { !follow && it in rows }
         val to = when {
-            rows.isNotEmpty() -> Row(playingRow ?: sameRow ?: rows.first())
+            rows.isNotEmpty() -> Row(playingRow ?: sameRow ?: rows[place.coerceIn(0, rows.lastIndex)])
             empty -> Clear
             // Not computed yet: remember what is gone.
             else -> { if (!follow) goal = from; return null }
@@ -916,7 +926,9 @@ internal class GuideFocus {
     }
 }
 
-internal class GuideListState(private val repository: AntennaRepository) {
+/** [keepsPlaces]: a new favorite stays where it is until the guide opens again or the filter changes; on a TV the keys are on it. */
+internal class GuideListState(private val repository: AntennaRepository, private val keepsPlaces: Boolean = false) {
+    private var placedFavorites: List<String> = emptyList()
     private var watched: Map<String, PopularityWatchRecord> = repository.prefs.history.snapshot()
     private var lastFilter: GuideFilterState? = null
     private var shownFilter: GuideFilterState? = null
@@ -932,15 +944,16 @@ internal class GuideListState(private val repository: AntennaRepository) {
         routing: RoutingSettings,
         guideOpen: Boolean,
     ): List<Channel> {
-        val snapshot = synchronized(this) {
+        val (snapshot, places) = synchronized(this) {
             if ((guideOpen && !wasGuideOpen) || lastFilter != filter) {
                 watched = repository.prefs.history.snapshot()
+                placedFavorites = favorites
                 lastFilter = filter
             }
             wasGuideOpen = guideOpen
-            watched
+            watched to if (keepsPlaces && !filter.favoritesOnly) placedFavorites else favorites
         }
-        val next = repository.filtered(filter, favorites, routing, snapshot)
+        val next = repository.filtered(filter, places, routing, snapshot)
         synchronized(this) {
             rows = next
             if (fullScreen && fullScreenOrder.isEmpty() && next.isNotEmpty()) {

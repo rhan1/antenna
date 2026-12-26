@@ -32,4 +32,10 @@ class TvTest {
 
     @Test fun aBoxWithLittleMemoryPerAppCanLoadAllChannels() =
         assertTrue(File("src/main/AndroidManifest.xml").readText().contains("android:largeHeap=\"true\""))
+
+    @Test fun oneAntennaRunsHoweverItIsStartedAndASleepingRemoteDoesNotRestartIt() {
+        val manifest = File("src/main/AndroidManifest.xml").readText()
+        assertTrue(manifest.contains("android:launchMode=\"singleTop\""))
+        assertTrue(Regex("android:configChanges=\"[^\"]*\\bnavigation\\b").containsMatchIn(manifest))
+    }
 }

@@ -1,5 +1,6 @@
 package io.github.rhan1.antenna
 
+import android.app.Activity
 import android.content.Context
 import android.content.pm.PackageManager
 import android.content.res.Configuration
@@ -28,12 +29,18 @@ private const val TV_WIDTH_DP = 1280
 internal fun tvDensityDpi(widthPx: Int, heightPx: Int): Int =
     maxOf(widthPx, heightPx) * DisplayMetrics.DENSITY_DEFAULT / TV_WIDTH_DP
 
-internal fun tvConfiguration(context: Context): Configuration? {
+private fun tvDensityDpi(context: Context): Int? {
     // Through the application: the activity asking is only half attached, and its own resources must not be touched yet.
     val display = (context.applicationContext.getSystemService(Context.DISPLAY_SERVICE) as DisplayManager).getDisplay(Display.DEFAULT_DISPLAY) ?: return null
     val screen = DisplayMetrics().also { @Suppress("DEPRECATION") display.getRealMetrics(it) }
-    val dpi = tvDensityDpi(screen.widthPixels, screen.heightPixels)
-    if (dpi <= 0) return null
+    return tvDensityDpi(screen.widthPixels, screen.heightPixels).takeIf { it > 0 }
+}
+
+/** The box has switched to another picture size while the app runs. */
+internal fun tvSizeChanged(activity: Activity): Boolean = tvDensityDpi(activity).let { it != null && it != activity.resources.configuration.densityDpi }
+
+internal fun tvConfiguration(context: Context): Configuration? {
+    val dpi = tvDensityDpi(context) ?: return null
     val now = context.resources.configuration
     fun scaled(dp: Int) = dp * now.densityDpi / dpi
     return Configuration().apply {

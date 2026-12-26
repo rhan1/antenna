@@ -161,6 +161,9 @@ internal class RoutingSettingsController(private val router: AppStreamRouter) {
     }
 }
 
+/** Nothing below can take the keys: on Save, and on the last field while a test runs and Test and Save are dead. Down would start over at the top. */
+internal fun settingsEnd(onSave: Boolean, onCountry: Boolean, busy: Boolean): Boolean = onSave || onCountry && busy
+
 /** The line under the form that says where the credentials are kept. */
 internal fun storedNote(tv: Boolean): String =
     "Stored encrypted on this ${if (tv) "TV" else "tablet"}. Only Antenna's video traffic uses the proxy."
@@ -177,6 +180,7 @@ internal fun Settings(spec: Spec, controller: RoutingSettingsController, onClose
     var onTest by remember { mutableStateOf(false) }
     var onSave by remember { mutableStateOf(false) }
     var onBack by remember { mutableStateOf(false) }
+    var onCountry by remember { mutableStateOf(false) }
     val focus = LocalFocusManager.current
     // Under the last control there is still the ship, so there the page stands at its end.
     LaunchedEffect(onTest || onSave, scroll.maxValue) {
@@ -189,7 +193,7 @@ internal fun Settings(spec: Spec, controller: RoutingSettingsController, onClose
     val arrows = if (!tv) Modifier else Modifier.onPreviewKeyEvent { e ->
         val up = e.key == Key.DirectionUp
         if (!up && e.key != Key.DirectionDown) return@onPreviewKeyEvent false
-        if (e.type == KeyEventType.KeyDown && !(if (up) onBack else onSave)) focus.moveFocus(if (up) FocusDirection.Previous else FocusDirection.Next)
+        if (e.type == KeyEventType.KeyDown && !(if (up) onBack else settingsEnd(onSave, onCountry, controller.busy))) focus.moveFocus(if (up) FocusDirection.Previous else FocusDirection.Next)
         true
     }
     Column(arrows.fillMaxSize().background(AntennaColors.background).safeDrawingPadding()) {
@@ -262,7 +266,7 @@ internal fun Settings(spec: Spec, controller: RoutingSettingsController, onClose
                     }
                 }
                 SettingsGroup(spec, "CONNECTION TEST") {
-                    FormRow(spec, "Country") { SettingsField(spec, controller.country, "Two-letter country code", field = countryField) { controller.country = it } }
+                    FormRow(spec, "Country", Modifier.onFocusChanged { onCountry = it.hasFocus }) { SettingsField(spec, controller.country, "Two-letter country code", field = countryField) { controller.country = it } }
                     InsetDivider()
                     SettingsButton(spec, if (controller.busy) "Testing…" else "Test",
                         Modifier.onFocusChanged { onTest = it.hasFocus },
@@ -302,8 +306,8 @@ private fun SettingsGroup(spec: Spec, title: String, content: @Composable Column
 private fun InsetDivider() = Box(Modifier.fillMaxWidth().padding(start = 16.dp).height(.5.dp).background(AntennaColors.separator))
 
 @Composable
-private fun FormRow(spec: Spec, label: String, content: @Composable () -> Unit) {
-    BoxWithConstraints(Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+private fun FormRow(spec: Spec, label: String, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    BoxWithConstraints(modifier.fillMaxWidth().heightIn(min = 48.dp)) {
         if (maxWidth < 600.dp) Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(label, fontSize = spec.t(13f), color = Color.White)
             content()

@@ -101,6 +101,11 @@ class MainActivity : ComponentActivity() {
         return super.dispatchKeyEvent(event)
     }
 
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (tv && tvSizeChanged(this)) recreate()
+    }
+
     override fun onStart() { super.onStart(); model.start() }
     override fun onStop() { model.stop(); super.onStop() }
     override fun onDestroy() {
