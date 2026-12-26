@@ -106,7 +106,11 @@ internal fun PirateStartScreen(progress: StartScreenProgress, channel: String?, 
     var present by remember { mutableStateOf(!progress.ended) }
     if (!present) return
     val context = LocalContext.current
-    val art by produceState<List<PirateArt>?>(null) { value = PirateArt.load(context, PirateArt.START) }
+    // The picture first; flag, eyes and card follow.
+    val art by produceState(emptyList<PirateArt>()) {
+        value = PirateArt.load(context, PirateArt.START.take(1)).orEmpty()
+        value += PirateArt.load(context, PirateArt.START.drop(1)).orEmpty()
+    }
     val bar = remember { Animatable(0f) }
     val alpha = remember { Animatable(1f) }
     val frame = pirateFrame()
@@ -127,11 +131,12 @@ internal fun PirateStartScreen(progress: StartScreenProgress, channel: String?, 
         // The guide below cannot be seen yet, so a tap only skips.
         .pointerInput(Unit) { awaitEachGesture { awaitFirstDown().consume(); skip() } }) {
         drawRect(Color(0xFF080502))
-        val parts = art ?: return@Canvas
+        val parts = art
+        if (parts.isEmpty()) return@Canvas
         val k = min(size.width / 1920f, size.height / 1080f)
         withTransform({ translate((size.width - 1920 * k) / 2, (size.height - 1080 * k) / 2); scale(k, k, Offset.Zero) }) {
             for (part in parts.take(3)) with(part) { draw(frame.intValue) }
-            val card = parts[3]
+            val card = parts.getOrNull(3) ?: return@withTransform
             fun reveal(x: Float, y: Float, width: Float, height: Float) = clipRect(x, y, x + width, y + height) { with(card) { draw(0) } }
             var left = (min(.99f, bar.value * .72f) * 1.9f * 190).toInt()
             if (left >= LINES.sum()) { reveal(936f, 670f, 940f, 262f); left = 0 } // written: the whole card with all its light

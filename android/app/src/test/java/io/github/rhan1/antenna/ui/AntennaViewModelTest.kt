@@ -4,10 +4,12 @@ import io.github.rhan1.antenna.core.Channel
 import io.github.rhan1.antenna.core.NetworkPathSnapshot
 import io.github.rhan1.antenna.core.StreamSource
 import io.github.rhan1.antenna.core.StreamStatus
+import io.github.rhan1.antenna.data.ChannelLookup
 import io.github.rhan1.antenna.player.*
 import io.github.rhan1.antenna.routing.AppStreamRouter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestCoroutineScheduler
 import kotlinx.coroutines.test.resetMain
@@ -69,6 +71,25 @@ class AntennaViewModelTest {
         assertFalse(model.startScreen.value.ended)
         engine.dataArrives("audio/mp4a-latm"); engine.pictureArrives(); pass(1)
         assertTrue("sound without a picture", model.startScreen.value.ended)
+    }
+    @Test fun theStartScreenStaysWhenTheAppChangesFromItsStandInToTheLastChannel() {
+        model.prefs.lastChannelId = "last"
+        model.configureLaunch(muted = true, channelId = null)
+        model.start(); network.push(wifi); pass(1)
+        val standIn = model.current.value
+        assertNotNull("the app starts with a stand-in", standIn)
+        assertFalse(model.startScreen.value.ended)
+        // The saved channel list arrives.
+        fun <T> set(name: String, value: T) {
+            @Suppress("UNCHECKED_CAST")
+            (model.repository.javaClass.getDeclaredField(name).apply { isAccessible = true }.get(model.repository) as MutableStateFlow<T>).value = value
+        }
+        model.repository.javaClass.getDeclaredField("lookup").apply { isAccessible = true }.set(model.repository, ChannelLookup(listOf(channel.copy(id = "last"))))
+        set("mutableReady", true); pass(1)
+        assertEquals("last", model.current.value?.id)
+        assertFalse("the app's own change is not his", model.startScreen.value.ended)
+        model.play(channel.copy(id = "his")); pass(0)
+        assertTrue(model.startScreen.value.ended)
     }
     @Test fun aDeadFirstChannelEndsTheStartScreen() {
         model.start(); network.push(wifi); model.play(channel); pass(120)

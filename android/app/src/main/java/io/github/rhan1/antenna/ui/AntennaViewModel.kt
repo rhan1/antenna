@@ -93,7 +93,7 @@ class AntennaViewModel @JvmOverloads constructor(application: Application, priva
         val state = player.state.value
         // A channel with sound only never shows a picture.
         val soundOnly = state.status == PlaybackStatus.Playing && !player.exoPlayer.currentTracks.isEmpty && !player.exoPlayer.currentTracks.containsType(C.TRACK_TYPE_VIDEO)
-        mutableStartScreen.value = mutableStartScreen.value.observe(mutableCurrent.value?.id, startStep,
+        mutableStartScreen.value = mutableStartScreen.value.observe(mutableCurrent.value != null, startStep,
             over = state.status is PlaybackStatus.Unavailable || state.pausedByOther || soundOnly || mutableShowReload.value || wallOpen)
     }
 
@@ -219,6 +219,8 @@ class AntennaViewModel @JvmOverloads constructor(application: Application, priva
     }
 
     fun play(channel: Channel) {
+        // Another channel than the one the app is starting: he is already past the start.
+        if (mutableCurrent.value != null && mutableCurrent.value?.id != channel.id) skipStartScreen()
         launchResolver?.choose(channel)
         select(channel)
     }
