@@ -141,13 +141,12 @@ struct PirateArt: @unchecked Sendable {
 
 /// The pirate over the picture while the first channel loads.
 @MainActor final class PirateStartView: PirateView {
-    /// Read before the window exists, so that the first thing it shows is the pirate.
+    /// The picture is read before the window exists, so that the first thing it shows is the pirate. Flag, eyes and card
+    /// follow a moment later: the start waits for nothing but the picture.
     private static let early = DispatchQueue(label: "antenna.pirate", qos: .userInteractive)
-    nonisolated(unsafe) private static var waiting: [PirateArt]?
-    nonisolated static func prepare() {
-        early.async { if waiting == nil { waiting = PirateArt.load(all: ["loading", "loading-flag", "loading-eyes", "loading-card"]) } }
-    }
-    private static func take() -> [PirateArt] { prepare(); return early.sync { let art = waiting ?? []; waiting = nil; return art } }
+    nonisolated(unsafe) private static var waiting: PirateArt?
+    nonisolated static func prepare() { early.async { if waiting == nil { waiting = PirateArt.load("loading") } } }
+    private static func take() -> PirateArt? { prepare(); return early.sync { let art = waiting; waiting = nil; return art } }
 
     private static let size = CGSize(width: 1920, height: 1080)
     private static let font = NSFont(name: "Menlo-Bold", size: 29) ?? .monospacedSystemFont(ofSize: 29, weight: .bold)
@@ -168,22 +167,33 @@ struct PirateArt: @unchecked Sendable {
         super.init(frame: frame)
         layer?.backgroundColor = NSColor(srgbRed: 8 / 255, green: 5 / 255, blue: 2 / 255, alpha: 1).cgColor
         stage.bounds = CGRect(origin: .zero, size: Self.size)
-        let art = Self.take()
-        add(art)
-        if art.count == 4 { // picture, flag, eyes, card
-            let card = parts[3].layer
-            revealed.actions = ["path": NSNull()]
-            revealed.frame = card.bounds
-            card.mask = revealed
-        }
+        if let picture = Self.take() { add([picture]) }
         name.actions = ["contents": NSNull()]
         name.frame = CGRect(x: 936, y: 1000, width: 960, height: 80)
         stage.addSublayer(name)
+        Task { [weak self] in
+            let art = await Task.detached(priority: .userInitiated) { PirateArt.load(all: ["loading-flag", "loading-eyes", "loading-card"]) }.value
+            self?.addMoving(art)
+        }
+    }
+
+    private func addMoving(_ art: [PirateArt]) {
+        guard art.count == 3, parts.count == 1 else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        add(art)
+        let card = parts[3].layer
+        revealed.actions = ["path": NSNull()]
+        revealed.frame = card.bounds
+        card.mask = revealed
         reveal()
+        updateMotion()
+        CATransaction.commit()
     }
     required init?(coder: NSCoder) { nil }
 
-    var isReady: Bool { parts.count == 4 }
+    var isReady: Bool { !parts.isEmpty }
+    var isComplete: Bool { parts.count == 4 }
 
     override func layout() {
         super.layout()
@@ -216,7 +226,7 @@ struct PirateArt: @unchecked Sendable {
 
     /// The card's lines are written one after the other; the bar fills cell by cell.
     private func reveal() {
-        guard isReady else { return }
+        guard isComplete else { return }
         let origin = parts[3].art.place.origin, path = CGMutablePath()
         var left = Int(min(0.99, shown * 0.72) * 1.9 * 190)
         if left >= Self.lines.reduce(0, +) { // written: the whole card with all its light

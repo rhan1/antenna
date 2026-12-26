@@ -111,15 +111,17 @@ final class PirateAppTests: XCTestCase {
         XCTAssertTrue(sea.parts.isEmpty, "the pictures stay in memory")
     }
 
-    func testTheStartScreenDraws() throws {
-        guard let folder = ProcessInfo.processInfo.environment["ANTENNA_SHOTS"] else { throw XCTSkip("only for a look") }
+    func testTheStartScreenDraws() async throws {
+        let folder = ProcessInfo.processInfo.environment["ANTENNA_SHOTS"]
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 960, height: 540), styleMask: .borderless, backing: .buffered, defer: false)
         for (name, size) in [("start", NSSize(width: 960, height: 540)), ("start-small", NSSize(width: 480, height: 270)), ("start-tall", NSSize(width: 960, height: 600))] {
             let view = PirateStartView(frame: NSRect(origin: .zero, size: size))
             view.wantsMotion = { false }
             window.setContentSize(size); window.contentView = view
             view.show(1, channel: "CNN International")
-            XCTAssertTrue(WindowShot.write(window, to: folder + "/\(name).png"))
+            let complete = await waitUntil(10) { view.isComplete }
+            XCTAssertTrue(complete)
+            if let folder { XCTAssertTrue(WindowShot.write(window, to: folder + "/\(name).png")) }
         }
     }
 }
