@@ -1203,5 +1203,5 @@ final class BatmanController: NSObject {
     }
 }
 
-// The speech lane supplies this on-device implementation; keep its source independently owned.
+// The on-device implementation of the transcriber the wall asks for.
 extension BatmanTranscriber: BatmanTranscribing {}

@@ -122,7 +122,7 @@ public enum RegionSettingsError: Error, LocalizedError {
     }
 
     /// Factory never consults default paths, including Nord's country cache.
-    /// The command model and timeout are exposed separately for the command execution lane.
+    /// The command model and timeout are exposed separately for whatever runs the command.
     public func makeProvider(credentials injectedCredentials: CustomProxyProvider.CredentialReader? = nil,
                              nordFetcher: @escaping NordProxyDirectory.Fetcher = NordProxyDirectory.liveFetcher,
                              nordConnectCheck: @escaping NordProxyDirectory.ConnectCheck = NordProxyDirectory.tlsConnectCheck) throws -> (any RegionProxyProvider)? {

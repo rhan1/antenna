@@ -80,9 +80,11 @@ final class AppModel: ObservableObject {
     init(prefs: Preferences, store: CatalogStore, schedule: ScheduleService, logos: LogoCache, forceMuted: Bool, availabilityStore: AvailabilityStore) {
         self.availabilityStore = availabilityStore
         self.popularityHistory = PopularityHistoryStore(defaults: prefs.defaults)
-        let resource = Bundle.main.url(forResource: "popular", withExtension: "json")
-            ?? URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Resources/popular.json")
-        self.popularityCatalog = (try? PopularityCatalog.load(from: resource)) ?? (try! PopularityCatalog())
+        var resource = Bundle.main.url(forResource: "popular", withExtension: "json")
+        #if DEBUG
+        resource = resource ?? URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Resources/popular.json")
+        #endif
+        self.popularityCatalog = resource.flatMap { try? PopularityCatalog.load(from: $0) } ?? (try! PopularityCatalog())
         self.prefs = prefs
         self.store = store
         self.schedule = schedule

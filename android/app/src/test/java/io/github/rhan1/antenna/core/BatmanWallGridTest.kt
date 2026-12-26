@@ -5,7 +5,7 @@ import io.github.rhan1.antenna.player.TilePlaybackCaps
 import org.junit.Assert.*
 import org.junit.Test
 
-/** The tablet wall (owner request 2026-12-10): 4 x 4, full rows only, one step down at a time. */
+/** The tablet wall: 4 x 4, full rows only, one step down at a time. */
 class BatmanWallGridTest {
     private val width = 2960 / 2.0 // 2960 x 1848 px at 320 dpi
     private val height = 1848 / 2.0

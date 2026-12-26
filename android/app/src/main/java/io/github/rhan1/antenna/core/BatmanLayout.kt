@@ -20,7 +20,7 @@ object BatmanLayout {
     const val MAX_TILES = 25
     const val MIN_TILE_WIDTH = 400.0
     const val TARGET_ASPECT = 16.0 / 9.0
-    /** The tablet wall (owner request 2026-12-10): 4 x 4 whatever the density, with no minimum tile width. */
+    /** The tablet wall: 4 x 4 whatever the density, with no minimum tile width. */
     const val WALL_TILES = 16
     private const val TABLET_MIN_SIDE = 600.0
     /** Columns to rows. Every grid is complete: fewer tiles mean the next grid down, never a short last row. */

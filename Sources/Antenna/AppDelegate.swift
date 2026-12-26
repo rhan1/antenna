@@ -106,8 +106,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         // One program guide store (G2) shared by the guide window and the hover bar's now/next.
         let guideFolder = GuideDirectoryResolver(folderFile: dataDir.appendingPathComponent("Guide/folder"))
         guideStore = GuideModel.guideMapURL().map { GuideSourcesStore(cacheDirectory: dataDir, mapURL: $0, fetcher: HTTPGuideFetcher(resolver: guideFolder)) }
-        // The guide store goes first: it downloads each source file at most once per 6 h and shares it with the grid.
-        // Round 1's XMLTV provider stays as the fallback for any channel only it covers.
+        // The guide store is the only schedule source: it downloads each source file at most once per 6 h and shares it with the grid.
         let schedule = ScheduleService(providers: guideStore.map { [GuideSourcesScheduleProvider(store: $0)] } ?? [])
         let prefs = Preferences(defaults: defaults)
         if options.isSelfTest, let recents = options.seedRecents { prefs.recents = recents }
@@ -309,7 +308,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         if playerWindow == nil { showPlayerWindow(activate: false) }
         guard let w = playerWindow, let root = rootView else { return }
         let screen = ScreenGeometry.display(containing: w.frame)
-        // Off-screen proof (owner request 2026-12-07: "test this in the background"): `--offscreen`, or a player framed outside
+        // Off-screen proof, so a test can run in the background: `--offscreen`, or a player framed outside
         // every display, docks into a guide that is also kept outside every display.
         let offscreenProof = options.isSelfTest && (options.offscreen || screen == nil)
         if options.isSelfTest && !offscreenProof {

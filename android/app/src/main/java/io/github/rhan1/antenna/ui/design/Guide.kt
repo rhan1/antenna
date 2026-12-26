@@ -424,9 +424,9 @@ private fun FilterBar(spec: Spec, repository: AntennaRepository, filter: GuideFi
     val directory by repository.directory.collectAsState()
     val countries = remember(catalog, index, filter.region) { repository.countryOptions(filter) }
     val countryName = countries.firstOrNull { it.code == filter.country }?.name ?: catalog.countries.firstOrNull { it.code == filter.country }?.name ?: filter.country
-    // ONE row, always (owner request 2026-12-07): search, buttons and gear draw the same UNIFORM_CONTROL_HEIGHT surface with the
+    // ONE row, always: search, buttons and gear draw the same UNIFORM_CONTROL_HEIGHT surface with the
     // same 8 dp corners on one center line, each inside a 48 dp touch area; the search field has a fixed width.
-    // The channel count is in the grid's header ("Today · 12,229 channels"), not in this row (owner's pick, 2026-12-07).
+    // The channel count is in the grid's header ("Today · 12,229 channels"), not in this row.
     val uniform: Dp = UNIFORM_CONTROL_HEIGHT
     val buttons: @Composable () -> Unit = {
         NativeButton(spec, "Favorites", filter.favoritesOnly, surfaceHeight = uniform) { onChange(filter.copy(favoritesOnly = !filter.favoritesOnly)) }
