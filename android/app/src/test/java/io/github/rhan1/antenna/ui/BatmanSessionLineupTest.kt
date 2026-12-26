@@ -89,10 +89,10 @@ class BatmanSessionLineupTest {
     @Test fun pickingAChannelOfAnotherTileMovesIt() {
         val wall = open()
         assertEquals(defaults, wall.ids)
-        wall.choose(9, defaults[1])
-        val moved = defaults.with(9 to defaults[1], 1 to "MilenioTelevision.mx@SD")
+        wall.choose(9, defaults[3])
+        val moved = defaults.with(9 to defaults[3], 3 to "SkyNews.ie@SD")
         assertEquals(moved, wall.ids)
-        assertEquals("only the two tiles load again", List(16) { if (it == 1 || it == 9) 2 else 1 }, engines.map { it.opened.size })
+        assertEquals("only the two tiles load again", List(16) { if (it == 3 || it == 9) 2 else 1 }, engines.map { it.opened.size })
         assertEquals("the next opening shows the same wall", moved, open().ids)
     }
 

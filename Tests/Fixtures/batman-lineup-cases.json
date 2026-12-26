@@ -10,7 +10,7 @@
       "unplayable": [],
       "expectedIDs": [
         "CNNInternational.us@NorthAmerica",
-        "ImagenTV.mx@SD",
+        "MilenioTelevision.mx@SD",
         "RecordNews.br@SD",
         "BBCNews.uk@NorthAmerica",
         "CustomNews.xx@SD",
@@ -41,7 +41,7 @@
       "unplayable": [],
       "expectedIDs": [
         "CustomNews.xx@SD",
-        "ImagenTV.mx@SD",
+        "MilenioTelevision.mx@SD",
         "RecordNews.br@SD",
         "BBCNews.uk@NorthAmerica",
         "France24.fr@English",
@@ -74,7 +74,7 @@
       "unplayable": [],
       "expectedIDs": [
         "CNNInternational.us@NorthAmerica",
-        "ImagenTV.mx@SD",
+        "MilenioTelevision.mx@SD",
         "RecordNews.br@SD",
         "BBCNews.uk@NorthAmerica",
         "Franceinfo.fr@SD",
@@ -107,7 +107,7 @@
       "unplayable": [],
       "expectedIDs": [
         "CNNInternational.us@NorthAmerica",
-        "ImagenTV.mx@SD",
+        "MilenioTelevision.mx@SD",
         "RecordNews.br@SD",
         "BBCNews.uk@NorthAmerica",
         "France24.fr@English",
@@ -139,7 +139,7 @@
       "unplayable": [],
       "expectedIDs": [
         "CustomA.xx@SD",
-        "ImagenTV.mx@SD",
+        "MilenioTelevision.mx@SD",
         "RecordNews.br@SD",
         "BBCNews.uk@NorthAmerica",
         "CustomB.xx@SD",
@@ -166,7 +166,7 @@
       "unplayable": [],
       "expectedIDs": [
         "tagesschau24.de@SD",
-        "ImagenTV.mx@SD",
+        "MilenioTelevision.mx@SD",
         "RecordNews.br@SD",
         "BBCNews.uk@NorthAmerica",
         "France24.fr@English",
@@ -198,7 +198,7 @@
       "unplayable": [],
       "expectedIDs": [
         "CNNInternational.us@NorthAmerica",
-        "ImagenTV.mx@SD",
+        "MilenioTelevision.mx@SD",
         "RecordNews.br@SD",
         "BBCNews.uk@NorthAmerica",
         "Franceinfo.fr@SD",
@@ -231,7 +231,7 @@
       ],
       "expectedIDs": [
         "CNNInternational.us@NorthAmerica",
-        "ImagenTV.mx@SD",
+        "MilenioTelevision.mx@SD",
         "RecordNews.br@SD",
         "BBCNews.uk@NorthAmerica",
         "UnprobedPick.xx@SD",
@@ -262,7 +262,7 @@
       "unplayable": [],
       "expectedIDs": [
         "Channel24.ua@SD",
-        "ImagenTV.mx@SD",
+        "MilenioTelevision.mx@SD",
         "RecordNews.br@SD",
         "BBCNews.uk@NorthAmerica",
         "France24.fr@English",

@@ -36,11 +36,11 @@ final class BatmanTests: XCTestCase {
         XCTAssertEqual(ids(4, shown, dead: Set(shown.values)), (0..<4).map { shown[$0]! })
         XCTAssertEqual(ids(4, shown, [0: "Custom.xx@SD"]), ["Custom.xx@SD"] + (1..<4).map { shown[$0]! })
         // His pick was on tile 1: only that tile changes, and its own country comes first.
-        XCTAssertEqual(ids(4, shown, [3: "RecordNews.br@SD"]), [shown[0]!, "ImagenTV.mx@SD", shown[2]!, "RecordNews.br@SD"])
+        XCTAssertEqual(ids(4, shown, [3: "RecordNews.br@SD"]), [shown[0]!, "MilenioTelevision.mx@SD", shown[2]!, "RecordNews.br@SD"])
         // Tile 2's own country already sits on tile 1: the missing country, not a second Brazilian or British channel.
-        XCTAssertEqual(ids(4, shown.filter { $0.key != 2 })[2], "ImagenTV.mx@SD")
+        XCTAssertEqual(ids(4, shown.filter { $0.key != 2 })[2], "MilenioTelevision.mx@SD")
         // Mexico stays silent and three tiles are empty: one tile per country, no second British channel.
-        XCTAssertEqual(ids(4, [0: shown[0]!], dead: ["ImagenTV.mx@SD", "MilenioTelevision.mx@SD"]), (0..<4).map { shown[$0]! })
+        XCTAssertEqual(ids(4, [0: shown[0]!], dead: ["MilenioTelevision.mx@SD", "Canal44.mx@SD"]), (0..<4).map { shown[$0]! })
         // A larger wall fills the new tiles only.
         XCTAssertEqual(Array(ids(6, shown).prefix(4)), (0..<4).map { shown[$0]! })
         XCTAssertEqual(ids(6, shown).count, 6)

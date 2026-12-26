@@ -26,11 +26,11 @@
       "name": "Mexico",
       "channels": [
         {
-          "id": "ImagenTV.mx@SD",
+          "id": "MilenioTelevision.mx@SD",
           "language": "es"
         },
         {
-          "id": "MilenioTelevision.mx@SD",
+          "id": "Canal44.mx@SD",
           "language": "es"
         }
       ]

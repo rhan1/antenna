@@ -9,7 +9,7 @@ object BatmanLineup {
     const val CORE_COUNT = 20
     val countries = listOf(
         BatmanCountry("United States", listOf("CNNInternational.us@NorthAmerica" to "en", "CNNInternational.us@Europe" to "en", "NBCNewsNOW.us@SD" to "en", "CBSNews247.us@SD" to "en")),
-        BatmanCountry("Mexico", listOf("ImagenTV.mx@SD" to "es", "MilenioTelevision.mx@SD" to "es")),
+        BatmanCountry("Mexico", listOf("MilenioTelevision.mx@SD" to "es", "Canal44.mx@SD" to "es")),
         BatmanCountry("Brazil", listOf("RecordNews.br@SD" to "pt")),
         BatmanCountry("United Kingdom", listOf("BBCNews.uk@NorthAmerica" to "en", "SkyNews.ie@SD" to "en")),
         BatmanCountry("France", listOf("France24.fr@English" to "en", "France24.fr@French" to "fr", "Franceinfo.fr@SD" to "fr", "BFMTV.fr@SD" to "fr")),

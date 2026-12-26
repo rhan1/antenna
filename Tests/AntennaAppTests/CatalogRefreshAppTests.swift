@@ -56,6 +56,9 @@ final class CatalogRefreshAppTests: XCTestCase {
 
         fetcher.setOffline(false)
         await sandbox.network.push(FakeNetworkPath.wifi)
+        // On a busy Mac the app's own task may start after push() has returned.
+        let asked = await waitUntil(10) { self.fetcher.lists == 2 }
+        XCTAssertTrue(asked)
         await model.catalogRefreshTask?.value
         XCTAssertNotNil(model.channel(id: "good@main"), "the list must arrive without a restart")
         XCTAssertEqual(model.catalogStatus, "")

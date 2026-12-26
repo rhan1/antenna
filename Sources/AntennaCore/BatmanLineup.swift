@@ -41,7 +41,7 @@ public enum BatmanLineup {
     public static let countries: [(name: String, channels: [(id: String, language: String)])] = [
         // Americas
         ("United States", [("CNNInternational.us@NorthAmerica", "en"), ("CNNInternational.us@Europe", "en"), ("NBCNewsNOW.us@SD", "en"), ("CBSNews247.us@SD", "en")]),        // largest economy, the dollar
-        ("Mexico", [("ImagenTV.mx@SD", "es"), ("MilenioTelevision.mx@SD", "es")]),                                // second-largest economy in Latin America
+        ("Mexico", [("MilenioTelevision.mx@SD", "es"), ("Canal44.mx@SD", "es")]),                                 // second-largest economy in Latin America
         ("Brazil", [("RecordNews.br@SD", "pt")]),                                      // largest economy in Latin America
         // Europe
         ("United Kingdom", [("BBCNews.uk@NorthAmerica", "en"), ("SkyNews.ie@SD", "en")]), // London, global financial center
