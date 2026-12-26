@@ -83,6 +83,7 @@ final class GuideModel: ObservableObject {
         app.$current.map { $0?.id }.removeDuplicates().sink { [weak self] id in
             self?.releaseRow(playing: id)
         }.store(in: &cancellables)
+        app.internetReturned.sink { [weak self] in self?.askAgainForVisibleGuide() }.store(in: &cancellables)
         // Picture first: the large directory and guide downloads wait until the stream is playing (at most 8 s),
         // and the directory is fetched once, after the full catalog is in.
         GuideModel.whenPlaying(app.playerController, maxWait: 8) { [weak self] in
@@ -130,6 +131,7 @@ final class GuideModel: ObservableObject {
         lastAvailabilityPass = nil
         takeNewOrder()
         recompute()
+        askAgainForVisibleGuide()
     }
 
     func close() {
@@ -234,13 +236,42 @@ final class GuideModel: ObservableObject {
     }
 
     private var visibleGuideIDs: [String] = []
+    private var visibleGuide: [Channel] = []
     private var guideLoadTask: Task<Void, Never>?
+    private var asksAfterFailure = false
+    private var guideRetry: DispatchWorkItem?
     func loadVisibleGuide(_ channels: [Channel]) {
         let ids = channels.map(\.id)
-        guard ids != visibleGuideIDs, let store = guideStore else { return }
+        guard ids != visibleGuideIDs, guideStore != nil else { return }
         visibleGuideIDs = ids
+        visibleGuide = channels
+        fetchVisibleGuide()
+    }
+
+    /// The internet is back or the guide opens: rows whose download failed are asked for again, a fresh failure once its wait is over.
+    private func askAgainForVisibleGuide() {
+        guard !isClosed, !visibleGuide.isEmpty else { return }
+        guideRetry?.cancel()
+        guideRetry = nil
+        asksAfterFailure = true
+        fetchVisibleGuide()
+    }
+
+    private func retryVisibleGuide(after wait: TimeInterval) {
+        let work = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, !self.isClosed else { return }
+                self.fetchVisibleGuide()
+            }
+        }
+        guideRetry = work
+        runLater(wait, work)
+    }
+
+    private func fetchVisibleGuide() {
+        guard let store = guideStore else { return }
         guideLoadTask?.cancel()
-        let requested = channels + (app.current.map { [$0] } ?? [])
+        let requested = visibleGuide + (app.current.map { [$0] } ?? [])
         guideLoadTask = Task {
             let fresh = await store.ensureLoaded(for: requested)
             guard !Task.isCancelled else { return }
@@ -249,6 +280,11 @@ final class GuideModel: ObservableObject {
             let now = Date()
             self.extendDataEnd(requested.compactMap { fresh.programs(for: $0, from: now, to: now.addingTimeInterval(8 * 86400)).last?.stop })
             self.revision += 1
+            guard self.asksAfterFailure else { return }
+            let wait = await store.connectionRetryWait(for: requested)
+            guard !Task.isCancelled else { return }
+            self.asksAfterFailure = false
+            if let wait { self.retryVisibleGuide(after: wait) }
         }
     }
 

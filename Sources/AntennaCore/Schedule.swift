@@ -20,9 +20,11 @@ public protocol ScheduleProvider: Sendable {
     func programs(for channel: Channel) async throws -> [Program]
 }
 
-/// Now / next lookups with a per-channel cache refreshed at most every `refreshInterval` (30 min).
+/// Now / next lookups with a per-channel cache refreshed at most every `refreshInterval` (30 min), an empty answer
+/// after `emptyRetryInterval`.
 public actor ScheduleService {
     public static let refreshInterval: TimeInterval = 30 * 60
+    public static let emptyRetryInterval: TimeInterval = 60
 
     private let providers: [any ScheduleProvider]
     private let now: @Sendable () -> Date
@@ -42,7 +44,8 @@ public actor ScheduleService {
     public func programs(for channel: Channel) async -> [Program] {
         guard let provider = providers.first(where: { $0.covers(channel) }) else { return [] }
         let t = now()
-        if let c = cache[channel.id], t.timeIntervalSince(c.fetched) < Self.refreshInterval {
+        if let c = cache[channel.id],
+           t.timeIntervalSince(c.fetched) < (c.programs.isEmpty ? Self.emptyRetryInterval : Self.refreshInterval) {
             return c.programs
         }
         if let task = inFlight[channel.id] { return await task.value }
@@ -53,7 +56,7 @@ public actor ScheduleService {
         inFlight[channel.id] = task
         let result = await task.value
         inFlight[channel.id] = nil
-        // A failed or empty fetch is cached too, so a dead source is not hammered more than every 30 min.
+        // A failed or empty fetch is kept only briefly: the guide store itself limits how often a dead source is asked.
         cache[channel.id] = (t, result)
         return result
     }

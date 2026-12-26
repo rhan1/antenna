@@ -49,6 +49,7 @@ final class AppModel: ObservableObject {
     private var networkMonitor: (any NetworkPathMonitoring)?
     private var networkTask: Task<Void, Never>?
     private(set) var isNetworkOnline = true
+    let internetReturned = PassthroughSubject<Void, Never>()
     private var availabilityStarted = false
     nonisolated(unsafe) private var willTerminateObserver: NSObjectProtocol?
     private var watchRecorded = false
@@ -323,6 +324,8 @@ final class AppModel: ObservableObject {
         if returned {
             logos.retryFailed()
             refreshCatalogIfNeeded()
+            refreshNowNext()
+            internetReturned.send()
         }
     }
 

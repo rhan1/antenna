@@ -419,6 +419,15 @@ public actor GuideSourcesStore {
         return buildSnapshot()
     }
 
+    /// Seconds until every source of `channels` whose download just lost its connection may be asked again; nil when none waits.
+    public func connectionRetryWait(for channels: [Channel]) -> TimeInterval? {
+        let currentTime = now()
+        return map.sourceCodes(for: channels).compactMap { diskCache.readMeta(code: $0) }
+            .filter { $0.lastFailureWasConnectionError == true }
+            .compactMap { $0.lastFailedAttempt?.addingTimeInterval(Self.connectionFailureRetryInterval).timeIntervalSince(currentTime) }
+            .filter { $0 > 0 }.max()
+    }
+
     /// Convenience wrapper loading ONLY the source(s) needed by `channel` and returning programs in `[from, to)`.
     public func programs(for channel: Channel, from: Date, to: Date) async -> [GuideProgram] {
         guard hasGuide(channel) else { return [] }
