@@ -17,8 +17,16 @@ class FeedRecoveryPolicyTest {
     @Test fun testTwoPathChangesWithinFiveSecondsReloadOnce() {
         val p = FeedRecoveryPolicy(); playing(p, 0); p.pathChanged(wifi, 1000)
         assertEquals(reload(1500), p.pathChanged(tunnel, 2000))
-        assertEquals(emptyList<FeedRecoveryPolicy.Action>(), p.pathChanged(wifi, 5000))
-        assertEquals(reload(1500), p.pathChanged(tunnel, 8000))
+        assertEquals("postponed to the end of the 5 s", reload(2000), p.pathChanged(wifi, 5000))
+        assertEquals(reload(1500), p.pathChanged(tunnel, 13000))
+    }
+    // RA-5; the Mac's testSecondPathChangeWithinDebounceIsPostponedNotDropped
+    @Test fun testSecondPathChangeWithinDebounceIsPostponedNotDropped() {
+        val p = FeedRecoveryPolicy(); playing(p, 0); p.pathChanged(wifi, 1000)
+        assertEquals(reload(1500), p.pathChanged(tunnel, 2000)); p.automaticReloadRan()
+        assertEquals(reload(2000), p.pathChanged(wifi, 5000))
+        assertEquals("folds into the reload that is still to come", reload(1500), p.pathChanged(tunnel, 5500)); p.automaticReloadRan()
+        assertEquals(reload(1500), p.pathChanged(wifi, 13000))
     }
     @Test fun testDownThenUpReloadsOnceOnTheUp() {
         val p = FeedRecoveryPolicy(); playing(p, 0); p.pathChanged(wifi, 1000)

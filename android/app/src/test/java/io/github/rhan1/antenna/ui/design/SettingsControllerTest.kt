@@ -269,13 +269,18 @@ class SettingsControllerTest {
             clock.runCurrent()
 
             assertEquals("saving a new provider restarts the current channel", 2, engine.opened.size)
+            // One refusal is only a first sign (RA-2): it is tried from here once more, then through the proxy.
+            assertNull(engine.opened.last().second.proxy)
+            engine.fails(httpError(403))
+            clock.runCurrent()
+            assertEquals(3, engine.opened.size)
             assertNotNull("restarted channel uses the new proxy", engine.opened.last().second.proxy)
 
             // Switching provider back to Off restarts it direct.
             controller.selectProvider(ProviderKind.NONE)
             assertTrue(controller.save())
             clock.runCurrent()
-            assertEquals("turning provider off restarts the current channel", 3, engine.opened.size)
+            assertEquals("turning provider off restarts the current channel", 4, engine.opened.size)
             assertNull("channel is back on direct", engine.opened.last().second.proxy)
             watcher.cancel()
         } finally {

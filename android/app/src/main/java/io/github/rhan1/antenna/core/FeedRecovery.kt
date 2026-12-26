@@ -22,6 +22,7 @@ class FeedRecoveryPolicy {
     private var phase = FeedPhase.IDLE
     private var lastSnapshot: NetworkPathSnapshot? = null
     private var lastPathReload: Long? = null
+    private var scheduledPathReload: Long? = null
     private var deadSince: Long? = null
     private var healthySince: Long? = null
     private var loadingSince: Long? = null
@@ -31,12 +32,14 @@ class FeedRecoveryPolicy {
     fun channelStarted() {
         clearDead()
         loadingSince = null
+        scheduledPathReload = null
         autoReloadUsed = false
         failedAfterAuto = false
     }
 
     fun automaticReloadRan() {
         clearDead()
+        scheduledPathReload = null
         failedAfterAuto = false
     }
 
@@ -92,13 +95,28 @@ class FeedRecoveryPolicy {
             FeedPhase.UNAVAILABLE -> {
                 if (previous.satisfied) return emptyList()
                 lastPathReload = nowMs
+                scheduledPathReload = nowMs + settleDelay
                 return listOf(Action(settleDelay))
             }
             FeedPhase.IDLE, FeedPhase.PAUSED -> return emptyList()
         }
         val last = lastPathReload
-        if (last != null && nowMs - last < debounce) return emptyList()
+        val scheduled = scheduledPathReload
+        if (scheduled != null && nowMs < scheduled) {
+            val target = maxOf(nowMs + settleDelay, scheduled)
+            if (last != null && last >= scheduled) lastPathReload = target
+            scheduledPathReload = target
+            return listOf(Action(target - nowMs))
+        }
+        // Too soon after the last reload: wait for the end of the 5 seconds, never forget the change.
+        if (last != null && nowMs - last < debounce) {
+            val target = maxOf(nowMs + settleDelay, last + debounce)
+            lastPathReload = target
+            scheduledPathReload = target
+            return listOf(Action(target - nowMs))
+        }
         lastPathReload = nowMs
+        scheduledPathReload = nowMs + settleDelay
         return listOf(Action(settleDelay))
     }
 
