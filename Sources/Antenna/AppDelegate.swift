@@ -689,8 +689,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     private func runSelfTest() {
         let seconds = options.selfTestSeconds ?? 30
-        // A file left by an earlier run must not count as this run's screenshot.
-        for path in SelfTestVerdict.screenshots(options) { try? FileManager.default.removeItem(atPath: path) }
+        // A file left by an earlier run must not count as this run's screenshot; unlink never removes a folder.
+        for path in SelfTestVerdict.screenshots(options) { unlink(path) }
         if options.batman {
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
                 guard let self, !self.finishingSelfTest else { return }
