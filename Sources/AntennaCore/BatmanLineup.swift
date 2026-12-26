@@ -147,4 +147,32 @@ public enum BatmanLineup {
         }
         return (slots, skipped)
     }
+
+    /// A later pass on a running wall: tiles keep what they show (`shown`), `overrides` win over that, and only the
+    /// tiles left empty get a channel: their own country first, then countries not yet on the wall.
+    public static func refill(count: Int, shown: [Int: String], overrides: [Int: String] = [:],
+                              isPlayable: (String) -> Bool, regionFor: (String) -> String? = { _ in nil },
+                              languageFor: (String) -> String? = { _ in nil }) -> (slots: [BatmanSlot], skipped: [String]) {
+        var ids: [Int: String] = [:]
+        for source in [overrides, shown] {
+            for (index, id) in source.sorted(by: { $0.key < $1.key }) where (0..<max(0, count)).contains(index) && ids[index] == nil
+                && !ids.values.contains(where: { sameChannel($0, id) }) { ids[index] = id }
+        }
+        var skipped: [String] = []
+        for index in 0..<max(0, count) where ids[index] == nil {
+            // On a wall that moved up at the opening, a tile's own country may already be on another tile (his picks do not count).
+            let home = regions[index % regions.count]
+            let homeShown = ids.contains { overrides[$0.key] != $0.value && regionFor($0.value) == home }
+            for entry in replacementEntries(region: homeShown ? "" : home, excluding: Array(ids.values)) {
+                if isPlayable(entry.id) { ids[index] = entry.id; break }
+                if !skipped.contains(entry.id) { skipped.append(entry.id) }
+            }
+        }
+        let slots = ids.sorted { $0.key < $1.key }.map { index, id in
+            let entry = defaultEntries.first { $0.id == id }
+            return BatmanSlot(index: index, id: id, region: regionFor(id) ?? entry?.region ?? "Custom",
+                              language: entry?.language ?? languageFor(id) ?? "", isOverride: overrides[index] == id)
+        }
+        return (slots, skipped)
+    }
 }

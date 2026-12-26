@@ -77,7 +77,7 @@ final class BatmanTileView: NSView, AVPlayerItemLegibleOutputPushDelegate {
     private var captionTask: Task<Void, Never>?
     private var startupWork: DispatchWorkItem?
     private var stallWork: DispatchWorkItem?
-    private var exhausted = false
+    private(set) var exhausted = false
     var onExhausted: ((Int) -> Void)?
     var onPlaying: ((Int, StreamSource) -> Void)?
     private var retryWork: DispatchWorkItem?

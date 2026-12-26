@@ -622,6 +622,137 @@ final class BatmanWallAppTests: XCTestCase {
         XCTAssertTrue(retriedAndPlayed, "picking the channel again did not reload and play: tile2=\(ctrl.tiles[2].channel?.id ?? "nil") unavailable=\(ctrl.tiles[2].unavailable)")
     }
 
+    // MARK: A new lineup while the wall is running
+
+    private func pick(_ channel: Channel, for index: Int, _ ctrl: BatmanController, _ qs: QuickSwitchController) {
+        ctrl.showQuickSwitch(for: index)
+        qs.onPick?(channel)
+        qs.close()
+    }
+
+    func testNewLineupGoesOnReplacingATileThatGaveUp() async throws {
+        let hls = try await ControllableHLS.start(copying: server)
+        ctrlServer = hls
+        Offscreen.size = CGSize(width: 600, height: 400) // 4 tiles: US, MX, BR, UK
+        let spare = "MilenioTelevision.mx@SD"
+        let custom = testChannel("CustomNews.xx@SD", hls.url("custom"))
+        hls.holdMedia(["ImagenTV.mx@SD"])
+        let channels = defaultCatalog(extra: [custom]) { [$0 == spare ? self.server.url($0) : hls.url($0)] }
+        let (_, ctrl, qs) = makeController(channels: channels, useFakeClock: true)
+        ctrl.enter()
+        let ready = await waitUntil(15) {
+            ctrl.tiles.count == 4 && [0, 2, 3].allSatisfy { ctrl.tiles[$0].isPlaying } && hls.requestedMedia("ImagenTV.mx@SD")
+        }
+        XCTAssertTrue(ready)
+
+        // Tile 1 gives up; the check of its spare gets no answer while he picks a channel for tile 0.
+        server.setHang(spare, true)
+        let asked = server.playlistRequests(spare)
+        sandbox.clock.advance(by: BatmanTileView.channelStartTimeout)
+        let looking = await waitUntil(3) { self.server.playlistRequests(spare) > asked }
+        XCTAssertTrue(looking)
+        XCTAssertEqual(ctrl.tiles[1].channel?.id, "ImagenTV.mx@SD")
+        XCTAssertFalse(ctrl.tiles[1].unavailable)
+        server.setHang(spare, false)
+        pick(custom, for: 0, ctrl, qs)
+
+        let replaced = await waitUntil(10) { ctrl.tiles[1].channel?.id == spare && ctrl.tiles[1].isPlaying }
+        XCTAssertTrue(replaced, "tile 1 stayed black: \(ctrl.tiles[1].channel?.id ?? "nil") unavailable=\(ctrl.tiles[1].unavailable)")
+    }
+
+    func testPickingAChannelTheAppPutOnAnotherTileKeepsThePick() async throws {
+        let hls = try await ControllableHLS.start(copying: server)
+        ctrlServer = hls
+        Offscreen.size = CGSize(width: 600, height: 400) // 4 tiles: US, MX, BR, UK
+        let (model, ctrl, qs) = makeController(channels: defaultCatalog { [hls.url($0)] }, useFakeClock: true)
+        ctrl.enter()
+        let ready = await waitUntil(10) { ctrl.tiles.count == 4 && ctrl.tiles.allSatisfy { $0.channel != nil } }
+        XCTAssertTrue(ready)
+        hls.setHTTPError("MilenioTelevision.mx@SD", code: 404)
+        ctrl.tiles[1].onExhausted?(1)
+        let replaced = await waitUntil(10) { ctrl.tiles[1].channel?.id == "France24.fr@English" }
+        XCTAssertTrue(replaced, "tile 1 shows \(ctrl.tiles[1].channel?.id ?? "nil")")
+
+        pick(try XCTUnwrap(model.channel(id: "France24.fr@English")), for: 3, ctrl, qs)
+        let settled = await waitUntil(10) { ctrl.tiles[1].channel?.id != "France24.fr@English" || ctrl.tiles[3].channel?.id != "France24.fr@English" }
+        XCTAssertTrue(settled)
+        XCTAssertEqual(ctrl.tiles[3].channel?.id, "France24.fr@English", "his pick must stay on its tile")
+        XCTAssertNotNil(ctrl.tiles[1].channel)
+        XCTAssertNotEqual(ctrl.tiles[1].channel?.id, "France24.fr@English")
+        XCTAssertEqual(ctrl.tiles[0].channel?.id, "CNNInternational.us@NorthAmerica")
+        XCTAssertEqual(ctrl.tiles[2].channel?.id, "RecordNews.br@SD")
+    }
+
+    func testOneChannelWithSilentAddressesDoesNotHoldUpTheWall() async throws {
+        Offscreen.size = CGSize(width: 600, height: 400) // 4 tiles: US, MX, BR, UK
+        let silent = (0..<5).map { "silent\($0)" }
+        (silent + ["slowhost"]).forEach { server.setHang($0, true) }
+        let channels = defaultCatalog { id in
+            switch id {
+            case "CBSNews247.us@SD": return silent.map { self.server.url($0) }
+            case "ImagenTV.mx@SD":
+                // The same server under another host name.
+                var other = URLComponents(url: self.server.url("otherhost"), resolvingAgainstBaseURL: false)!
+                other.host = "localhost"
+                return [self.server.url("slowhost"), other.url!]
+            default: return [self.server.url(id)]
+            }
+        }
+        let (_, ctrl, _) = makeController(channels: channels, useFakeClock: true)
+        ctrl.enter()
+        let asked = await waitUntil(3) { self.server.playlistRequests("silent0") == 1 && self.server.playlistRequests("otherhost") > 0 }
+        XCTAssertTrue(asked, "addresses on another host are asked side by side")
+        XCTAssertEqual(server.playlistRequests("silent1"), 0, "one request at a time to the same host")
+        let others = BatmanLineup.defaultEntries.map(\.id).filter { !["CBSNews247.us@SD", "ImagenTV.mx@SD"].contains($0) }
+        let onlyOneLeft = await waitUntil(5) {
+            others.allSatisfy { self.server.playlistRequests($0) > 0 } && self.sandbox.clock.pending == 1
+        }
+        XCTAssertTrue(onlyOneLeft, "every other channel is answered, only the limit of the silent one still runs")
+        sandbox.clock.advance(by: 5)
+        let opened = await waitUntil(8) { ctrl.tiles.count == 4 && ctrl.tiles.allSatisfy { $0.channel != nil } }
+        XCTAssertTrue(opened, "the wall is still black after the 5 s limit of one channel")
+        XCTAssertEqual(ctrl.tiles.map { $0.channel?.id ?? "" },
+                       ["CNNInternational.us@NorthAmerica", "ImagenTV.mx@SD", "RecordNews.br@SD", "BBCNews.uk@NorthAmerica"])
+    }
+
+    func testSwapKeepsTheOtherTilesWhenASkippedCountryAnswersLater() async throws {
+        Offscreen.size = CGSize(width: 600, height: 400) // 4 tiles
+        let mexico = ["ImagenTV.mx@SD", "MilenioTelevision.mx@SD"]
+        mexico.forEach { server.setDrop($0, true) }
+        let custom = testChannel("CustomNews.xx@SD", server.url("custom"))
+        let (model, ctrl, qs) = makeController(channels: defaultCatalog(extra: [custom]), useFakeClock: true)
+        ctrl.enter()
+        let ready = await waitUntil(10) { ctrl.tiles.count == 4 && ctrl.tiles.allSatisfy { $0.player.currentItem != nil } }
+        XCTAssertTrue(ready)
+        let shown = ["RecordNews.br@SD", "BBCNews.uk@NorthAmerica", "France24.fr@English"]
+        XCTAssertEqual(ctrl.tiles.dropFirst().map { $0.channel?.id ?? "" }, shown)
+        let items = ctrl.tiles.map { $0.player.currentItem }
+
+        mexico.forEach { server.setDrop($0, false) }
+        let before = server.playlistRequests("ImagenTV.mx@SD")
+        pick(custom, for: 0, ctrl, qs)
+        let askedAgain = await waitUntil(10) { self.server.playlistRequests("ImagenTV.mx@SD") > before }
+        XCTAssertTrue(askedAgain)
+        _ = await waitUntil(2) { ctrl.tiles[1].channel?.id != shown[0] }
+        XCTAssertEqual(ctrl.tiles.map { $0.channel?.id ?? "" }, [custom.id] + shown, "swapping tile 0 must not move the others")
+        for index in 1..<4 { XCTAssertTrue(ctrl.tiles[index].player.currentItem === items[index], "tile \(index) loaded again") }
+
+        // His pick still wins over a tile that shows the same channel; only that tile gets another one.
+        pick(try XCTUnwrap(model.channel(id: "RecordNews.br@SD")), for: 3, ctrl, qs)
+        let filled = await waitUntil(10) { ctrl.tiles[1].channel?.id == "ImagenTV.mx@SD" }
+        XCTAssertTrue(filled)
+        XCTAssertEqual(ctrl.tiles.map { $0.channel?.id ?? "" }, [custom.id, "ImagenTV.mx@SD", shown[1], "RecordNews.br@SD"])
+
+        // Reset Lineup still brings the built-in order back, also when he picks a channel before it is done.
+        let reset = try XCTUnwrap(ctrl.tiles[0].contextMenu?().item(withTitle: "Reset Lineup"))
+        _ = (reset.target as AnyObject?)?.perform(try XCTUnwrap(reset.action), with: reset)
+        pick(custom, for: 0, ctrl, qs)
+        let standard = await waitUntil(10) {
+            ctrl.tiles.map { $0.channel?.id ?? "" } == [custom.id, "ImagenTV.mx@SD", "RecordNews.br@SD", "BBCNews.uk@NorthAmerica"]
+        }
+        XCTAssertTrue(standard)
+    }
+
     // MARK: Leaving the wall and menu shortcuts on it
 
     func testLeavingTheWallAlwaysStartsTheCurrentChannelAgain() async throws {

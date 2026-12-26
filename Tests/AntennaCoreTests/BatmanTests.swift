@@ -26,6 +26,26 @@ final class BatmanTests: XCTestCase {
             excluding: BatmanLineup.defaultEntries.map(\.id)).isEmpty)
     }
 
+    func testRefillKeepsShownTilesAndFillsOnlyEmptyOnes() {
+        // Mexico was skipped at the opening, so everything after it moved up one tile.
+        let shown = [0: "CNNInternational.us@NorthAmerica", 1: "RecordNews.br@SD", 2: "BBCNews.uk@NorthAmerica", 3: "France24.fr@English"]
+        func ids(_ count: Int, _ shown: [Int: String], _ overrides: [Int: String] = [:], dead: Set<String> = []) -> [String] {
+            BatmanLineup.refill(count: count, shown: shown, overrides: overrides, isPlayable: { !dead.contains($0) },
+                                regionFor: { id in BatmanLineup.defaultEntries.first { $0.id == id }?.region }).slots.map(\.id)
+        }
+        XCTAssertEqual(ids(4, shown, dead: Set(shown.values)), (0..<4).map { shown[$0]! })
+        XCTAssertEqual(ids(4, shown, [0: "Custom.xx@SD"]), ["Custom.xx@SD"] + (1..<4).map { shown[$0]! })
+        // His pick was on tile 1: only that tile changes, and its own country comes first.
+        XCTAssertEqual(ids(4, shown, [3: "RecordNews.br@SD"]), [shown[0]!, "ImagenTV.mx@SD", shown[2]!, "RecordNews.br@SD"])
+        // Tile 2's own country already sits on tile 1: the missing country, not a second Brazilian or British channel.
+        XCTAssertEqual(ids(4, shown.filter { $0.key != 2 })[2], "ImagenTV.mx@SD")
+        // Mexico stays silent and three tiles are empty: one tile per country, no second British channel.
+        XCTAssertEqual(ids(4, [0: shown[0]!], dead: ["ImagenTV.mx@SD", "MilenioTelevision.mx@SD"]), (0..<4).map { shown[$0]! })
+        // A larger wall fills the new tiles only.
+        XCTAssertEqual(Array(ids(6, shown).prefix(4)), (0..<4).map { shown[$0]! })
+        XCTAssertEqual(ids(6, shown).count, 6)
+    }
+
     func testGrids() {
         for (width, height, columns, rows) in [(1800, 1169, 4, 5), (2220, 1386, 5, 5), (1512, 982, 3, 3), (3840, 2160, 5, 5)] {
             let size = CGSize(width: width, height: height)
