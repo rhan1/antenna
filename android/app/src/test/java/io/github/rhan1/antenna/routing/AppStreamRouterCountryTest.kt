@@ -51,6 +51,7 @@ class AppStreamRouterCountryTest {
     private val vpn = NetworkPathSnapshot(true, listOf("wifi", "vpn"))
     private var country = "US"
     private var requests = 0
+    private var connected: Any? = "home"
     private var beforeReply: () -> Unit = {}
 
     private fun withRouting(check: (AntennaViewModel) -> Unit) {
@@ -69,6 +70,7 @@ class AppStreamRouterCountryTest {
         val network = object : NetworkMonitor {
             override fun start(onChange: (NetworkPathSnapshot) -> Unit) { pathChanged = onChange }
             override fun stop() { pathChanged = {} }
+            override val connection get() = connected
         }
         Dispatchers.setMain(StandardTestDispatcher(clock))
         val model = AntennaViewModel(app, network, engine.parts) {
@@ -102,6 +104,22 @@ class AppStreamRouterCountryTest {
         lookups.runCurrent()
         assertEquals(Route.Direct, model.router.decide(usChannel, blocked, null).route)
         assertEquals(3, requests)
+    }
+
+    // RB-13
+    @Test fun aReportWithoutAChangeKeepsTheCountry() = withRouting { model ->
+        repeat(20) { pathChanged(vpn.copy()) }
+        assertEquals("the country is still known", Route.Direct, model.router.decide(usChannel, blocked, null).route)
+        lookups.runCurrent()
+        assertEquals("a new signal strength asks for no new lookup", 1, requests)
+
+        connected = "another server of the same VPN"
+        country = "GB"
+        pathChanged(vpn.copy())
+        assertEquals("another network of the same kind is a change", Route.ViaProxy("US"), model.router.decide(usChannel, blocked, null).route)
+        pathChanged(vpn.copy())
+        lookups.runCurrent()
+        assertEquals("a report without a change does not stop the running lookup", 2, requests)
     }
 
     @Test fun aReplyFromTheOldNetworkCannotRestoreItsCountry() {

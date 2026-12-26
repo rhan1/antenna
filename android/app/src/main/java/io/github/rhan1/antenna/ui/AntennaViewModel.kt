@@ -151,8 +151,12 @@ class AntennaViewModel @JvmOverloads constructor(application: Application, priva
     fun start() {
         if (released) return
         started = true
+        var lastPath: Any? = null
         networkMonitor.start { snapshot ->
-            router.forgetCountry()
+            // Android also reports a new signal strength; only another network can mean another country.
+            val path = snapshot to networkMonitor.connection
+            if (lastPath != null && lastPath != path) router.forgetCountry()
+            lastPath = path
             if (started && !released && !wallOpen) perform(recovery.pathChanged(snapshot, parts.now()))
         }
         val previous = mutableCurrent.value
