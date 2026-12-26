@@ -39,14 +39,21 @@ class PopularityCatalog(val rows: List<Row> = emptyList()) {
         }
     }
 }
-class GuideMap(val rows: List<Row> = emptyList()) {
+class GuideMap(val rows: List<Row> = emptyList(), /** Addresses that came with the list; they win over the built-in ones. */ val addresses: Map<String, String> = emptyMap()) {
     @Serializable data class Row(val iptvChannel: String, val feed: String? = null, val source: String, val sourceChannel: String)
     private val byChannel = rows.groupBy { it.iptvChannel }
     fun matchingRows(channel: Channel): List<Row> = byChannel[channel.iptvChannelId].orEmpty().filter { it.feed == null || it.feed == feedID(channel) }
     fun hasMatch(channel: Channel): Boolean = matchingRows(channel).isNotEmpty()
     companion object {
         fun feedID(channel: Channel): String? { val key = if (channel.isSeed) Seed.catalogKey(channel.id) ?: channel.id else channel.id; return key.substringAfter('@', "").ifEmpty { null } }
-        fun parse(data: String) = GuideMap(Json { ignoreUnknownKeys = true }.decodeFromString<List<Row>>(data))
+        @Serializable private data class ListFile(val generated: String, val sources: Map<String, String>, val guides: List<Row>)
+        fun parse(data: String): GuideMap {
+            val json = Json { ignoreUnknownKeys = true }
+            // Lists without a date are a plain array of guides.
+            if (data.trimStart().startsWith("[")) return GuideMap(json.decodeFromString<List<Row>>(data))
+            val file = json.decodeFromString<ListFile>(data)
+            return GuideMap(file.guides, file.sources.filterValues(GuideListUpdate::isKnownSite))
+        }
     }
 }
 data class PopularityContext(val favorites: List<String> = emptyList(), val watched: Map<String, PopularityWatchRecord> = emptyMap(), val popular: PopularityCatalog = PopularityCatalog(), val guideChannelIDs: Set<String> = emptySet(), val unavailableChannelIDs: Set<String> = emptySet(), val nowMillis: Long = System.currentTimeMillis())

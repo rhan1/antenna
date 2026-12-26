@@ -187,6 +187,7 @@ File paths below are relative to your user Library folder.
 | Channel catalog cache (refreshed at most once every 24 h, in the background) | `Application Support/Antenna/catalog.json` (or `catalog-mpv.json` when the app is built with mpv) |
 | Channel logos (loaded lazily) | `Application Support/Antenna/Logos/` |
 | Channel directory details (regions, languages, networks…; refreshed at most once every 24 h) | `Application Support/Antenna/directory.json` |
+| The newest weekly guide list, once there is one newer than the app's own | `Application Support/Antenna/guide-map.json` |
 | Program guide files (on demand, at most once every 6 h per file; 200 MB LRU cap) | `Application Support/Antenna/Guide/` |
 | Region provider, mode, per-channel overrides, proxy hosts, and command settings | `Application Support/Antenna/region-settings.json` (contains no proxy credentials) |
 | NordVPN’s country list (refreshed after 7 days) | `Application Support/Antenna/nord-countries.json` |
@@ -196,7 +197,7 @@ File paths below are relative to your user Library folder.
 
 With no network the app works from the cached catalog, or from the five built-in Bloomberg channels.
 
-Network use is limited to: the iptv-org API (`https://iptv-org.github.io/api/*.json`), channel logo URLs, the stream URLs you play, background availability GETs to catalog stream URLs, public-country checks at ipinfo.io when routing is configured, NordVPN’s public server directory when that provider is selected, the configured proxy for the selected TV stream, public XMLTV schedule files on i.mjh.nz and open-epg.com (each at most once per 6 hours), and local TV discovery and connections to the TV you choose when casting. The channel-to-guide mappings ship in `Resources/guide-map.json`; developers regenerate them with `python3 scripts/build-guide-map.py` (see `--help`). The app downloads a guide file only for a visible or playing channel.
+Network use is limited to: the iptv-org API (`https://iptv-org.github.io/api/*.json`), channel logo URLs, the stream URLs you play, background availability GETs to catalog stream URLs, public-country checks at ipinfo.io when routing is configured, NordVPN’s public server directory when that provider is selected, the configured proxy for the selected TV stream, public XMLTV schedule files on i.mjh.nz and open-epg.com (each at most once per 6 hours), and local TV discovery and connections to the TV you choose when casting. The list of which channel uses which listing ships in `Resources/guide-map.json`. GitHub rebuilds it every Monday (`.github/workflows/guide-list.yml`, `scripts/build-guide-map.py`) and refuses a list that looks worse than the last one; both apps ask this repository for a newer one at most once a day and use it from their next start. The app downloads a guide file only for a visible or playing channel.
 
 ## Swap the icon
 

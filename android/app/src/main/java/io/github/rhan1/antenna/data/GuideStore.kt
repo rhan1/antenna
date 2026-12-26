@@ -29,13 +29,16 @@ class GuideStore internal constructor(
     private val now: () -> Long = System::currentTimeMillis,
     private val wantedChannels: (String) -> Set<String>? = { null },
     private val maxMemorySources: Int = MAX_MEMORY_SOURCES,
+    /** The address the list of guides gives for a source; without one the built-in address counts. */
+    private val address: (String) -> String? = { null },
 ) {
     constructor(
         context: Context,
         client: OkHttpClient = Http.client,
         online: () -> Boolean = { true },
         wantedChannels: (String) -> Set<String>? = { null },
-    ) : this(context.filesDir, client, online, wantedChannels = wantedChannels)
+        address: (String) -> String? = { null },
+    ) : this(context.filesDir, client, online, wantedChannels = wantedChannels, address = address)
     private val directory = File(filesDir, "guides").apply { mkdirs() }
     private val resolver = GuideDirectoryResolver({
         val response = client.newCall(Request.Builder().url("https://iptv-org.github.io/api/guides.json").build()).execute()
@@ -52,7 +55,7 @@ class GuideStore internal constructor(
     private val refreshing = ConcurrentHashMap<String, Map<String, List<GuideProgram>>>()
     private val locks = ConcurrentHashMap<String, Mutex>()
     suspend fun programs(code: String, channel: String): List<GuideProgram> {
-        val descriptor = GuideSources.source(code) ?: return emptyList()
+        val listing = address(code) ?: GuideSources.source(code)?.url ?: return emptyList()
         if (!code.matches(Regex("[A-Za-z0-9_-]+"))) return emptyList()
         return locks.getOrPut(code) { Mutex() }.withLock {
             refreshing[code]?.let { return@withLock it[channel].orEmpty() }
@@ -88,12 +91,12 @@ class GuideStore internal constructor(
                             return parseFile(tmp, wanted).also { check(it.isNotEmpty()) }
                         }
                         val revision = resolver.revision
-                        val resolved = resolver.resolve(descriptor.url)
+                        val resolved = resolver.resolve(listing)
                         val parsed = try {
                             download(resolved)
                         } catch (e: Exception) {
-                            if (e is CancellationException || resolved == descriptor.url || !online()) throw e
-                            val updated = resolver.resolve(descriptor.url, refreshIfRevision = revision)
+                            if (e is CancellationException || resolved == listing || !online()) throw e
+                            val updated = resolver.resolve(listing, refreshIfRevision = revision)
                             if (updated == resolved) throw e
                             download(updated)
                         }

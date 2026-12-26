@@ -10,6 +10,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
+import okhttp3.Request
 
 data class FilterOption(val name: String, val code: String, val count: Int)
 class AntennaRepository(context: Context, online: () -> Boolean = { true }) {
@@ -17,8 +18,11 @@ class AntennaRepository(context: Context, online: () -> Boolean = { true }) {
     val prefs = AppPrefs(appContext)
     val availability = AvailabilityStore(appContext.filesDir, online = online)
     private val store = CatalogStore(appContext)
-    private val guides = GuideStore(appContext, online = online, wantedChannels = { code -> wantedBySource[code] })
-    private var guideMap = GuideMap()
+    private val guides = GuideStore(appContext, online = online, wantedChannels = { code -> wantedBySource[code] }, address = { code -> guideMap.addresses[code] })
+    private val guideList = GuideListUpdate(appContext.filesDir, { appContext.assets.open("guide-map.json") }) { url ->
+        Http.client.newCall(Request.Builder().url(url).build()).execute().use { check(it.isSuccessful); it.body.string() }
+    }
+    @Volatile private var guideMap = GuideMap()
     @Volatile private var wantedBySource: Map<String, Set<String>> = emptyMap()
     private var popular = PopularityCatalog()
     private val mutableCatalog = MutableStateFlow(Catalog(Seed.channels))
@@ -46,7 +50,7 @@ class AntennaRepository(context: Context, online: () -> Boolean = { true }) {
         // Seed rows are already published; allow playback before any disk or network work.
         try {
             withContext(Dispatchers.IO) {
-                guideMap = runCatching { GuideMap.parse(appContext.assets.open("guide-map.json").bufferedReader().use { it.readText() }) }.getOrDefault(GuideMap())
+                guideMap = runCatching { guideList.load() }.getOrDefault(GuideMap())
                 wantedBySource = guideMap.rows.groupBy({ it.source }, { it.sourceChannel }).mapValues { it.value.toSet() }
                 popular = runCatching { PopularityCatalog.parse(appContext.assets.open("popular.json").bufferedReader().use { it.readText() }) }.getOrDefault(PopularityCatalog())
             }
@@ -66,6 +70,7 @@ class AntennaRepository(context: Context, online: () -> Boolean = { true }) {
                 catch (_: Exception) { AntennaLog.event("catalog refresh failed") }
             }
         } finally { mutableLoading.value = false }
+        if (withContext(Dispatchers.IO) { guideList.refresh() }) AntennaLog.event("guide list saved for the next start")
     }
     fun hasGuide(channel: Channel): Boolean = guideMap.hasMatch(channel)
     suspend fun programs(channel: Channel, fromMillis: Long, toMillis: Long): List<GuideProgram> {

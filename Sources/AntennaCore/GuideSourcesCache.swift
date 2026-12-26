@@ -315,7 +315,7 @@ public actor GuideSourcesStore {
             map: loaded,
             fetcher: fetcher,
             maxCacheBytes: maxCacheBytes,
-            urlResolver: urlResolver,
+            urlResolver: { [addresses = loaded.addresses] in addresses[$0] ?? urlResolver($0) },
             now: now
         )
     }

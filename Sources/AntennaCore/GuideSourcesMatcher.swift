@@ -70,17 +70,19 @@ public struct GuideSourceMapRow: Codable, Hashable, Sendable {
 /// Extended guide map retaining each row's match method and supporting on-demand source lookup.
 public struct GuideSourceMap: Codable, Hashable, Sendable {
     public let rows: [GuideSourceMapRow]
+    /// Addresses that came with the list; they win over the built-in ones, which can be older.
+    public let addresses: [String: URL]
     private let rowsByChannel: [String: [GuideSourceMapRow]]
 
-    public init(rows: [GuideSourceMapRow] = []) {
+    public init(rows: [GuideSourceMapRow] = [], addresses: [String: URL] = [:]) {
         self.rows = rows
+        self.addresses = addresses
         self.rowsByChannel = Dictionary(grouping: rows, by: \.iptvChannel)
     }
 
     public init(from decoder: Decoder) throws {
-        let container = try decoder.singleValueContainer()
-        let decoded = try container.decode([GuideSourceMapRow].self)
-        self.init(rows: decoded)
+        let file = try GuideListFile<GuideSourceMapRow>(from: decoder)
+        self.init(rows: file.guides, addresses: file.sources.compactMapValues(GuideListUpdate.address))
     }
 
     public func encode(to encoder: Encoder) throws {

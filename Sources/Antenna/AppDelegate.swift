@@ -105,7 +105,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         directoryStore = DirectoryStore(cacheDirectory: dataDir, fetcher: fetcher)
         // One program guide store (G2) shared by the guide window and the hover bar's now/next.
         let guideFolder = GuideDirectoryResolver(folderFile: dataDir.appendingPathComponent("Guide/folder"))
-        guideStore = GuideModel.guideMapURL().map { GuideSourcesStore(cacheDirectory: dataDir, mapURL: $0, fetcher: HTTPGuideFetcher(resolver: guideFolder)) }
+        let guideList = GuideModel.guideMapURL().map { GuideListUpdate(builtIn: $0, directory: dataDir) }
+        // Self-tests use the built-in list and fetch no other.
+        guideStore = (options.isSelfTest ? GuideModel.guideMapURL() : guideList?.newest).map { GuideSourcesStore(cacheDirectory: dataDir, mapURL: $0, fetcher: HTTPGuideFetcher(resolver: guideFolder)) }
         // The guide store is the only schedule source: it downloads each source file at most once per 6 h and shares it with the grid.
         let schedule = ScheduleService(providers: guideStore.map { [GuideSourcesScheduleProvider(store: $0)] } ?? [])
         let prefs = Preferences(defaults: defaults)
@@ -167,6 +169,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         } else {
             model.casting.discover()
             model.refreshCatalogIfNeeded()
+            if let guideList { Task.detached(priority: .utility) { await guideList.refresh() } }
             if !options.offscreen { NSApp.activate() }
         }
     }

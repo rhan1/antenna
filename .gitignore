@@ -4,3 +4,4 @@ build/
 *.xcuserstate
 .DS_Store
 .swarm/
+__pycache__/

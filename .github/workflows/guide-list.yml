@@ -1,0 +1,30 @@
+# Rebuilds Resources/guide-map.json (which channel uses which TV listing) every week. The apps fetch the file from here.
+# A list that looks worse than the last one is not published; the run then fails and the old list stays.
+name: Guide list
+on:
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: guide-list
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: python3 Tests/guide_list_test.py
+      - run: >
+          python3 scripts/build-guide-map.py --refresh --cache-dir "$RUNNER_TEMP/guides" --report "$RUNNER_TEMP/report.json"
+          --previous Resources/guide-map.json --output Resources/guide-map.json
+      - run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Resources/guide-map.json
+          git commit -m "Weekly guide list"
+          git pull --rebase
+          git push

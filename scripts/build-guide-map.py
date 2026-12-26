@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Build Resources/guide-map.json from verified free public XMLTV hosts.
 
-Developer tool (stdlib Python 3 only; never run at app runtime).
+Stdlib Python 3 only; never run by the apps. GitHub runs it every week (.github/workflows/guide-list.yml).
 
 Enumerates:
   - Every provider folder and country file on https://i.mjh.nz/
-  - Every country file listed by https://www.open-epg.com/app/epgfetch.php
+  - Every country file listed on https://www.open-epg.com/app/guides.php
 
 Matches against the live iptv-org public catalog using Antenna's exact listing rules:
   1. Keeps the 18 hand-verified mappings ("method": "verified"), which always win conflicts.
@@ -24,6 +24,7 @@ import argparse
 import collections
 import concurrent.futures
 import gzip
+import html
 import json
 import random
 import re
@@ -39,7 +40,7 @@ from typing import Any
 USER_AGENT = "AntennaGuideBuilder/1.0"
 IPTV_API_BASE = "https://iptv-org.github.io/api"
 IMJH_BASE = "https://i.mjh.nz"
-OPEN_EPG_INDEX_URL = "https://www.open-epg.com/app/epgfetch.php"
+OPEN_EPG_INDEX_URL = "https://www.open-epg.com/app/guides.php"
 
 # Legacy source codes kept verbatim for backward compatibility with existing verified rows.
 LEGACY_URL_TO_CODE = {
@@ -411,10 +412,16 @@ def discover_openepg_sources(
     country_name_to_code: dict[str, str],
     refresh: bool,
 ) -> list[dict[str, Any]]:
-    raw = fetch_cached(OPEN_EPG_INDEX_URL, cache_dir / "openepg_fetch.json", refresh=refresh)
+    raw = fetch_cached(OPEN_EPG_INDEX_URL, cache_dir / "openepg_guides.html", refresh=refresh)
     if raw is None:
         raise RuntimeError(f"Failed to download {OPEN_EPG_INDEX_URL}")
-    entries = json.loads(raw)
+    # One <article> for each file: the country as its heading, the address on its copy button.
+    entries = [
+        {"cou": html.unescape(cou), "url": url}
+        for cou, url in re.findall(r'<article class="guide-row".*?<h3>(.*?)</h3>.*?data-copy="([^"]+)"', raw.decode("utf-8", "replace"), re.S)
+    ]
+    if len(entries) < 50:
+        raise RuntimeError(f"Only {len(entries)} listings found on {OPEN_EPG_INDEX_URL}: did the page change?")
 
     sources: list[dict[str, Any]] = []
     for entry in entries:
@@ -782,10 +789,43 @@ def emit_swift_sources_file(sources: list[dict[str, Any]], output_path: Path) ->
     output_path.write_text("\n".join(lines), encoding="utf-8")
 
 
-def write_mapping(rows: list[dict[str, Any]], output: Path) -> None:
+def read_mapping(path: Path) -> dict[str, Any]:
+    data = json.loads(path.read_text(encoding="utf-8"))
+    return data if isinstance(data, dict) else {"generated": "", "sources": {}, "guides": data}
+
+
+def kept(before: list[dict[str, Any]], rows: list[dict[str, Any]], scanned: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Earlier guides of channels that would go without one only because nothing was on, or a file was out, at this very moment."""
+    covered = {(r["iptvChannel"], r["feed"]) for r in rows}
+    listed = {s["source"]["code"]: {ch["sourceChannel"] for ch in s["channels"] if ch["programCount"]} if s["ok"] else None for s in scanned}
+    def stays(row: dict[str, Any]) -> bool:
+        if (row["iptvChannel"], row["feed"]) in covered or (row["iptvChannel"], None) in covered or row["source"] not in listed:
+            return False
+        there = listed[row["source"]]
+        return there is None or row["sourceChannel"] in there
+    return [row for row in before if stays(row)]
+
+
+def problems(new: dict[str, Any], old: dict[str, Any]) -> list[str]:
+    """What speaks against giving the new list to every app; an empty list means it is good."""
+    found = []
+    rows, before = new["guides"], old["guides"]
+    if len(rows) < len(before) * 0.85:
+        found.append(f"only {len(rows)} guides, {len(before)} before")
+    def verified(data: list[dict[str, Any]]) -> set[tuple]:
+        return {(r["iptvChannel"], r["feed"], r["source"], r["sourceChannel"]) for r in data if r["method"] == "verified"}
+    if missing := verified(before) - verified(rows):
+        found.append(f"hand-checked guides missing: {sorted(map(str, missing))}")
+    if unknown := {r["source"] for r in rows} - set(new["sources"]):
+        found.append(f"sources without an address: {sorted(unknown)}")
+    return found
+
+
+def write_mapping(rows: list[dict[str, Any]], sources: dict[str, str], generated: str, output: Path) -> None:
     # Escape identifier characters without changing the decoded channel IDs.
     # No stream addresses or display labels belong in the mapping resource.
-    text = json.dumps(rows, indent=2, ensure_ascii=False)
+    # The date comes first: the apps read only the beginning of the file to see which list is newer.
+    text = json.dumps({"generated": generated, "sources": sources, "guides": rows}, indent=1, ensure_ascii=False)
     text = re.sub(r"(?i)plus", lambda m: "\\u%04x" % ord(m[0][0]) + m[0][1:], text)
     output.write_text(text.replace("+", "\\u002b") + "\n", encoding="utf-8")
 
@@ -795,19 +835,21 @@ def main() -> int:
     parser.add_argument("--cache-dir", type=Path, default=Path("/tmp/antenna-v3-k2"), help="Cache directory for downloaded API/XMLTV files.")
     parser.add_argument("--output", type=Path, default=Path("Resources/guide-map.json"), help="Output path for guide-map.json.")
     parser.add_argument("--report", type=Path, default=Path("/tmp/antenna-v3-k2/build-report.json"), help="Output path for JSON diagnostics report.")
-    parser.add_argument("--emit-swift-sources", type=Path, default=Path("Sources/AntennaCore/GuideSources.swift"), help="Output path for the runtime source registry.")
+    parser.add_argument("--emit-swift-sources", type=Path, default=None, help="Also write the built-in source registry (Sources/AntennaCore/GuideSources.swift).")
+    parser.add_argument("--previous", type=Path, help="The list so far: guides that still exist are kept, and nothing is written (exit 1) when the new list looks worse.")
     parser.add_argument("--refresh", action="store_true", help="Re-download API and XMLTV feeds instead of reusing cached files.")
     parser.add_argument("--workers", type=int, default=6, help="Parallel worker processes for XMLTV scanning.")
     parser.add_argument("--as-of", type=float, help="UTC Unix timestamp for reproducible current-program checks.")
     parser.add_argument("--normalize-existing", action="store_true", help="Regenerate existing ID mappings without fetching or changing coverage.")
     args = parser.parse_args()
     if args.normalize_existing:
-        rows = json.loads(args.output.read_text())
+        current = read_mapping(args.output)
+        rows = current["guides"]
         for row in rows:
             row_keys = {"iptvChannel", "feed", "source", "sourceChannel", "method"}
             for key in set(row) - row_keys:
                 del row[key]
-        write_mapping(rows, args.output)
+        write_mapping(rows, current["sources"], current["generated"], args.output)
         print(f"Regenerated {len(rows)} existing ID mappings")
         return 0
 
@@ -837,8 +879,23 @@ def main() -> int:
     if len({s["code"] for s in all_sources}) != len(all_sources):
         raise ValueError("duplicate source code")
 
+    previous = read_mapping(args.previous) if args.previous else None
+    if previous:
+        carried = kept(previous["guides"], rows, scanned)
+        rows += carried
+        print(f"Kept from the previous list: {len(carried)}", flush=True)
+    used = {row["source"] for row in rows}
+    addresses = {
+        s["code"]: f"{IPTV_API_BASE}/guides.json#directory-{s['file']}" if s.get("catalogDirectory") else s["url"]
+        for s in sorted(all_sources, key=lambda s: s["code"]) if s["code"] in used
+    }
+    generated = datetime.fromtimestamp(now_ts, timezone.utc).strftime("%Y-%m-%dT%H:%MZ")
+    if previous:
+        if found := problems({"sources": addresses, "guides": rows}, previous):
+            print("NOT WRITTEN: " + "; ".join(found), flush=True)
+            return 1
     args.output.parent.mkdir(parents=True, exist_ok=True)
-    write_mapping(rows, args.output)
+    write_mapping(rows, addresses, generated, args.output)
     print(f"Wrote {args.output} ({len(rows)} rows, {args.output.stat().st_size} bytes)", flush=True)
 
     if args.emit_swift_sources:

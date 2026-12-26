@@ -42,9 +42,7 @@ public struct GuideMap: Codable, Hashable, Sendable {
     }
 
     public init(from decoder: Decoder) throws {
-        let container = try decoder.singleValueContainer()
-        let decoded = try container.decode([Row].self)
-        self.init(rows: decoded)
+        self.init(rows: try GuideListFile<Row>(from: decoder).guides)
     }
 
     public func encode(to encoder: Encoder) throws {
