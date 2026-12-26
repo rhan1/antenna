@@ -22,6 +22,14 @@ private actor AppAvailabilityFetcher: AvailabilityFetcher {
     }
 }
 
+/// Reports from the caller's thread without waiting, as the system's monitor does.
+private final class HandlerPath: NetworkPathMonitoring, @unchecked Sendable {
+    private var handler: (@Sendable (NetworkPathSnapshot) -> Void)?
+    func start(_ handler: @escaping @Sendable (NetworkPathSnapshot) -> Void) { self.handler = handler }
+    func stop() { handler = nil }
+    func report(_ snapshot: NetworkPathSnapshot) { handler?(snapshot) }
+}
+
 /// Real AppModel + PlayerController + AvailabilityStore checks for availability lifecycle rules.
 @MainActor
 final class AvailabilityAppTests: XCTestCase {
@@ -69,6 +77,33 @@ final class AvailabilityAppTests: XCTestCase {
             XCTAssertFalse(model.isChannelUnavailable(channel), "\(channel.id) hidden in AppModel")
         }
         XCTAssertEqual(model.visibleChannels(channels).map(\.id), channels.map(\.id))
+    }
+
+    // RA-8
+    func testQuickOffAndOnNeverLeavesTheChecksPaused() async {
+        let store = AvailabilityStore(cacheDirectory: sandbox.folder, fetcher: AppAvailabilityFetcher(), isSelfTest: true, checkAvailability: true)
+        let handlers = HandlerPath()
+        let model = sandbox.makeModel(availabilityStore: store)
+        model.startNetworkMonitor(handlers)
+        var stuck = 0
+        for _ in 0..<100 where stuck == 0 {
+            for _ in 0..<25 {
+                handlers.report(FakeNetworkPath.down)
+                handlers.report(FakeNetworkPath.wifi)
+            }
+            try? await Task.sleep(nanoseconds: 1_000_000)
+            guard await store.isPaused else { continue }
+            // Reports still under way get their time; a wrong order stays.
+            var paused = true
+            for _ in 0..<100 where paused {
+                try? await Task.sleep(nanoseconds: 10_000_000)
+                paused = await store.isPaused
+            }
+            if paused { stuck += 1 }
+        }
+        XCTAssertEqual(stuck, 0, "the store believes it is offline after off and on")
+        let online = await waitUntil(5) { model.isNetworkOnline }
+        XCTAssertTrue(online)
     }
 
     func testCheckingStartsOnlyWhenPicturePlaysAndFlushesOnTermination() async throws {
