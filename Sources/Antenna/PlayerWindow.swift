@@ -549,7 +549,7 @@ struct HoverBarView: View {
             if let tag = model.playerController.routeTag {
                 Text(tag).font(.system(size: 10 * scale)).foregroundStyle(.white.opacity(0.75)).lineLimit(1).fixedSize()
             }
-            // Recent channels and Now/Next share the middle of the bar (owner request 2026-12-06):
+            // Recent channels and Now/Next share the middle of the bar:
             // floating window = pills first, Now/Next only in what is left;
             // full screen = Now/Next first (up to 40 % of the bar), then as many pills as fit.
             // Pinned pills come first, so recents are dropped before any pin. The divider belongs to the first

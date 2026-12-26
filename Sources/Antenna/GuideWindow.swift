@@ -455,8 +455,8 @@ struct GuideFilterBar: View {
     var onHeightChange: (CGFloat) -> Void
 
     var body: some View {
-        // ONE row, always (owner request 2026-12-07: no two-row bar, no stretched search field); narrow window: it scrolls sideways.
-        // The channel count is in the grid's header ("Today · 12,229 channels"), not here (owner's pick, 2026-12-07).
+        // ONE row, always: no two-row bar, no stretched search field; narrow window: it scrolls sideways.
+        // The channel count is in the grid's header ("Today · 12,229 channels"), not here.
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 8) { search; toggles; menus; hideUnavailable; Spacer(minLength: 0) }
                 .fixedSize(horizontal: false, vertical: true)

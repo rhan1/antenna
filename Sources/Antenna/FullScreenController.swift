@@ -17,7 +17,7 @@ final class FullScreenController {
     private var appObserver: NSObjectProtocol?
     private static let raisedLevel = NSWindow.Level(rawValue: NSWindow.Level.mainMenu.rawValue + 1)
 
-    /// Integration hook: the manager can request the highest variant while true.
+    /// Called with true when full screen starts and false when it ends.
     /// Changing presentation itself never loads or replaces a player item.
     var onChange: (Bool) -> Void = { _ in }
     /// Where another app's windows are; tests answer with their own.

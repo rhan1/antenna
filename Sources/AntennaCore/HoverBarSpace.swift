@@ -1,6 +1,6 @@
 import CoreGraphics
 
-/// How the hover bar splits its middle between recent-channel pills and the Now/Next text (owner request 2026-12-06).
+/// How the hover bar splits its middle between recent-channel pills and the Now/Next text.
 /// Floating window: pills first, Now/Next only in what is left. Full screen: Now/Next first (up to 40 %), then pills.
 public enum HoverBarSpace {
     public static let minNowNext: CGFloat = 90
