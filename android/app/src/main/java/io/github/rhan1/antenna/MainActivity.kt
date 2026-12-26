@@ -83,7 +83,7 @@ class MainActivity : ComponentActivity() {
         }
         // Tests choose with the extra "tv"; the intent is not known yet when the screen size is set.
         val forced = if (intent.hasExtra("tv")) intent.getBooleanExtra("tv", false) else null
-        if (forced != forcedTv) { forcedTv = forced; if ((forced ?: isTv(applicationContext)) != tv) recreate() }
+        if (forced != forcedTv) { forcedTv = forced; if ((forced ?: isTv(applicationContext)) != tv) window.decorView.post { recreate() } }
     }
 
     /** A key skips the start screen and still does its work. */
