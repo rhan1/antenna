@@ -109,6 +109,8 @@ swift test                            # unit tests
 
 `scripts/build.sh` works from a clean checkout with one command (it needs the Xcode command-line tools).
 
+The tests (`swift test`) need the full Xcode: the command-line tools alone do not include XCTest.
+
 For 4K and non-HLS streams: `brew install mpv`, then `scripts/build.sh`.
 
 `scripts/build.sh` detects libmpv through pkg-config or Homebrew and links to the installed library without bundling it; without mpv it builds AVPlayer-only. `ANTENNA_NO_MPV=1 scripts/build.sh` forces AVPlayer-only. The second engine is used only for streams the Mac player cannot show, with hardware decoding.
