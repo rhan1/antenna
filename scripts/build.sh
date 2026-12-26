@@ -37,6 +37,8 @@ cp Resources/AppIcon.icns "$app/Contents/Resources/AppIcon.icns"
 cp Resources/guide-map.json "$app/Contents/Resources/guide-map.json"
 cp Resources/popular.json "$app/Contents/Resources/popular.json"
 version=$(cat VERSION 2>/dev/null || echo 1.0)
+# The date and short number of the change being built, so that About Antenna tells one build from the next.
+change=$(git log -1 --format=%cs.%h 2>/dev/null || true)
 cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -49,7 +51,7 @@ cat > "$app/Contents/Info.plist" <<PLIST
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>$version</string>
-  <key>CFBundleVersion</key><string>$version</string>
+  <key>CFBundleVersion</key><string>${change:-$version}</string>
   <key>CFBundleDevelopmentRegion</key><string>en_US</string>
   <key>LSMinimumSystemVersion</key><string>26.0</string>
   <key>LSApplicationCategoryType</key><string>public.app-category.entertainment</string>
