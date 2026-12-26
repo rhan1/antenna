@@ -3,12 +3,45 @@ package io.github.rhan1.antenna.batman
 import io.github.rhan1.antenna.core.BatmanLayout
 import io.github.rhan1.antenna.core.BatmanLineup
 import io.github.rhan1.antenna.core.BatmanLineupEntry
+import java.io.File
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class BatmanLineupTest {
+    @Serializable data class SharedCase(
+        val name: String,
+        val count: Int,
+        val overrides: Map<String, String> = emptyMap(),
+        val failed: List<String> = emptyList(),
+        val unplayable: List<String> = emptyList(),
+        val expectedIDs: List<String>,
+    )
+    @Serializable data class SharedCasesFixture(val cases: List<SharedCase>)
+
+    @Test fun sharedLineupReplacementCases() {
+        val file = generateSequence(File(System.getProperty("user.dir")!!).absoluteFile) { it.parentFile }
+            .map { File(it, "Tests/Fixtures/batman-lineup-cases.json") }.first { it.isFile }
+        val fixture = Json.decodeFromString<SharedCasesFixture>(file.readText())
+        assertTrue(fixture.cases.isNotEmpty())
+        for (item in fixture.cases) {
+            val overrides = item.overrides.entries.mapNotNull { (k, v) -> k.toIntOrNull()?.let { it to v } }.toMap()
+            val unplayable = item.unplayable.toSet()
+            val resolved = BatmanLineup.resolve(count = item.count, overrides = overrides, isPlayable = { id ->
+                id !in unplayable && item.failed.none { BatmanLineup.sameChannel(it, id) }
+            })
+            assertEquals(item.name, item.expectedIDs, resolved.slots.map { it.id })
+            for (failed in item.failed) {
+                assertFalse("${item.name}: failed channel $failed returned",
+                    resolved.slots.any { BatmanLineup.sameChannel(it.id, failed) })
+            }
+        }
+    }
+
     @Test fun androidLineupMatchesSharedJsonFixture() {
         val fixture = loadBatmanFixture()
         assertEquals(fixture.coreCount, BatmanLineup.CORE_COUNT)
@@ -27,6 +60,8 @@ class BatmanLineupTest {
         }
         val actualCountries = BatmanLineup.countries.map { it.name to it.channels }
         assertEquals(expectedCountries, actualCountries)
+        val swapped = expectedCountries.toMutableList().also { java.util.Collections.swap(it, 0, 1) }
+        assertNotEquals(swapped, actualCountries)
 
         val expectedEntries = fixture.countries.flatMap { country ->
             country.channels.map { BatmanLineupEntry(it.id, country.name, it.language) }

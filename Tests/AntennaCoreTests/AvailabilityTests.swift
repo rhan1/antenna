@@ -255,6 +255,29 @@ final class AvailabilityTests: XCTestCase, @unchecked Sendable {
         XCTAssertEqual(transportSnap.status(for: row), .unknown)
     }
 
+    func testTwoAddressesFailingDifferentlyMarkTheChannelBlockedUntilOnePlays() async {
+        let clock = AvailabilityTestClock(), fetcher = AvailabilityTestFetcher()
+        let gone = stream("gone", host: "a.test"), refused = stream("refused", host: "b.test")
+        let row = channel("multi", [gone, refused])
+        await fetcher.set(gone, status: 404)
+        await fetcher.set(refused, status: 403)
+        let store = store(fetcher, clock)
+        await store.setGuideOpen(true)
+        await store.updateChannels([row])
+        _ = await store.runDueChecks()
+        var snapshot = await store.snapshot()
+        XCTAssertEqual(snapshot.status(for: row), .unknown)
+        clock.advance(31)
+        _ = await store.runDueChecks()
+        snapshot = await store.snapshot()
+        XCTAssertEqual(snapshot.status(for: row), .blocked)
+        XCTAssertEqual(snapshot.status(for: row).label, "Not available in your region")
+        XCTAssertEqual(snapshot.countText(for: [row]), "0 channels · 1 hidden")
+        await store.recordPlayback(gone, succeeded: true)
+        snapshot = await store.snapshot()
+        XCTAssertEqual(snapshot.status(for: row), .ok)
+    }
+
     func testSelfTestRequiresExplicitOptInEvenForDirectChecks() async {
         let clock = AvailabilityTestClock(), fetcher = AvailabilityTestFetcher()
         let disabled = store(fetcher, clock, isSelfTest: true)

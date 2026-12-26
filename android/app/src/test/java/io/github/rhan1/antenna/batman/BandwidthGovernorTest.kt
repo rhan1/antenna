@@ -78,6 +78,22 @@ class BandwidthGovernorTest {
         assertEquals(emptyList<Int>(), governor.tick(nowMs = start + 270_000L))
     }
 
+    @Test fun isolatedStallsNeverLowerAnotherTile() {
+        val governor = BandwidthGovernor(tileCount = 20)
+        repeat(4) { assertEquals(listOf(2), governor.noteStall(2, atMs = it * 4_000L)) }
+        assertEquals(emptyList<Int>(), governor.noteStall(2, atMs = 16_000L))
+        assertEquals(600_000L, governor.cap(2))
+        assertEquals(1, governor.levels.count { it > 0 })
+        assertEquals(listOf(19), governor.noteStall(5, atMs = 20_000L))
+        assertEquals(listOf(5), governor.noteStall(5, atMs = 76_000L))
+        governor.resize(tileCount = 4)
+        governor.resize(tileCount = 20)
+        assertEquals(listOf(1), governor.noteStall(1, atMs = 80_000L))
+        governor.exempt = 1
+        assertEquals(emptyList<Int>(), governor.noteStall(1, atMs = 84_000L))
+        assertEquals(0L, governor.cap(1))
+    }
+
     @Test fun mostRecentFocusIsNeverCappedEvenWhenOtherTilesExhaustLadder() {
         val start = 10_000L
         val governor = BandwidthGovernor(tileCount = 2)

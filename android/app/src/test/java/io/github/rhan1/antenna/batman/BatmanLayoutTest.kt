@@ -148,7 +148,12 @@ class BatmanLayoutTest {
         assertEquals(2, four.columns)
         assertEquals(2, four.rows)
 
-        for (budget in listOf(16, 12, 9, 8, 6, 4)) {
+        val one = BatmanLayout.gridForBudget(widthDp, heightDp, 1)
+        assertEquals(1, one.columns)
+        assertEquals(1, one.rows)
+        assertTrue("one tile must fill the screen", BatmanLayout.coversExactly(one.tiles, widthDp, heightDp))
+
+        for (budget in listOf(16, 12, 9, 8, 6, 4, 1)) {
             val grid = BatmanLayout.gridForBudget(widthDp, heightDp, budget)
             assertTrue(grid.tiles.size <= budget)
             val pixelTiles = BatmanLayout.tileRects(grid.columns, grid.rows, pixelWidth, pixelHeight)
