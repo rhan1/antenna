@@ -386,7 +386,8 @@ private enum TestVideo {
                 try await Task.sleep(nanoseconds: 2_000_000)
             }
             var made: CVPixelBuffer?
-            CVPixelBufferPoolCreatePixelBuffer(nil, adaptor.pixelBufferPool!, &made)
+            // Not from the adaptor's pool: on a very busy Mac the encoder can take it away in between, and the test process crashed.
+            CVPixelBufferCreate(nil, width, height, kCVPixelFormatType_32BGRA, [kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary, &made)
             guard let buffer = made else { throw URLError(.cannotCreateFile) }
             CVPixelBufferLockBaseAddress(buffer, [])
             memset(CVPixelBufferGetBaseAddress(buffer)!, Int32(frame % 200 + 20), CVPixelBufferGetDataSize(buffer))
