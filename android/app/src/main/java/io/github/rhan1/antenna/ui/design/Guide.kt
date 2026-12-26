@@ -118,6 +118,7 @@ fun AntennaApp(model: AntennaViewModel, activity: Activity) {
     var settingsOpen by rememberSaveable { mutableStateOf(false) }
     val guideOpen = !fullScreen && !wallOpen && !settingsOpen
     val listState = remember(repository) { GuideListState(repository) }
+    val list = rememberLazyListState()
     val availabilityKey = if (filter.hideUnavailable || (filter.minQualityLines ?: 0) > 0) availabilityRevision else 0L
     val menuFilter = filter.copy(searchText = "")
     val menuOptions by produceState(emptyList<FilterOption>() to emptyList<FilterOption>(),
@@ -128,7 +129,9 @@ fun AntennaApp(model: AntennaViewModel, activity: Activity) {
     // The catalog the rows were last computed from: an empty list before that is not "no match".
     var rowsCatalog by remember(repository) { mutableStateOf<Any?>(null) }
     val rows by produceState(emptyList<Channel>(), filter, favorites, catalog, directory, index, availabilityKey, routing, guideOpen) {
-        value = withContext(Dispatchers.Default) { listState.computeRows(filter, favorites, routing, guideOpen) }
+        val next = withContext(Dispatchers.Default) { listState.computeRows(filter, favorites, routing, guideOpen) }
+        listState.showRows(filter, list)
+        value = next
         rowsCatalog = catalog
     }
     val noMatch = rows.isEmpty() && catalog.channels.isNotEmpty() && rowsCatalog === catalog
@@ -163,7 +166,6 @@ fun AntennaApp(model: AntennaViewModel, activity: Activity) {
         }
     }
     val recents by model.prefs.recents.recents.collectAsState()
-    val list = rememberLazyListState()
     var visibleRows by remember { mutableStateOf(emptyList<Channel>()) }
     val programs = remember(repository) { mutableStateMapOf<String, List<GuideProgram>>() }
     val loadedAt = remember(repository) { mutableMapOf<String, Long>() }
@@ -748,6 +750,7 @@ private fun shortTime(millis: Long): String = SimpleDateFormat("h:mm", Locale.US
 internal class GuideListState(private val repository: AntennaRepository) {
     private var watched: Map<String, PopularityWatchRecord> = repository.prefs.history.snapshot()
     private var lastFilter: GuideFilterState? = null
+    private var shownFilter: GuideFilterState? = null
     private var wasGuideOpen = false
     private var fullScreen = false
     private var fullScreenOrder: List<Channel> = emptyList()
@@ -776,6 +779,13 @@ internal class GuideListState(private val repository: AntennaRepository) {
             }
         }
         return next
+    }
+
+    /** Called with the new rows, not with the key press: a new search or filter starts at the top; "Hide unavailable" keeps the place. */
+    fun showRows(filter: GuideFilterState, list: LazyListState) {
+        val next = filter.copy(hideUnavailable = false)
+        if (shownFilter != null && shownFilter != next) list.requestScrollToItem(0)
+        shownFilter = next
     }
 
     fun onFullScreen(active: Boolean) = synchronized(this) {
