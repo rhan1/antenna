@@ -89,7 +89,8 @@ public struct AvailabilityResponse: Sendable {
 public enum AvailabilityPolicy {
     public static let requestTimeout: TimeInterval = 8
     public static let confirmationInterval: TimeInterval = 30
-    public static let noAnswerRetryInterval: TimeInterval = 10 * 60
+    /// The wait after the first, second and every further silence in a row.
+    public static let noAnswerRetryIntervals: [TimeInterval] = [10 * 60, 60 * 60, 6 * 60 * 60]
     public static let okRefreshInterval: TimeInterval = 24 * 60 * 60
     public static let otherRefreshInterval: TimeInterval = 6 * 60 * 60
     public static let unavailableExpiryInterval: TimeInterval = 3 * 24 * 60 * 60

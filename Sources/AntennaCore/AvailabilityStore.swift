@@ -92,6 +92,7 @@ public actor AvailabilityStore {
     private var guideClosedAt: Date
     private var isOnline = true
     private var noAnswerUntil: [String: Date] = [:]
+    private var silences: [String: Int] = [:]
     private var outageAffected = Set<String>()
     private var reconnectUnavailable = Set<String>()
     private var reconnectOutage = Set<String>()
@@ -183,6 +184,7 @@ public actor AvailabilityStore {
         validResolutionStreams = valid
         qualityAttempted.formIntersection(valid)
         noAnswerUntil = noAnswerUntil.filter { valid.contains($0.key) }
+        silences = silences.filter { valid.contains($0.key) }
         outageAffected.formIntersection(valid)
         reconnectUnavailable.formIntersection(valid)
         reconnectOutage.formIntersection(valid)
@@ -260,6 +262,7 @@ public actor AvailabilityStore {
         if succeeded {
             revisions[stream.id, default: 0] &+= 1
             noAnswerUntil[stream.id] = nil
+            silences[stream.id] = nil
             reconnectUnavailable.remove(stream.id)
             reconnectOutage.remove(stream.id)
             disk.records[stream.id] = AvailabilityRecord(status: .ok, checkedAt: now())
@@ -271,6 +274,7 @@ public actor AvailabilityStore {
         let date = now()
         let old = disk.records[stream.id] ?? AvailabilityRecord()
         if let httpStatus {
+            silences[stream.id] = nil
             let status = AvailabilityPolicy.classify(AvailabilityResponse(statusCode: httpStatus, body: Data()),
                                                      isGeoBlocked: stream.isGeoBlocked)
             disk.records[stream.id] = AvailabilityPolicy.recordingProbe(status, in: old, at: date)
@@ -389,9 +393,13 @@ public actor AvailabilityStore {
                     if !isOnline && status != .ok {
                         outageAffected.insert(result.stream.id)
                     } else if status == .unknown {
-                        noAnswerUntil[result.stream.id] = now().addingTimeInterval(AvailabilityPolicy.noAnswerRetryInterval)
+                        let waits = AvailabilityPolicy.noAnswerRetryIntervals
+                        let before = silences[result.stream.id, default: 0]
+                        noAnswerUntil[result.stream.id] = now().addingTimeInterval(waits[min(before, waits.count - 1)])
+                        silences[result.stream.id] = before + 1
                     } else if revisions[result.stream.id, default: 0] == result.revision {
                         noAnswerUntil[result.stream.id] = nil
+                        silences[result.stream.id] = nil
                         if let body = result.body, validResolutionStreams?.contains(result.stream.id) != false {
                             let resolution = PlaylistResolution.maxHeight(in: body)
                             if disk.verifiedResolutions == nil { disk.verifiedResolutions = [:] }
