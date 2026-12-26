@@ -32,19 +32,25 @@ class BatmanWallTest {
         compose.waitUntil(5_000) { buttonsShown() }
     }
 
+    /** The delay runs on the test clock, which moves only one frame per check: on a slow emulator seconds of it take minutes. */
+    private fun waitForButtonsToFade() {
+        repeat(20) { if (buttonsShown()) compose.mainClock.advanceTimeBy(500) }
+        assertFalse("the buttons stay", buttonsShown())
+    }
+
     // looks-40
     @Test fun buttonsFadeAndATapBringsThemBack() {
         compose.waitUntil(60_000) { compose.onAllNodesWithTag("bat-button").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("bat-button").performClick()
         compose.waitUntil(60_000) { count("tiles") > 0 }
         assertTrue(buttonsShown())
-        compose.waitUntil(20_000) { !buttonsShown() }
+        waitForButtonsToFade()
         compose.onNodeWithTag("batman-exit").assertDoesNotExist()
         compose.onNodeWithTag("batman-tile-0").performTouchInput { click() }
         compose.waitUntil(5_000) { buttonsShown() }
         compose.mainClock.advanceTimeBy(350)
         assertTrue("the tile still gets the tap", state("batman-tile-0").contains("audible"))
-        compose.waitUntil(20_000) { !buttonsShown() }
+        waitForButtonsToFade()
         showButtons()
         compose.onNodeWithTag("batman-exit").performClick()
         compose.waitUntil(10_000) { compose.onAllNodesWithTag("batman-wall").fetchSemanticsNodes().isEmpty() }

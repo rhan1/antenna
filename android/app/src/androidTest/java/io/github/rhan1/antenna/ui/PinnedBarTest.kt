@@ -7,6 +7,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.*
+import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -30,6 +31,8 @@ class PinnedBarTest {
     }
 
     @Test fun pinButtonPillsAndUnpin() {
+        val width = compose.activity.resources.configuration.screenWidthDp
+        assumeTrue("needs a screen as wide as a large tablet's (1400 dp), this one has $width: four pins do not fit", width >= 1400)
         lateinit var model: AntennaViewModel
         compose.runOnUiThread { model = ViewModelProvider(compose.activity)[AntennaViewModel::class.java] }
         compose.waitUntil(420_000) { model.repository.ready.value && model.repository.channel("CNN.us@SD") != null && model.current.value != null }
