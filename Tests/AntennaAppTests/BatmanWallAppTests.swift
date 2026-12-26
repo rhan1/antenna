@@ -660,6 +660,28 @@ final class BatmanWallAppTests: XCTestCase {
         XCTAssertTrue(replaced, "tile 1 stayed black: \(ctrl.tiles[1].channel?.id ?? "nil") unavailable=\(ctrl.tiles[1].unavailable)")
     }
 
+    func testPickingAChannelTheAppPutOnAnotherTileKeepsThePick() async throws {
+        let hls = try await ControllableHLS.start(copying: server)
+        ctrlServer = hls
+        Offscreen.size = CGSize(width: 600, height: 400) // 4 tiles: US, MX, BR, UK
+        let (model, ctrl, qs) = makeController(channels: defaultCatalog { [hls.url($0)] }, useFakeClock: true)
+        ctrl.enter()
+        let ready = await waitUntil(10) { ctrl.tiles.count == 4 && ctrl.tiles.allSatisfy { $0.channel != nil } }
+        XCTAssertTrue(ready)
+        hls.setHTTPError("MilenioTelevision.mx@SD", code: 404)
+        ctrl.tiles[1].onExhausted?(1)
+        let replaced = await waitUntil(10) { ctrl.tiles[1].channel?.id == "France24.fr@English" }
+        XCTAssertTrue(replaced, "tile 1 shows \(ctrl.tiles[1].channel?.id ?? "nil")")
+
+        pick(try XCTUnwrap(model.channel(id: "France24.fr@English")), for: 3, ctrl, qs)
+        let settled = await waitUntil(10) { ctrl.tiles[1].channel?.id != "France24.fr@English" || ctrl.tiles[3].channel?.id != "France24.fr@English" }
+        XCTAssertTrue(settled)
+        XCTAssertEqual(ctrl.tiles[3].channel?.id, "France24.fr@English", "his pick must stay on its tile")
+        XCTAssertNotNil(ctrl.tiles[1].channel)
+        XCTAssertNotEqual(ctrl.tiles[1].channel?.id, "France24.fr@English")
+        XCTAssertEqual(ctrl.tiles[0].channel?.id, "CNNInternational.us@NorthAmerica")
+    }
+
     // MARK: Leaving the wall and menu shortcuts on it
 
     func testLeavingTheWallAlwaysStartsTheCurrentChannelAgain() async throws {

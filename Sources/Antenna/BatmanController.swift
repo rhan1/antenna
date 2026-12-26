@@ -961,7 +961,7 @@ final class BatmanController: NSObject {
         replacementSwitcher = switcher
         switcher.onPick = { [weak self] channel in
             guard let self, self.isActive, self.sessionGeneration == generation else { return }
-            self.sessionOverrides.removeValue(forKey: index)
+            self.sessionOverrides = self.sessionOverrides.filter { $0.key != index && !BatmanLineup.sameChannel($0.value, channel.id) }
             self.failedIDs.remove(channel.id)
             self.playableCache.removeValue(forKey: channel.id)
             var overrides = self.model.prefs.batmanOverrides
