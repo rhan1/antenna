@@ -7,5 +7,9 @@ import okhttp3.OkHttpClient
 object Http {
     val client: OkHttpClient = OkHttpClient.Builder().proxy(Proxy.NO_PROXY)
         .connectTimeout(60, TimeUnit.SECONDS).readTimeout(60, TimeUnit.SECONDS).writeTimeout(60, TimeUnit.SECONDS)
-        .addInterceptor { chain -> chain.proceed(chain.request().newBuilder().header("User-Agent", "Antenna/1.0 (Android)").build()) }.build()
+        // A channel can demand its own client name; every other request names the app.
+        .addInterceptor { chain ->
+            val request = chain.request()
+            chain.proceed(if (request.header("User-Agent") != null) request else request.newBuilder().header("User-Agent", "Antenna/1.0 (Android)").build())
+        }.build()
 }

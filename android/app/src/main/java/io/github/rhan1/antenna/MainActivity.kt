@@ -27,6 +27,10 @@ import androidx.lifecycle.lifecycleScope
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
+import coil3.ImageLoader
+import coil3.SingletonImageLoader
+import coil3.network.okhttp.OkHttpNetworkFetcherFactory
+import io.github.rhan1.antenna.data.Http
 import io.github.rhan1.antenna.player.PlaybackStatus
 import io.github.rhan1.antenna.player.PlayerState
 import io.github.rhan1.antenna.ui.AntennaViewModel
@@ -43,6 +47,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        // Wikimedia, home of a thousand logos, refuses the image library's own client name.
+        SingletonImageLoader.setSafe { ImageLoader.Builder(it).components { add(OkHttpNetworkFetcherFactory(callFactory = { Http.client })) }.build() }
         model = ViewModelProvider(this)[AntennaViewModel::class.java]
         model.configureLaunch(forceMuted, intent.getStringExtra("channel"))
         inPictureInPicture = isInPictureInPictureMode
