@@ -104,9 +104,13 @@ final class GuideModel: ObservableObject {
     /// `guide-map.json` ships in the app's Resources; `swift run` builds fall back to the repo copy.
     static func guideMapURL() -> URL? {
         if let u = Bundle.main.url(forResource: "guide-map", withExtension: "json") { return u }
+        #if DEBUG
         let repo = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("Resources/guide-map.json")
         return FileManager.default.fileExists(atPath: repo.path) ? repo : nil
+        #else
+        return nil
+        #endif
     }
 
     // MARK: Order
