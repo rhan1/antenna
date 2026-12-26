@@ -7,6 +7,7 @@ import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.audio.TeeAudioProcessor
+import androidx.media3.exoplayer.mediacodec.MediaCodecAdapter
 import java.nio.ByteBuffer
 import java.util.concurrent.ArrayBlockingQueue
 
@@ -27,6 +28,8 @@ class TileAudioTap : TeeAudioProcessor.AudioBufferSink {
 
     internal fun renderersFactory(context: Context): DefaultRenderersFactory =
         object : DefaultRenderersFactory(context) {
+            override fun getCodecAdapterFactory(): MediaCodecAdapter.Factory = DecoderTurns(super.getCodecAdapterFactory())
+
             override fun buildAudioSink(
                 context: Context,
                 enableFloatOutput: Boolean,
