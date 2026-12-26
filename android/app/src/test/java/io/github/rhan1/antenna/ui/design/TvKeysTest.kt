@@ -55,4 +55,20 @@ class TvKeysTest {
         field.open(); field.onOk(true)
         assertFalse("still typing", field.onOk(false))
     }
+
+    @Test fun aListIsLeftOnlyByAFreshUpOnItsFirstRow() {
+        assertEquals(4, listStep(5, -1, 10, held = true))
+        assertEquals(6, listStep(5, 1, 10, held = false))
+        assertEquals("the last row", 9, listStep(9, 1, 10, held = false))
+        assertEquals("a held key stops at the first row", 0, listStep(0, -1, 10, held = true))
+        assertNull(listStep(0, -1, 10, held = false))
+    }
+
+    @Test fun aListWithoutRowsHasNowhereToGo() {
+        val state = androidx.compose.foundation.lazy.LazyListState()
+        val list = TvList(state)
+        assertFalse("other keys are not the list's", list.onKey(Key.DirectionLeft, true, 0))
+        assertTrue("no rows: nowhere to go", list.onKey(Key.DirectionDown, true, 0))
+        assertFalse("Up leaves", list.onKey(Key.DirectionUp, true, 0))
+    }
 }

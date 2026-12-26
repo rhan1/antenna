@@ -576,7 +576,7 @@ private fun BatmanChannelPickerBody(
     val list = rememberLazyListState()
     val isTv = LocalIsTv.current
     val field = rememberTvField()
-    val tvRows = remember { TvRows(list, field) }
+    val tvRows = rememberTvRows(list, field)
     val submit: () -> Unit = {
         val target = channels.getOrNull(highlighted) ?: channels.firstOrNull()
         if (isTv) field.close() else target?.let { onPick(it.id) }
@@ -630,7 +630,7 @@ private fun BatmanChannelPickerBody(
                 },
             )
         }
-        LazyColumn(Modifier.fillMaxWidth().weight(1f).testTag("batman-picker-list"), state = list) {
+        LazyColumn(Modifier.fillMaxWidth().weight(1f).tvList(tvRows.byNumber).testTag("batman-picker-list"), state = list) {
             itemsIndexed(channels, key = { _, c -> c.id }) { i, channel ->
                 val countryCode = directory.details[channel.id]?.country ?: channel.country
                 val flag = flagsByCode[countryCode].orEmpty()

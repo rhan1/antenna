@@ -6,6 +6,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -184,4 +185,69 @@ internal fun Modifier.tvFieldText(field: TvField): Modifier {
         if (had && !it.isFocused && field.editing) field.left()
         had = it.isFocused
     }.focusProperties { canFocus = field.editing }
+}
+
+/** The row Up or Down leads to; the same row at the ends of the list, null when Up leaves the list. A held key does not leave it. */
+internal fun listStep(from: Int, step: Int, count: Int, held: Boolean): Int? = when {
+    from + step >= count -> from
+    from + step < 0 -> if (held) from else null
+    else -> from + step
+}
+
+/**
+ * Up and Down in a long list on a TV go by the row's number: a held key is faster than new rows are drawn, and Android would
+ * then look for the next control outside the list. [tvList] goes on the LazyColumn, [tvListRow] on each of its rows.
+ */
+@Stable
+internal class TvList(private val state: LazyListState) {
+    private val stops = HashMap<Int, FocusRequester>()
+    private var at = 0
+    /** The row that is to get the keys, until it has them. */
+    private var goal by mutableStateOf<Int?>(null)
+
+    fun onKey(key: Key, isDown: Boolean, repeat: Int): Boolean {
+        val step = if (key == Key.DirectionUp) -1 else if (key == Key.DirectionDown) 1 else return false
+        if (!isDown) return false
+        val from = goal ?: at
+        val next = listStep(from, step, state.layoutInfo.totalItemsCount, repeat > 0 || goal != null) ?: return false
+        if (next != from) goal = next
+        return true
+    }
+
+    fun attach(index: Int, stop: FocusRequester) { stops[index] = stop }
+    fun detach(index: Int, stop: FocusRequester) { stops.remove(index, stop) }
+    fun took(index: Int) { at = index; if (goal == index) goal = null }
+
+    suspend fun follow() = snapshotFlow { goal }.collect { row ->
+        if (row == null) return@collect
+        val seen = state.layoutInfo.run { visibleItemsInfo.filter { it.offset >= viewportStartOffset && it.offset + it.size <= viewportEndOffset } }
+        if (seen.none { it.index == row }) {
+            val above = row < (seen.firstOrNull() ?: state.layoutInfo.visibleItemsInfo.firstOrNull() ?: return@collect).index
+            val spare = state.layoutInfo.run { viewportEndOffset - viewportStartOffset - (visibleItemsInfo.lastOrNull()?.size ?: 0) }
+            state.scrollToItem(row, if (above) 0 else -spare)
+        }
+        if (!runCatching { stops[row]?.requestFocus(FocusDirection.Enter) == true }.getOrDefault(false) && goal == row) goal = null
+    }
+}
+
+@Composable
+internal fun rememberTvList(state: LazyListState): TvList {
+    val list = remember(state) { TvList(state) }
+    if (LocalIsTv.current) LaunchedEffect(list) { list.follow() }
+    return list
+}
+
+@Composable
+internal fun Modifier.tvList(list: TvList): Modifier = if (!LocalIsTv.current) this
+    else onPreviewKeyEvent { list.onKey(it.key, it.type == KeyEventType.KeyDown, it.nativeKeyEvent.repeatCount) }
+
+@Composable
+internal fun Modifier.tvListRow(list: TvList, index: Int): Modifier {
+    if (!LocalIsTv.current) return this
+    val stop = remember { FocusRequester() }
+    var focused by remember { mutableStateOf(false) }
+    DisposableEffect(list, index) { list.attach(index, stop); onDispose { list.detach(index, stop) } }
+    // The list can change its order while the keys are on this row.
+    LaunchedEffect(focused, index) { if (focused) list.took(index) }
+    return focusRequester(stop).onFocusChanged { focused = it.isFocused; if (it.isFocused) list.took(index) }
 }

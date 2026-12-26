@@ -55,7 +55,7 @@ internal fun TvField.onSheetKey(key: Key, type: KeyEventType): Boolean {
 }
 
 /** The keys in a searchable sheet on a TV: they start on the chosen row and are always on a row or on the field, whatever the list does. */
-internal class TvRows(private val list: LazyListState, val field: TvField) {
+internal class TvRows(private val list: LazyListState, val field: TvField, val byNumber: TvList) {
     private val stops = mutableMapOf<String, FocusRequester>()
     /** The row that has the keys; null while the field has them. */
     private var last: String? = null
@@ -83,6 +83,12 @@ internal class TvRows(private val list: LazyListState, val field: TvField) {
 }
 
 @Composable
+internal fun rememberTvRows(list: LazyListState, field: TvField): TvRows {
+    val byNumber = rememberTvList(list)
+    return remember { TvRows(list, field, byNumber) }
+}
+
+@Composable
 internal fun TvRows.Follow(ids: List<String>, chosen: String?, shown: Boolean) {
     val input = LocalInputModeManager.current
     LaunchedEffect(ids, inSheet, shown) { if (shown) settle(ids, chosen, input) }
@@ -100,7 +106,7 @@ internal fun Modifier.tvSheetField(rows: TvRows): Modifier {
 @Composable
 internal fun Modifier.tvSheetRow(rows: TvRows, id: String, index: Int, source: InteractionSource): Modifier {
     if (!LocalIsTv.current) return this
-    return tvFocus(source).focusRequester(rows.stop(id)).onFocusChanged { if (it.isFocused) rows.onRow(id, index) }
+    return tvFocus(source).tvListRow(rows.byNumber, index).focusRequester(rows.stop(id)).onFocusChanged { if (it.isFocused) rows.onRow(id, index) }
         .focusProperties { if (index == 0) up = rows.field.stop }
 }
 
@@ -136,7 +142,7 @@ private fun PickerBody(spec: Spec, options: List<CountryMatcher.Option>, selecte
     val list = rememberLazyListState(initialFirstVisibleItemIndex = initial + 1)
     val isTv = LocalIsTv.current
     val field = rememberTvField()
-    val tvRows = remember { TvRows(list, field) }
+    val tvRows = rememberTvRows(list, field)
     val above = if (query.isEmpty()) 1 else 0
     val submit: () -> Unit = {
         if (isTv) field.close()
@@ -168,7 +174,7 @@ private fun PickerBody(spec: Spec, options: List<CountryMatcher.Option>, selecte
                     }
                 })
         }
-        LazyColumn(Modifier.fillMaxWidth().weight(1f).testTag("country-list"), state = list) {
+        LazyColumn(Modifier.fillMaxWidth().weight(1f).tvList(tvRows.byNumber).testTag("country-list"), state = list) {
             if (query.isEmpty()) item {
                 PickerRow(spec, "Any country", selectedCode == null, highlighted < 0, "ANY", tvRows, 0) { onPick(null) }
             }

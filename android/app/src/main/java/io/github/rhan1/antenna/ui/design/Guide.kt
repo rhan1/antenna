@@ -549,10 +549,12 @@ private fun MenuPill(spec: Spec, label: String, selected: String?, selectedName:
             // Once: the entry must not take the keys again when it is scrolled back into view.
             var started by remember { mutableStateOf(false) }
             val first = Modifier.onFocusChanged { if (it.isFocused) started = true }
-            LazyColumn(Modifier.tvMenu().width(spec.d(260f)).heightIn(max = spec.d(380f)).clip(RoundedCornerShape(spec.d(8f))).background(spec.popoverColor)
-                .border(1.dp, Color.White.copy(alpha = .1f), RoundedCornerShape(spec.d(8f))).padding(vertical = spec.d(5f)), state = rememberLazyListState(start.coerceAtLeast(0))) {
-                item { MenuRow(spec, allLabel, selected == null, (optionTagPrefix?.let { Modifier.testTag(it + "0") } ?: Modifier).then(if (start == 0) first else Modifier), start = start == 0 && !started) { onSelect(null); open = false } }
-                itemsIndexed(rows, key = { _, o -> o.code }) { i, option -> MenuRow(spec, if (showCounts) "${option.name} (${option.count})" else option.name, selected == option.code, (optionTagPrefix?.let { Modifier.testTag(it + option.code) } ?: Modifier).then(if (start == i + 1) first else Modifier), start = start == i + 1 && !started) { onSelect(option.code); open = false } }
+            val menuList = rememberLazyListState(start.coerceAtLeast(0))
+            val tvList = rememberTvList(menuList)
+            LazyColumn(Modifier.tvMenu().tvList(tvList).width(spec.d(260f)).heightIn(max = spec.d(380f)).clip(RoundedCornerShape(spec.d(8f))).background(spec.popoverColor)
+                .border(1.dp, Color.White.copy(alpha = .1f), RoundedCornerShape(spec.d(8f))).padding(vertical = spec.d(5f)), state = menuList) {
+                item { MenuRow(spec, allLabel, selected == null, (optionTagPrefix?.let { Modifier.testTag(it + "0") } ?: Modifier).then(if (start == 0) first else Modifier).tvListRow(tvList, 0), start = start == 0 && !started) { onSelect(null); open = false } }
+                itemsIndexed(rows, key = { _, o -> o.code }) { i, option -> MenuRow(spec, if (showCounts) "${option.name} (${option.count})" else option.name, selected == option.code, (optionTagPrefix?.let { Modifier.testTag(it + option.code) } ?: Modifier).then(if (start == i + 1) first else Modifier).tvListRow(tvList, i + 1), start = start == i + 1 && !started) { onSelect(option.code); open = false } }
             }
         }
     }
@@ -646,11 +648,12 @@ private fun GuideGrid(spec: Spec, rows: List<Channel>, playingId: String?, favor
         TimeAxis(spec, axisStart, clock, offsetX, slotPx, rows.size)
         if (empty != null) empty(Modifier.weight(1f).fillMaxWidth())
         else Box(Modifier.weight(1f)) {
-            LazyColumn(Modifier.fillMaxSize().testTag("guide-list"), state = state) {
-                itemsIndexed(rows, key = { _, c -> c.id }) { _, channel ->
+            val tvList = rememberTvList(state)
+            LazyColumn(Modifier.fillMaxSize().tvList(tvList).testTag("guide-list"), state = state) {
+                itemsIndexed(rows, key = { _, c -> c.id }) { i, channel ->
                     val playing = channel.id == playingId
                     val interaction = remember { MutableInteractionSource() }
-                    Row(Modifier.fillMaxWidth().height(spec.rowHeight).tvFocus(interaction, RectangleShape)
+                    Row(Modifier.fillMaxWidth().height(spec.rowHeight).tvFocus(interaction, RectangleShape).tvListRow(tvList, i)
                         .tvRow(focus, channel.id, to, { hScroll.dispatchRawDelta(it) }, slotPx, onClick = { if (playing) onFullScreen() else onPlay(channel) }, onHold = { onFavorite(channel.id) })
                         .clickable(interactionSource = interaction, indication = null) { onPlay(channel) }
                         .testTag("guide-row-${channel.id}").semantics {
