@@ -265,7 +265,7 @@ fun AntennaApp(model: AntennaViewModel, activity: Activity) {
                     Spacer(Modifier.height(8.dp))
                     GuideGrid(spec, rows, current?.id, favorites, repository, routing, programs, clock, list, model::play, model::toggleFavorite, Modifier.weight(1f),
                         empty = if (!noMatch) null else { modifier ->
-                            EmptyGuide(spec, filter.favoritesOnly && favorites.isEmpty(), hidden, modifier) { model.prefs.setFilter(GuideFilterState()) }
+                            EmptyGuide(spec, filter.favoritesOnly && favorites.isEmpty(), hidden, modifier) { model.prefs.setFilter(repository.clearedFilter(filter, routing)) }
                         })
                 }
             }
@@ -373,6 +373,12 @@ internal fun AntennaRepository.guideVisibility(started: Boolean, scope: Coroutin
     } else if (!loading.value && now - (catalog.value.fetchedAtMillis ?: 0L) >= CatalogStore.REFRESH_MILLIS) {
         scope.launch { start() }
     }
+}
+
+/** As on the Mac: "Hide unavailable" stays on unless it alone empties the list. */
+internal fun AntennaRepository.clearedFilter(filter: GuideFilterState, routing: RoutingSettings): GuideFilterState {
+    val rowsLeft = filter.hideUnavailable && catalog.value.channels.any { !availability.isUnavailable(it, routing) }
+    return GuideFilterState(hideUnavailable = rowsLeft)
 }
 
 internal suspend fun guideMenuOptions(repository: AntennaRepository, filter: GuideFilterState) =

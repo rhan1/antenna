@@ -13,6 +13,7 @@ import io.github.rhan1.antenna.data.CatalogStore
 import io.github.rhan1.antenna.player.TestApplication
 import io.github.rhan1.antenna.routing.RoutingSettings
 import io.github.rhan1.antenna.ui.design.GuideListState
+import io.github.rhan1.antenna.ui.design.clearedFilter
 import io.github.rhan1.antenna.ui.design.guideVisibility
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -181,5 +182,22 @@ class GuideSwipeOrderTest {
         other.showRows(GuideFilterState(), scrolled)
         other.showRows(GuideFilterState(country = "US"), scrolled)
         assertEquals("a filter starts at the top", 0, scrolled.firstVisibleItemIndex)
+    }
+
+    // RB-12
+    @Test fun clearFiltersKeepsHideUnavailableUnlessNothingWouldBeLeft() {
+        val repo = repositoryWithChannels(3)
+        val hide = GuideFilterState(hideUnavailable = true)
+        val routing = RoutingSettings()
+        repo.availability.recordPlayback("ch-0", false, 404)
+        assertEquals("clearing a search should keep Hide unavailable on", hide,
+            repo.clearedFilter(hide.copy(searchText = "zzzz", country = "US"), routing))
+        assertEquals(GuideFilterState(), repo.clearedFilter(GuideFilterState(searchText = "zzzz"), routing))
+
+        repo.availability.recordPlayback("ch-1", false, 404)
+        repo.availability.recordPlayback("ch-2", false, 404)
+        assertEquals("every channel is hidden: the switch goes off too", GuideFilterState(),
+            repo.clearedFilter(hide.copy(searchText = "zzzz"), routing))
+        assertEquals(GuideFilterState(), repo.clearedFilter(hide, routing))
     }
 }
