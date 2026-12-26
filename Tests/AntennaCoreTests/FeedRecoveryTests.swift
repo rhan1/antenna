@@ -1,14 +1,6 @@
 import XCTest
 @testable import AntennaCore
 
-/// Fake path source: tests push snapshots by hand. No network, no VPN.
-final class FakePathMonitor: NetworkPathMonitoring {
-    var handler: (@Sendable (NetworkPathSnapshot) -> Void)?
-    func start(_ handler: @escaping @Sendable (NetworkPathSnapshot) -> Void) { self.handler = handler }
-    func stop() { handler = nil }
-    func push(_ s: NetworkPathSnapshot) { handler?(s) }
-}
-
 final class FeedRecoveryTests: XCTestCase {
     let wifi = NetworkPathSnapshot(satisfied: true, interfaces: ["en0"])
     let tunnel = NetworkPathSnapshot(satisfied: true, interfaces: ["en0", "utun4"])
@@ -144,15 +136,6 @@ final class FeedRecoveryTests: XCTestCase {
         _ = p.observe(phase: .stalled(stream: 0), advancing: false, at: 30)
         XCTAssertEqual(p.observe(phase: .stalled(stream: 0), advancing: false, at: 38), [.reload(after: 0)])
     }
-
-    func testFakeMonitorDeliversInjectedEvents() {
-        let monitor = FakePathMonitor()
-        let box = Box()
-        monitor.start { box.values.append($0) }
-        monitor.push(wifi); monitor.push(tunnel)
-        XCTAssertEqual(box.values, [wifi, tunnel])
-    }
-    final class Box: @unchecked Sendable { var values: [NetworkPathSnapshot] = [] }
 
     // playback-16
     func testLoadingShowsAfterThreeSecondsWithoutAPicture() {

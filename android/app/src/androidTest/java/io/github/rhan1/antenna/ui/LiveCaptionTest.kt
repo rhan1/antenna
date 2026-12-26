@@ -49,6 +49,7 @@ class LiveCaptionTest {
                 Log.i("ANTENNA_TEST", "live_caption tile=$tile result=${line.substringAfter(": ")}")
                 if ("live caption shown" in line) break
             }
+            assumeTrue("no on-device speech model installed", "installed=[]" !in line)
             assertTrue("no tile got live captions; last: $line", "live caption shown" in line)
         } finally {
             compose.runOnUiThread { model.prefs.batmanCaptions = captions; model.prefs.batmanOverrides = overrides }

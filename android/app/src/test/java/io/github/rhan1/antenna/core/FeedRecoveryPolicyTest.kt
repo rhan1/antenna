@@ -1,6 +1,5 @@
 package io.github.rhan1.antenna.core
 
-import io.github.rhan1.antenna.player.NetworkMonitor
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -80,15 +79,5 @@ class FeedRecoveryPolicyTest {
         p.observe(FeedPhase.UNAVAILABLE, false, 9000)
         assertEquals(reload(1500), p.pathChanged(wifi, 10000))
         assertEquals("only a return counts, not a change", emptyList<FeedRecoveryPolicy.Action>(), p.pathChanged(tunnel, 20000))
-    }
-    @Test fun testFakeMonitorDeliversInjectedEvents() {
-        val monitor = FakeNetworkMonitor(); val values = mutableListOf<NetworkPathSnapshot>()
-        monitor.start { values.add(it) }; monitor.push(wifi); monitor.push(tunnel); assertEquals(listOf(wifi, tunnel), values)
-    }
-    private class FakeNetworkMonitor : NetworkMonitor {
-        private var handler: ((NetworkPathSnapshot) -> Unit)? = null
-        override fun start(onChange: (NetworkPathSnapshot) -> Unit) { handler = onChange }
-        override fun stop() { handler = null }
-        fun push(snapshot: NetworkPathSnapshot) { handler?.invoke(snapshot) }
     }
 }
