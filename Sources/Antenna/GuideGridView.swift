@@ -89,6 +89,9 @@ final class GuideGridView: NSView {
         guide.objectWillChange.sink { [weak self] _ in
             DispatchQueue.main.async { self?.needsDisplay = true }
         }.store(in: &cancellables)
+        guide.app.$current.map { $0?.id }.removeDuplicates().sink { [weak self] _ in
+            DispatchQueue.main.async { self?.needsDisplay = true }
+        }.store(in: &cancellables)
         guide.app.$showsSavedList.removeDuplicates().sink { [weak self] _ in
             DispatchQueue.main.async { self?.dataChanged() }
         }.store(in: &cancellables)
@@ -291,6 +294,7 @@ final class GuideGridView: NSView {
 
     /// Test diagnostics: the last jump split into this view's drawing and the Core Animation commit.
     private(set) var lastJumpSplit: (draw: Double, flush: Double) = (0, 0)
+    private(set) var drawCount = 0
 
     // MARK: Logos (loaded only after scrolling settles)
 
@@ -364,6 +368,7 @@ final class GuideGridView: NSView {
     static let separator = NSColor(white: 1, alpha: 0.07)
 
     override func draw(_ dirtyRect: NSRect) {
+        drawCount += 1
         // AppKit can hand this view a dirty rect (and context) larger than its bounds; never paint outside them,
         // or the fill covers the sibling picture, header and filter row.
         NSBezierPath(rect: bounds).addClip()

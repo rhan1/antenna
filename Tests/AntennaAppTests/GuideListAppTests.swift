@@ -117,6 +117,23 @@ final class GuideListAppTests: XCTestCase {
         XCTAssertEqual(guide.revision, before + 1)
     }
 
+    // RB-11
+    func testTheDotFollowsAChannelChosenOutsideTheGrid() async throws {
+        let model = sandbox.makeModel(channels: channels)
+        model.play(channels[0])
+        let (guide, controller) = await openGuide(model)
+        defer { controller.hideSilently() }
+        try await Task.sleep(nanoseconds: 600_000_000)
+        XCTAssertNil(guide.selectedRowID)
+        let grid = controller.grid
+        let before = grid.drawCount
+        XCTAssertGreaterThan(before, 0)
+
+        model.play(channels[1])
+        let redrawn = await waitUntil(2) { grid.drawCount > before }
+        XCTAssertTrue(redrawn, "the dot stays on the old channel")
+    }
+
     func testSearchAndFilterStartAtTheTop() async throws {
         let model = sandbox.makeModel(channels: channels)
         let (guide, controller) = await openGuide(model)
