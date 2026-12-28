@@ -13,6 +13,8 @@ import kotlinx.coroutines.withContext
 import okhttp3.Request
 
 data class FilterOption(val name: String, val code: String, val count: Int)
+/** A starred channel never vanishes from Favorites: there "Hide unavailable" hides nothing. */
+internal val GuideFilterState.hidesRows get() = hideUnavailable && !favoritesOnly
 class AntennaRepository(context: Context, online: () -> Boolean = { true }) {
     private val appContext = context.applicationContext
     val prefs = AppPrefs(appContext)
@@ -98,7 +100,7 @@ class AntennaRepository(context: Context, online: () -> Boolean = { true }) {
         val fields = channels.associate { row -> val detail = directory.value.details[row.id]; row.id to (listOf(countryNames[row.country].orEmpty(), detail?.network.orEmpty(), detail?.city.orEmpty()) + detail?.languages.orEmpty().map { it.name }) }
         val context = PopularityContext(favorites, watched, popular, channels.filter(::hasGuide).map { it.id }.toSet())
         val ranked = PopularityRanking.rank(channels, filter.searchText, context, fields)
-        val (hidden, shown) = if (filter.hideUnavailable) ranked.partition { availability.isUnavailable(it, routing) } else emptyList<Channel>() to ranked
+        val (hidden, shown) = if (filter.hidesRows) ranked.partition { availability.isUnavailable(it, routing) } else emptyList<Channel>() to ranked
         onHidden(hidden)
         return shown
     }

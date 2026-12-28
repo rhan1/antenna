@@ -191,6 +191,25 @@ class GuideSwipeOrderTest {
         assertEquals(emptyList<Channel>(), state.hidden)
     }
 
+    // guide-20
+    @Test fun unavailableFavoritesStayInTheirPlaceInFavorites() {
+        everyChannelFailedAMinuteAgo(6)
+        val repo = repositoryWithChannels(6)
+        val state = GuideListState(repo)
+        val starred = listOf("ch-4", "ch-1", "ch-2")
+        fun compute(filter: GuideFilterState) = state.computeRows(filter, starred, RoutingSettings(), guideOpen = true).map { it.id }
+        val favorites = GuideFilterState(favoritesOnly = true, hideUnavailable = true)
+        val order = compute(favorites)
+        assertEquals(starred.toSet(), order.toSet())
+        for (id in listOf("ch-1", "ch-3")) repo.availability.recordPlayback(id, false, 404)
+        assertTrue(repo.availability.isUnavailable(repo.channel("ch-1")!!, RoutingSettings()))
+        assertEquals("an unavailable favorite stays in its place", order, compute(favorites))
+        assertEquals("nothing is hidden in Favorites", emptyList<Channel>(), state.hidden)
+        assertEquals("the other filters still work", listOf("ch-1"), compute(favorites.copy(country = "GB")))
+        assertEquals("outside Favorites it is hidden", setOf("ch-0", "ch-2", "ch-4", "ch-5"), compute(favorites.copy(favoritesOnly = false)).toSet())
+        assertEquals(setOf("ch-1", "ch-3"), state.hidden.map { it.id }.toSet())
+    }
+
     // RB-10
     @Test fun aNewSearchOrFilterShowsTheListFromTheTop() {
         val state = GuideListState(repositoryWithChannels(2))

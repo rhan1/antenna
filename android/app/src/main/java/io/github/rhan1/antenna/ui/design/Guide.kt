@@ -90,6 +90,7 @@ import io.github.rhan1.antenna.data.AntennaRepository
 import io.github.rhan1.antenna.data.AvailabilityStore
 import io.github.rhan1.antenna.data.CatalogStore
 import io.github.rhan1.antenna.data.FilterOption
+import io.github.rhan1.antenna.data.hidesRows
 import io.github.rhan1.antenna.player.setImmersive
 import io.github.rhan1.antenna.routing.RoutingSettings
 import io.github.rhan1.antenna.ui.channelCountry
@@ -137,7 +138,7 @@ fun AntennaApp(model: AntennaViewModel, activity: Activity) {
     val keepsPlaces = LocalIsTv.current
     val listState = remember(repository) { GuideListState(repository, keepsPlaces) }
     val list = rememberLazyListState()
-    val availabilityKey = if (filter.hideUnavailable || (filter.minQualityLines ?: 0) > 0) availabilityRevision else 0L
+    val availabilityKey = if (filter.hidesRows || (filter.minQualityLines ?: 0) > 0) availabilityRevision else 0L
     val menuFilter = filter.copy(searchText = "")
     val menuOptions by produceState(emptyList<FilterOption>() to emptyList<FilterOption>(),
         // The counts need not follow every check: a new count about twice a minute while channels are being checked.
@@ -156,7 +157,7 @@ fun AntennaApp(model: AntennaViewModel, activity: Activity) {
     }
     val noMatch = rows.isEmpty() && catalog.channels.isNotEmpty() && rowsCatalog === catalog
     val hidden by produceState(0, noMatch, filter, favorites, directory, index, availabilityKey, routing) {
-        value = if (noMatch && filter.hideUnavailable) withContext(Dispatchers.Default) {
+        value = if (noMatch && filter.hidesRows) withContext(Dispatchers.Default) {
             repository.filtered(filter.copy(hideUnavailable = false), favorites, routing).size
         } else 0
     }
@@ -422,7 +423,7 @@ internal suspend fun guideMenuOptions(repository: AntennaRepository, filter: Gui
         val categories = mutableMapOf<String, Int>()
         val languages = mutableMapOf<String, Int>()
         for (row in rows) {
-            if (filter.hideUnavailable && repository.availability.isUnavailable(row, RoutingSettings())) continue
+            if (filter.hidesRows && repository.availability.isUnavailable(row, RoutingSettings())) continue
             val detail = directory.details[row.id]
             val codes = detail?.categories ?: row.categories
             val spoken = detail?.languages.orEmpty()
