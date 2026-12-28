@@ -54,6 +54,28 @@ final class PretendTV {
     }
 }
 
+/// Stands in for the TV of an AirPlay route: every AVPlayer reports `active` until `remove()`.
+@MainActor
+private final class PretendRoute {
+    nonisolated(unsafe) private static var active = false
+    private let method = class_getInstanceMethod(AVPlayer.self, NSSelectorFromString("isExternalPlaybackActive"))!
+    private let original: IMP
+
+    init() {
+        Self.active = false
+        let answer: @convention(block) (AnyObject) -> Bool = { _ in PretendRoute.active }
+        original = method_setImplementation(method, imp_implementationWithBlock(answer))
+    }
+
+    func set(_ on: Bool, for player: AVPlayer) {
+        player.willChangeValue(forKey: "externalPlaybackActive")
+        Self.active = on
+        player.didChangeValue(forKey: "externalPlaybackActive")
+    }
+
+    func remove() { method_setImplementation(method, original) }
+}
+
 @MainActor
 final class CastAppTests: XCTestCase {
     private var sandbox: AppSandbox!
@@ -702,6 +724,139 @@ final class CastAppTests: XCTestCase {
         airPlay.pickerPopover = popover
         airPlay.routePickerViewWillBeginPresentingRoutes(picker)
         airPlay.popoverDidClose(Notification(name: NSPopover.didCloseNotification, object: popover))
+    }
+
+    // cast-8
+    func testAirPlayKeepsThePictureThatJustConnected() async throws {
+        let route = PretendRoute()
+        defer { route.remove() }
+        let model = sandbox.makeModel()
+        let channel = testChannel("air", server.url("air"))
+        model.play(channel)
+        let airPlay = model.casting.airPlay
+        try pickAirPlayTV(model)
+        let connected = try XCTUnwrap(airPlay.player.currentItem)
+        connected.add(AVPlayerItemVideoOutput(pixelBufferAttributes: nil))
+        let started = await waitUntil(10) { airPlay.player.timeControlStatus == .playing }
+        XCTAssertTrue(started)
+
+        route.set(true, for: airPlay.player)
+        let adopted = await waitUntil(10) { model.casting.state == "playing" }
+        XCTAssertTrue(adopted, "\(model.casting.state) \(model.casting.errors)")
+        XCTAssertTrue(airPlay.player.currentItem === connected, "the picture that just connected was replaced")
+        let shown = await waitUntil(5) { model.casting.playsOnTV }
+        XCTAssertTrue(shown, "it plays already, and the card must say so")
+
+        // Cmd-R starts the same address over.
+        model.casting.reload()
+        let reloaded = await waitUntil(10) { model.casting.loadedURLs.count == 2 && model.casting.state == "playing" }
+        XCTAssertTrue(reloaded, "\(model.casting.loadedURLs)")
+        XCTAssertFalse(airPlay.player.currentItem === connected, "Reload kept the old picture")
+        XCTAssertEqual(model.casting.loadedURLs, [server.url("air"), server.url("air")].map(\.absoluteString))
+    }
+
+    /// AirPlay to a pretend TV that has taken over "Test air"; the sound is on.
+    private func airPlayCast(_ model: AppModel, _ route: PretendRoute) async throws {
+        model.play(testChannel("air", server.url("air")))
+        try pickAirPlayTV(model)
+        route.set(true, for: model.casting.airPlay.player)
+        let playing = await waitUntil(10) { model.casting.state == "playing" }
+        XCTAssertTrue(playing, "\(model.casting.state) \(model.casting.errors)")
+        model.casting.airPlay.setAudio(muted: false, volume: 0.5) // the test video has no sound
+        XCTAssertFalse(model.casting.airPlay.player.isMuted)
+    }
+
+    private func airPlaySwitch(_ model: AppModel, to name: String) async {
+        model.muted = false
+        model.play(testChannel(name, server.url(name)))
+        let sent = await waitUntil(10) {
+            model.casting.loadedURLs.last == server.url(name).absoluteString && model.casting.state == "playing"
+        }
+        XCTAssertTrue(sent, "\(model.casting.loadedURLs) \(model.casting.state) \(model.casting.errors)")
+    }
+
+    private func isSilent(_ player: AVPlayer) -> Bool { player.isMuted && player.volume == 0 }
+
+    // cast-8
+    func testAirPlayWaitsForTheTVWhenAChannelChangeInterruptsIt() async throws {
+        let route = PretendRoute()
+        defer { route.remove() }
+        let model = sandbox.makeModel()
+        try await airPlayCast(model, route)
+        let player = model.casting.airPlay.player
+        await airPlaySwitch(model, to: "two")
+        player.currentItem?.add(AVPlayerItemVideoOutput(pixelBufferAttributes: nil))
+        route.set(false, for: player)
+        XCTAssertTrue(isSilent(player), "the Mac must not take over the sound")
+        try await Task.sleep(nanoseconds: 300_000_000)
+        XCTAssertTrue(model.casting.isActive, "Antenna's own channel change ended the cast: \(model.casting.errors)")
+        sandbox.clock.advance(by: 4)
+        // Its picture starts without the TV; that is neither heard nor counted as playing there.
+        let rolls = await waitUntil(10) { player.timeControlStatus == .playing }
+        XCTAssertTrue(rolls, "the route comes back only through playback")
+        model.casting.setAudio(muted: false, volume: 0.9)
+        try await Task.sleep(nanoseconds: 300_000_000)
+        XCTAssertTrue(isSilent(player))
+        XCTAssertFalse(model.casting.playsOnTV)
+        XCTAssertTrue(macIsQuiet(model), "\(model.playerController.phase)")
+
+        route.set(true, for: player)
+        let heard = await waitUntil(5) { !player.isMuted && player.volume == 0.9 && model.casting.playsOnTV }
+        XCTAssertTrue(heard, "muted \(player.isMuted), volume \(player.volume), \(model.casting.state)")
+        sandbox.clock.advance(by: 6)
+        XCTAssertTrue(model.casting.isActive, "\(model.casting.errors)")
+
+        // Now the picture runs on the TV: a route that ends has another reason.
+        route.set(false, for: player)
+        XCTAssertTrue(isSilent(player))
+        let ended = await waitUntil(3) { !model.casting.isActive }
+        XCTAssertTrue(ended)
+        XCTAssertEqual(model.casting.notice, "Stopped on the TV")
+        XCTAssertTrue(macIsQuiet(model), "\(model.playerController.phase)")
+    }
+
+    // cast-8
+    func testAirPlayTVThatDoesNotComeBackEndsTheCast() async throws {
+        let route = PretendRoute()
+        defer { route.remove() }
+        let model = sandbox.makeModel()
+        try await airPlayCast(model, route)
+        let player = model.casting.airPlay.player
+        await airPlaySwitch(model, to: "two")
+        route.set(false, for: player)
+        try await Task.sleep(nanoseconds: 300_000_000)
+        XCTAssertTrue(model.casting.isActive, "no wait for the TV: \(model.casting.errors)")
+        sandbox.clock.advance(by: 4)
+        XCTAssertTrue(model.casting.isActive)
+
+        // Another channel meanwhile gets the whole wait; the old one does not end it.
+        await airPlaySwitch(model, to: "three")
+        XCTAssertTrue(isSilent(player))
+        sandbox.clock.advance(by: 4)
+        XCTAssertTrue(model.casting.isActive, "the wait of the old channel ended the cast")
+        sandbox.clock.advance(by: 2)
+        XCTAssertFalse(model.casting.isActive)
+        XCTAssertEqual(model.casting.notice, "Stopped on the TV")
+        XCTAssertTrue(macIsQuiet(model), "\(model.playerController.phase)")
+        XCTAssertNil(player.currentItem)
+    }
+
+    // cast-8
+    func testStoppingWhileAirPlayWaitsLeavesNoTimer() async throws {
+        let route = PretendRoute()
+        defer { route.remove() }
+        let model = sandbox.makeModel()
+        try await airPlayCast(model, route)
+        await airPlaySwitch(model, to: "two")
+        route.set(false, for: model.casting.airPlay.player)
+        try await Task.sleep(nanoseconds: 300_000_000)
+        XCTAssertTrue(model.casting.isActive, "no wait for the TV: \(model.casting.errors)")
+        XCTAssertGreaterThan(sandbox.clock.pending, 0)
+        model.casting.stop(resume: false)
+        XCTAssertEqual(sandbox.clock.pending, 0)
+        sandbox.clock.advance(by: 6)
+        XCTAssertNil(model.casting.notice)
+        XCTAssertNil(model.casting.airPlay.player.currentItem)
     }
 
     // cast-15

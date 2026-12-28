@@ -31,6 +31,8 @@ final class CastSession: ObservableObject {
     private var noticeTask: Task<Void, Never>?
     private var started: AnyCancellable?
     private var generation = 0
+    /// The load that takes over the picture AirPlay has just connected with.
+    private var adoptingGeneration: Int?
     private enum RouteStep { case direct, viaMac, viaRegion }
     /// What is left to try for the current channel: direct, then through this Mac, then through the region server.
     private var versions: [(stream: StreamSource, step: RouteStep)] = []
@@ -98,11 +100,9 @@ final class CastSession: ObservableObject {
             } else if case .airPlay = self.destination { self.endedOnTV("The AirPlay route ended") }
         }
         airPlayPlaying = airPlay.player.publisher(for: \.timeControlStatus).receive(on: DispatchQueue.main).sink { [weak self] _ in
-            guard let self, case .airPlay = self.destination, self.sentURL != nil else { return }
-            let status = self.airPlay.player.timeControlStatus
-            self.pictureWaits(status == .waitingToPlayAtSpecifiedRate)
-            if status == .playing { self.startedOnTV() }
+            self?.airPlayPictureChanged()
         }
+        airPlay.onRouteBack = { [weak self] in self?.airPlayPictureChanged() }
         airPlay.runLater = { [weak self] delay, work in self?.model.playerController.runLater(delay, work) }
         airPlay.onError = { [weak self] reason in self?.failed(reason) }
         airPlay.onStreamFailed = { [weak self] reason in
@@ -193,6 +193,7 @@ final class CastSession: ObservableObject {
         notice = nil
         model.playerController.suspendForCasting()
         if let channel = model.current { load(channel) }
+        adoptingGeneration = preserveAirPlay ? generation : nil
     }
 
     /// Reload Channel (Cmd-R) while casting: the TV starts the channel over.
@@ -233,6 +234,7 @@ final class CastSession: ObservableObject {
         playedSince = nil
         hasNoVersion = false
         stopWatchingPicture()
+        if case .airPlay = destination { airPlay.channelChanges() }
         loadTask = Task { [weak self] in
             var lastReason = reason
             while let self, !self.versions.isEmpty {
@@ -297,11 +299,20 @@ final class CastSession: ObservableObject {
         case .airPlay:
             loadedURLs.append(result.url.absoluteString)
             airPlay.setAudio(muted: model.muted, volume: model.volume)
-            airPlay.prepare(stream: stream, title: channel.name,
-                resolvedURL: result.url == stream.url ? nil : result.url)
+            let kept = airPlay.prepare(stream: stream, title: channel.name,
+                resolvedURL: result.url == stream.url ? nil : result.url, adopting: expected == adoptingGeneration)
             state = "playing"
+            if kept { airPlayPictureChanged() }
         }
         return true
+    }
+
+    private func airPlayPictureChanged() {
+        // Without its TV the picture only rolls to bring the route back.
+        guard case .airPlay = destination, sentURL != nil, !airPlay.waitsForRoute else { return }
+        let status = airPlay.player.timeControlStatus
+        pictureWaits(status == .waitingToPlayAtSpecifiedRate)
+        if status == .playing { startedOnTV() }
     }
 
     /// A picture that hangs on the TV is started over once by itself, and again only after it played well.
