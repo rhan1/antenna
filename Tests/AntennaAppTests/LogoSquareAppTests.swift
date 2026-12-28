@@ -35,7 +35,7 @@ final class LogoSquareAppTests: XCTestCase {
 
     private func channels() throws -> [Channel] {
         try [("white", NSColor.white), ("black", .black), ("blue", .systemBlue)].map { name, color in
-            Channel(id: name, name: name, logoURL: try logo(name, color), streams: [StreamSource(url: deadURL)])
+            Channel(id: name, name: name, country: "US", logoURL: try logo(name, color), streams: [StreamSource(url: deadURL)])
         }
     }
 

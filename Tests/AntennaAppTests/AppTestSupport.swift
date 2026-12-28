@@ -19,7 +19,7 @@ import XCTest
 let deadURL = URL(string: "http://127.0.0.1:1/dead.m3u8")!
 
 func testChannel(_ id: String, _ urls: URL...) -> Channel {
-    Channel(id: id, name: "Test \(id)", streams: urls.map { StreamSource(url: $0) })
+    Channel(id: id, name: "Test \(id)", country: "US", streams: urls.map { StreamSource(url: $0) })
 }
 
 /// Polls `condition` on the main actor; false when it did not become true within `seconds`.

@@ -472,7 +472,7 @@ private fun FilterBar(spec: Spec, repository: AntennaRepository, filter: GuideFi
                 .semantics { contentDescription = "Country filter" }, chevron = true, surfaceHeight = uniform) { countryOpen = true }
             if (countryOpen) CountryPicker(spec, countries, shownCountry, onPick = {
                 onChange(filter.copy(country = it, subdivision = null, countryChosen = true)); countryOpen = false
-            }, onDismiss = { countryOpen = false })
+            }, onDismiss = { countryOpen = false }, startAtTop = shownCountry != filter.country)
         }
         MenuPill(spec, "Category", filter.category, catalog.categories.firstOrNull { it.id == filter.category }?.name, "All Categories", { menuOptions.first }, uniform) {
             onChange(filter.copy(category = it))

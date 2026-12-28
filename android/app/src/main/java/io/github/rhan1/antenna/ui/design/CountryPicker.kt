@@ -110,10 +110,10 @@ internal fun Modifier.tvSheetRow(rows: TvRows, id: String, index: Int, source: I
         .focusProperties { if (index == 0) up = rows.field.stop }
 }
 
-/** Searchable country sheet; matching and alias ordering stay in CountryMatcher. */
+/** Searchable country sheet; matching and alias ordering stay in CountryMatcher. [startAtTop]: [selectedCode] is only the default, so the list opens at its top and not far down on that country. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun CountryPicker(spec: Spec, options: List<CountryMatcher.Option>, selectedCode: String?, onPick: (String?) -> Unit, onDismiss: () -> Unit) {
+internal fun CountryPicker(spec: Spec, options: List<CountryMatcher.Option>, selectedCode: String?, onPick: (String?) -> Unit, onDismiss: () -> Unit, startAtTop: Boolean = false) {
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val keyboard = LocalSoftwareKeyboardController.current
     val pick: (String?) -> Unit = { keyboard?.hide(); onPick(it) }
@@ -123,16 +123,17 @@ internal fun CountryPicker(spec: Spec, options: List<CountryMatcher.Option>, sel
         scrimColor = Color.Black.copy(alpha = .45f)) {
         Column(Modifier.tvMenu().fillMaxWidth().heightIn(max = 520.dp).padding(horizontal = 20.dp).padding(bottom = 16.dp)) {
             Text("Country", fontSize = spec.t(15f), color = Color.White, modifier = Modifier.padding(bottom = 10.dp))
-            PickerBody(spec, options, selectedCode, pick,
+            PickerBody(spec, options, selectedCode, startAtTop, pick,
                 sheet.currentValue == SheetValue.Expanded && !sheet.isAnimationRunning)
         }
     }
 }
 
 @Composable
-private fun PickerBody(spec: Spec, options: List<CountryMatcher.Option>, selectedCode: String?, onPick: (String?) -> Unit, sheetShown: Boolean) {
+private fun PickerBody(spec: Spec, options: List<CountryMatcher.Option>, selectedCode: String?, startAtTop: Boolean, onPick: (String?) -> Unit, sheetShown: Boolean) {
     var query by remember { mutableStateOf("") }
-    val initial = remember { options.indexOfFirst { it.code == selectedCode } }
+    val startCode = selectedCode.takeUnless { startAtTop }
+    val initial = remember { options.indexOfFirst { it.code == startCode } }
     var highlighted by remember { mutableIntStateOf(initial) }
     val rows = remember(options, query) { CountryMatcher.rank(options, query) }
     val focus = remember { FocusRequester() }
@@ -198,7 +199,7 @@ private fun PickerBody(spec: Spec, options: List<CountryMatcher.Option>, selecte
             }
         }
     }
-    if (isTv) tvRows.Follow(remember(rows, above) { List(above) { "ANY" } + rows.map { it.code } }, selectedCode ?: "ANY", sheetShown && window.isWindowFocused)
+    if (isTv) tvRows.Follow(remember(rows, above) { List(above) { "ANY" } + rows.map { it.code } }, startCode ?: "ANY", sheetShown && window.isWindowFocused)
     LaunchedEffect(highlighted, rows) {
         if (!isTv && rows.isNotEmpty()) list.animateScrollToItem((highlighted + if (query.isEmpty()) 1 else 0).coerceAtLeast(0))
     }

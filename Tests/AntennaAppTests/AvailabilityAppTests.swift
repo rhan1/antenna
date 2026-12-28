@@ -199,6 +199,7 @@ final class AvailabilityAppTests: XCTestCase {
         let guide = GuideModel(app: model, directoryStore: DirectoryStore(cacheDirectory: sandbox.folder, fetcher: FailingFetcher()), guideStore: nil)
         guide.uptime = { clock.now().timeIntervalSinceReferenceDate }
         guide.runLater = { DispatchQueue.main.async(execute: $1) }
+        guide.showAllCountries()
         let mapped = await waitUntil(10) { model.availability.streamIDsByChannel.count == channels.count }
         XCTAssertTrue(mapped)
         await store.setGuideOpen(true)
