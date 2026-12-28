@@ -379,6 +379,7 @@ final class PlayerController: ObservableObject {
               let stream = currentStream else { return false }
         mpvOnlyStreams.insert(currentStreamIndex)
         detachItem()
+        apply(machine.handle(.playerChanged))
         startMPV(stream)
         return true
     }

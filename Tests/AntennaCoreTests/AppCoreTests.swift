@@ -247,6 +247,35 @@ final class AppCoreTests: XCTestCase {
         XCTAssertEqual(p.machine.phase, .unavailable)
     }
 
+    // playback-17
+    func testChangeOfPlayerLoadsAgainAndKeepsTheRetryCount() {
+        let p = FakePlayer()
+        p.send(.playerChanged)
+        XCTAssertEqual(p.machine.phase, .idle)
+        p.send(.start(streamCount: 1))
+        p.send(.didStartPlaying)
+        XCTAssertNil(p.timerArmed)
+        p.send(.playerChanged)
+        XCTAssertEqual(p.machine.phase, .loading(stream: 0, attempt: 0))
+        XCTAssertEqual(p.timerArmed, PlaybackStateMachine.startTimeout)
+        XCTAssertEqual(p.loads, [0], "the second player opens the link itself")
+
+        // A link that fails in both players still ends.
+        for attempt in 1...PlaybackStateMachine.maxRetries {
+            p.send(.failed("no picture"))
+            p.send(.didStartPlaying)
+            if attempt == 2 { p.send(.stallBegan) }
+            p.send(.playerChanged)
+            XCTAssertEqual(p.machine.phase, .loading(stream: 0, attempt: attempt))
+        }
+        p.send(.playerChanged)
+        XCTAssertEqual(p.machine.phase, .loading(stream: 0, attempt: PlaybackStateMachine.maxRetries))
+        p.send(.failed("no picture"))
+        XCTAssertEqual(p.machine.phase, .unavailable)
+        p.send(.playerChanged)
+        XCTAssertEqual(p.machine.phase, .unavailable)
+    }
+
     func testEmptyChannelIsUnavailable() {
         let p = FakePlayer()
         p.send(.start(streamCount: 0))
