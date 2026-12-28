@@ -286,7 +286,14 @@ final class CastSession: ObservableObject {
         }
         if let failure = result.route.failure { throw CastStreamFailure(failure) }
         if version.step != .viaMac, result.route.route == .direct, !triedHere.insert(stream.url).inserted { return false }
-        let media = CastMedia(url: result.url, title: channel.name, imageURL: channel.logoURL)
+        var usesFMP4 = false
+        if case .chromecast = destination {
+            // The relay adds the channel's headers itself.
+            usesFMP4 = await CastPlaylist.usesFMP4(at: result.url, headers: result.url == stream.url ? stream.httpHeaders : [:]) == true
+            try Task.checkCancellation()
+            guard generation == expected else { throw CancellationError() }
+        }
+        let media = CastMedia(url: result.url, title: channel.name, imageURL: channel.logoURL, usesFMP4: usesFMP4)
         sentURL = result.url
         switch destination {
         case .chromecast(let device):

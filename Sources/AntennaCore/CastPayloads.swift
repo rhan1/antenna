@@ -10,11 +10,14 @@ public struct CastMedia: Sendable {
     public let url: URL
     public let title: String
     public let imageURL: URL?
+    /// The video comes in MP4 pieces; a TV that is not told expects Transport Stream.
+    public let usesFMP4: Bool
 
-    public init(url: URL, title: String, imageURL: URL? = nil) {
+    public init(url: URL, title: String, imageURL: URL? = nil, usesFMP4: Bool = false) {
         self.url = url
         self.title = title
         self.imageURL = imageURL
+        self.usesFMP4 = usesFMP4
     }
 }
 
@@ -41,6 +44,8 @@ struct CastCommand: Encodable {
         let contentId: String
         let contentType = "application/x-mpegURL"
         let streamType = "LIVE"
+        var hlsSegmentFormat: String?
+        var hlsVideoSegmentFormat: String?
         let metadata: Metadata
 
         struct Metadata: Encodable {
@@ -59,8 +64,10 @@ struct CastCommand: Encodable {
     static func load(_ media: CastMedia, requestID: Int, sessionID: String) -> Self {
         let metadata = Media.Metadata(title: media.title,
                                       images: media.imageURL.map { [.init(url: $0.absoluteString)] })
+        let format = media.usesFMP4 ? "fmp4" : nil
         return Self(type: "LOAD", requestId: requestID, sessionId: sessionID, autoplay: true,
-                    media: Media(contentId: media.url.absoluteString, metadata: metadata))
+                    media: Media(contentId: media.url.absoluteString, hlsSegmentFormat: format,
+                                 hlsVideoSegmentFormat: format, metadata: metadata))
     }
 
     func frame(from sourceID: String, to destinationID: String, on namespace: CastNamespace) throws -> Data {

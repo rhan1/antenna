@@ -90,6 +90,32 @@ import Testing
         #expect(second["requestId"] as? Int == 8)
         #expect(second["sessionId"] as? String == "receiver-session")
         #expect(secondMetadata["images"] == nil)
+        #expect(item["hlsSegmentFormat"] == nil && item["hlsVideoSegmentFormat"] == nil)
+    }
+
+    // cast-9
+    @Test func loadNamesTheSegmentFormatOfAnMP4Channel() throws {
+        let media = CastMedia(url: URL(string: "https://example.test/live.m3u8")!, title: "Example Live", usesFMP4: true)
+        let command = CastCommand.load(media, requestID: 7, sessionID: "receiver-session")
+        let payload = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(command)) as? [String: Any])
+        let item = try #require(payload["media"] as? [String: Any])
+        #expect(item["hlsSegmentFormat"] as? String == "fmp4")
+        #expect(item["hlsVideoSegmentFormat"] as? String == "fmp4")
+        #expect(item["contentType"] as? String == "application/x-mpegURL")
+    }
+
+    // cast-9
+    @Test func playlistTellsItsSegmentFormatAndFirstQuality() throws {
+        let base = try #require(URL(string: "https://example.test/tv/index.m3u8?key=1"))
+        let mp4 = "\u{FEFF}#EXTM3U\r\n#EXT-X-TARGETDURATION:4\r\n  #EXT-X-MAP:URI=\"init.mp4\"\r\n#EXTINF:4,\r\n1.m4s\r\n"
+        let ts = "#EXTM3U\n# no #EXT-X-MAP: here\n#EXTINF:4,\n1.ts\n"
+        let master = "#EXTM3U\n#EXT-X-I-FRAME-STREAM-INF:BANDWIDTH=1,URI=\"i.m3u8\"\n#EXT-X-STREAM-INF:BANDWIDTH=5\n\n# note\nhd/a.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=9\nb.m3u8\n"
+        #expect(CastPlaylist(mp4)?.usesFMP4 == true)
+        #expect(CastPlaylist(ts)?.usesFMP4 == false)
+        #expect(CastPlaylist(mp4)?.firstQuality(relativeTo: base) == nil)
+        #expect(CastPlaylist(master)?.usesFMP4 == false)
+        #expect(CastPlaylist(master)?.firstQuality(relativeTo: base)?.absoluteString == "https://example.test/tv/hd/a.m3u8")
+        #expect(CastPlaylist("<html>#EXT-X-MAP:</html>") == nil)
     }
 
     @Test func heartbeatPingsOnFiveSecondTicksAndStaleConnectionsTimeOut() {

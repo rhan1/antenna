@@ -950,6 +950,77 @@ final class CastAppTests: XCTestCase {
         model.casting.shutdown()
     }
 
+    /// The segment formats each LOAD named, audio then video.
+    private var formats: [[String?]] {
+        tv.received("LOAD").compactMap { $0["media"] as? [String: Any] }
+            .map { [$0["hlsSegmentFormat"] as? String, $0["hlsVideoSegmentFormat"] as? String] }
+    }
+
+    // cast-9
+    func testTVIsToldWhenAChannelComesInMP4Pieces() async {
+        let model = sandbox.makeModel()
+        await cast(testChannel("one", server.url("one")), model: model)
+        XCTAssertEqual(formats, [["fmp4", "fmp4"]])
+        // Below a list of qualities, the first of them tells.
+        server.setVariants("master", ["low", "high"])
+        model.play(testChannel("master", server.url("master")))
+        let master = await waitUntil(15) { tv.loads == ["one", "master"] && model.casting.state == "playing" }
+        XCTAssertTrue(master, "\(tv.loads) \(model.casting.errors)")
+        XCTAssertEqual(formats.last, ["fmp4", "fmp4"])
+        // A channel in the older pieces is sent as before.
+        server.setUnreachableSegments("old")
+        let old = URL(string: server.url("old").absoluteString.replacingOccurrences(of: "index", with: "media"))!
+        model.play(testChannel("old", old))
+        let sent = await waitUntil(15) { tv.loads.count >= 3 }
+        XCTAssertTrue(sent, "\(tv.loads) \(model.casting.errors)")
+        XCTAssertEqual(formats.dropFirst(2).first, [nil, nil])
+    }
+
+    // cast-9: the look goes the way of the cast, so a channel that wants its headers answers it too.
+    func testLookAtTheChannelSendsItsHeaders() async {
+        let model = sandbox.makeModel()
+        server.setRequiredHeaders("hdr", ["User-Agent": "CustomTV/1.0", "Referer": "https://site.example/"])
+        model.play(Channel(id: "hdr", name: "Test hdr", streams: [
+            StreamSource(url: server.url("hdr"), userAgent: "CustomTV/1.0", referrer: "https://site.example/")]))
+        model.casting.cast(to: tv.device)
+        let playing = await waitUntil(15) { model.casting.playsOnTV }
+        XCTAssertTrue(playing, "\(tv.loads) \(model.casting.errors)")
+        XCTAssertEqual(formats, [["fmp4", "fmp4"], ["fmp4", "fmp4"]], "direct, then through the Mac")
+    }
+
+    // cast-9
+    func testChannelThatDoesNotAnswerTheLookIsSentAsBefore() async {
+        let model = sandbox.makeModel()
+        server.setHang("slow", true)
+        model.play(testChannel("slow", server.url("slow")))
+        let begun = Date()
+        model.casting.cast(to: tv.device)
+        let looked = await waitUntil(2.5) { server.playlistRequests("slow") >= 1 }
+        XCTAssertTrue(looked)
+        XCTAssertEqual(tv.loads, [])
+        let sent = await waitUntil(10) { tv.loads == ["slow"] }
+        XCTAssertTrue(sent, "\(tv.loads) \(model.casting.errors)")
+        XCTAssertGreaterThan(Date().timeIntervalSince(begun), 2.5, "nothing waited for the answer")
+        XCTAssertEqual(formats, [[nil, nil]])
+    }
+
+    // cast-9
+    func testSwitchingDuringTheLookSendsNothingForTheOldChannel() async throws {
+        let model = sandbox.makeModel()
+        await cast(testChannel("one", server.url("one")), model: model)
+        server.setHang("slow", true)
+        model.play(testChannel("slow", server.url("slow")))
+        let looked = await waitUntil(5) { server.playlistRequests("slow") == 1 }
+        XCTAssertTrue(looked)
+        XCTAssertEqual(tv.loads, ["one"], "the TV was not told before the answer")
+        model.play(testChannel("two", server.url("two")))
+        let switched = await waitUntil(15) { tv.loads.last == "two" && model.casting.playsOnTV }
+        XCTAssertTrue(switched, "\(tv.loads) \(model.casting.errors)")
+        try await Task.sleep(nanoseconds: 3_500_000_000)
+        XCTAssertEqual(tv.loads, ["one", "two"])
+        XCTAssertEqual(server.playlistRequests("slow"), 1)
+    }
+
     private func hasCastSleepAssertion() -> Bool {
         var ref: Unmanaged<CFDictionary>?
         guard IOPMCopyAssertionsByProcess(&ref) == kIOReturnSuccess,
