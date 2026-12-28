@@ -674,6 +674,8 @@ final class PlaybackAppTests: XCTestCase {
         defer { changes.cancel() }
         player.play(testChannel("odd", server.url("odd")))
         let changed = await waitUntil(15) { player.engineName == "mpv" }
+        // kAudioQueueErr_CannotStart: the first player needs a sound output for a stream without video.
+        try XCTSkipIf(!changed && player.errors.contains { $0.contains("-66681") }, "the Mac's sound output cannot start now")
         XCTAssertTrue(changed, "phase \(player.phase), errors \(player.errors)")
         XCTAssertEqual(phasesBefore?.contains(.playing(stream: 0)), true, "the first player must have played the sound: \(phasesBefore ?? [])")
 
