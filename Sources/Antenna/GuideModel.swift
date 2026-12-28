@@ -171,12 +171,17 @@ final class GuideModel: ObservableObject {
         lastAvailabilityPass = uptime()
         appliedSwitches = switches
         if filter.minQualityLines != nil { recompute(updateAvailability: false); return }
-        let visible = app.visibleChannels(filteredRows)
+        let visible = shown(filteredRows)
         app.updateAvailabilityPriorities(hidden: hiddenIDs(shown: visible))
         guard visible.map(\.id) != rows.map(\.id) else { objectWillChange.send(); return }
         rows = visible
         deselectMissingRow()
         revision += 1
+    }
+
+    /// Favorites keeps its unavailable channels, dimmed; every other list hides them when asked to.
+    private func shown(_ channels: [Channel]) -> [Channel] {
+        filter.favoritesOnly ? channels : app.visibleChannels(channels)
     }
 
     /// The first rows of this list that are hidden as unavailable, to be asked again. `shown` is `filteredRows` without them.
@@ -352,7 +357,7 @@ final class GuideModel: ObservableObject {
             Task { await app.availabilityStore.prioritize(channelIDs: []) }
         }
         filteredRows = rows
-        rows = app.visibleChannels(rows)
+        rows = shown(rows)
         let hidden = hiddenIDs(shown: rows)
         if updateAvailability { app.updateAvailabilityPriorities(directory: directory, hidden: hidden, activeFilter: filteredRows.map(\.id)) }
         else { app.updateAvailabilityPriorities(hidden: hidden) }
@@ -394,7 +399,7 @@ final class GuideModel: ObservableObject {
     func qualityText(_ c: Channel) -> String? { let lines = qualityLines(c); return lines > 0 ? "\(lines)p" : nil }
 
     private(set) var filteredRows: [Channel] = []
-    var hiddenCount: Int { app.availability.hideUnavailable ? filteredRows.filter { app.isChannelUnavailable($0) }.count : 0 }
+    var hiddenCount: Int { app.availability.hideUnavailable && !filter.favoritesOnly ? filteredRows.filter { app.isChannelUnavailable($0) }.count : 0 }
     var hideUnavailable: Bool { app.availability.hideUnavailable }
     func setHideUnavailable(_ hide: Bool) { Task { await app.availabilityStore.setHideUnavailable(hide) } }
     private(set) var lastFilterMs: Double = 0

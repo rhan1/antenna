@@ -88,13 +88,27 @@ public struct Catalog: Codable, Sendable {
     public var categories: [CatalogCategory]
     public var countries: [CatalogCountry]
     public var fetchedAt: Date?
+    /// Where a channel went: station or row id to the row id that took its place. Missing in lists saved by older versions.
+    public var replacedBy: [String: String]?
 
-    public init(channels: [Channel], categories: [CatalogCategory] = [], countries: [CatalogCountry] = [], fetchedAt: Date? = nil) {
+    public init(channels: [Channel], categories: [CatalogCategory] = [], countries: [CatalogCountry] = [], fetchedAt: Date? = nil, replacedBy: [String: String]? = nil) {
         self.channels = channels
         self.categories = categories
         self.countries = countries
         self.fetchedAt = fetchedAt
+        self.replacedBy = replacedBy
     }
 
     public func channel(id: String) -> Channel? { channels.first { $0.id == id } }
+
+    /// The first listed row that took the place of `id`, over any number of steps; nil when they end nowhere or in a circle.
+    public func successor(of id: String) -> String? {
+        guard let replacedBy else { return nil }
+        var seen: Set<String> = [id], step = id
+        while let next = replacedBy[step] ?? replacedBy[String(step.prefix { $0 != "@" })], seen.insert(next).inserted {
+            if let row = channels.first(where: { $0.id == next || ($0.isSeed && Seed.catalogKey(forSeedID: $0.id) == next) }) { return row.id }
+            step = next
+        }
+        return nil
+    }
 }

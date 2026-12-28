@@ -45,6 +45,6 @@ public enum Seed {
         }
         let firstLaunch = remaining.first { $0.id == firstLaunchChannelID }
         let ordered = firstLaunch.map { [$0] } ?? []
-        return Catalog(channels: ordered + merged + remaining.filter { $0.id != firstLaunchChannelID }, categories: catalog.categories, countries: catalog.countries, fetchedAt: catalog.fetchedAt)
+        return Catalog(channels: ordered + merged + remaining.filter { $0.id != firstLaunchChannelID }, categories: catalog.categories, countries: catalog.countries, fetchedAt: catalog.fetchedAt, replacedBy: catalog.replacedBy)
     }
 }
