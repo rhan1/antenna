@@ -100,9 +100,7 @@ public enum AvailabilityPolicy {
     public static let otherRefreshInterval: TimeInterval = 6 * 60 * 60
     public static let unavailableExpiryInterval: TimeInterval = 3 * 24 * 60 * 60
     /// The wait after the first, second and every further confirmed failure of a channel in view or hidden from the list.
-    /// The hourly one is 55 minutes, so that the answer is there before the mark lapses in the list.
     public static let unavailableRetryIntervals: [TimeInterval] = [5 * 60, 15 * 60, 55 * 60]
-    public static let listExpiryInterval: TimeInterval = 60 * 60
     public static let maximumHiddenRechecks = 50
     public static let lapseCheckInterval: TimeInterval = 60
     public static let guideClosedGraceInterval: TimeInterval = 10 * 60
@@ -152,13 +150,12 @@ public enum AvailabilityPolicy {
         return record.status
     }
 
-    /// What the list hides, dims and names: a mark counts for an hour after its last failure.
+    /// What the list hides, dims and names. Only rows in view and `maximumHiddenRechecks` hidden ones are asked sooner,
+    /// so a mark counts until an answer clears it or it expires: the others must not come back unasked.
     public static func listStatus(of record: AvailabilityRecord?, at date: Date) -> AvailabilityStatus {
         let status = effectiveStatus(of: record, at: date)
         guard status.isUnavailable, let record else { return status }
-        if record.failureStep == 0 { return .unknown }
-        if let checkedAt = record.checkedAt, date.timeIntervalSince(checkedAt) >= listExpiryInterval { return .unknown }
-        return status
+        return record.failureStep == 0 ? .unknown : status
     }
 
     public static func recordingProbe(_ status: AvailabilityStatus, in record: AvailabilityRecord,

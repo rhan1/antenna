@@ -296,6 +296,9 @@ final class AvailabilityAppTests: XCTestCase {
         await fetcher.goSilent()
         await store.start()
         clock.advance(61 * 60)
+        await settle()
+        XCTAssertEqual(guide.rows.count, 1, "nobody could ask it: not back by itself after an hour")
+        clock.advance(3 * 86400)
         let back = await waitUntil(6) { guide.rows.count == 2 }
         XCTAssertTrue(back, "the lapsed mark still hides the channel")
         XCTAssertFalse(model.isChannelUnavailable(channels[0]))
@@ -330,6 +333,8 @@ final class AvailabilityAppTests: XCTestCase {
         XCTAssertLessThanOrEqual(peak, 62)
         XCTAssertLessThanOrEqual(total, 62 * 4)
         XCTAssertGreaterThanOrEqual(total, 12 * 3)
+        XCTAssertEqual(guide.hiddenCount, 2_300, "dead channels came back into the list unasked")
+        XCTAssertEqual(guide.rows.count, 0)
         await store.stop()
     }
 }

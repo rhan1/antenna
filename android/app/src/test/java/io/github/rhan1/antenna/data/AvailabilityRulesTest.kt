@@ -245,13 +245,13 @@ class AvailabilityRulesTest {
     }
 
     // avail-1 (4)
-    @Test fun anOldMarkHidesNothingUntilTwoNewFailures() {
+    @Test fun aMarkStandsForSixHoursThenNeedsTwoNewFailures() {
         answers["/x"] = 404 to ""
         val store = store(); val row = channel("row", "/x")
         store.watch(listOf(row), emptyList()); pass(31_000); store.watch(emptyList(), emptyList())
-        pass(58 * minute); assertTrue("59 minutes", store.isUnavailable(row, direct))
-        pass(2 * minute); assertFalse("61 minutes", store.isUnavailable(row, direct))
-        assertEquals("the player still knows", StreamStatus.OFFLINE, store.status(row))
+        pass(61 * minute); assertTrue("nobody asked it: not back by itself after an hour", store.isUnavailable(row, direct))
+        pass(298 * minute); assertTrue("just under six hours", store.isUnavailable(row, direct))
+        pass(2 * minute); assertFalse("six hours", store.isUnavailable(row, direct))
         store.watch(listOf(row), emptyList()); pass(1_000)
         assertEquals("asked at once", 3, asked.size); assertFalse("one new failure", store.isUnavailable(row, direct))
         pass(30_000)
@@ -262,7 +262,7 @@ class AvailabilityRulesTest {
     // avail-1, R7
     @Test fun theListHearsWhenAMarkLapses() {
         val dir = root.resolve("store").apply { mkdirs() }
-        dir.resolve("availability.json").writeText("""{"row":{"status":"OFFLINE","checkedAt":${start - 50 * minute}}}""")
+        dir.resolve("availability.json").writeText("""{"row":{"status":"OFFLINE","checkedAt":${start - 350 * minute}}}""")
         val store = store(); val row = channel("row", "/unreachable")
         store.watch(listOf(row), emptyList()); pass(9 * minute)
         assertTrue(store.isUnavailable(row, direct)); assertEquals(0L, store.updates.value)
@@ -279,7 +279,8 @@ class AvailabilityRulesTest {
         pass(40 * minute); assertTrue("not cleared either", store.isUnavailable(row, direct))
         assertTrue("silence waits ten minutes", asked.count { it == "/x" } in 5..6)
         online = false; pass(10 * minute); online = true
-        pass(11 * minute); assertFalse("an hour after the last real answer", store.isUnavailable(row, direct))
+        pass(11 * minute); assertTrue("an hour of silence clears nothing", store.isUnavailable(row, direct))
+        pass(300 * minute); assertFalse("six hours after the last real answer", store.isUnavailable(row, direct))
         assertEquals(StreamStatus.UNKNOWN, store.status(silent))
     }
 
@@ -338,7 +339,7 @@ class AvailabilityRulesTest {
         val store = store(); val row = channel("row", "/x")
         store.watch(listOf(row), emptyList()); pass(31_000); assertTrue(store.isUnavailable(row, direct))
         store.recordPlayback("row", false, 403) // another kind: noted, not counted
-        store.setGuideShown(false); pass(120 * minute); assertFalse("lapsed", store.isUnavailable(row, direct))
+        store.setGuideShown(false); pass(361 * minute); assertFalse("lapsed", store.isUnavailable(row, direct))
         val before = asked.size
         store.setGuideShown(true); pass(1_000)
         assertEquals(before + 1, asked.size); assertFalse("one new failure", store.isUnavailable(row, direct))
@@ -364,13 +365,14 @@ class AvailabilityRulesTest {
             }
             counts += asked.size - before
         }
+        if (hide) assertEquals("dead rows back in the list", 0, rows.count { !store.isUnavailable(it, direct) })
         println("REQUESTS $name: highest minute ${counts.max()}, two hours ${counts.sum()}")
         assertTrue("highest minute ${counts.max()}", counts.max() <= perMinute)
         assertTrue("two hours ${counts.sum()}", counts.sum() <= total)
     }
     @Test fun twoHoursWithTwelveDeadRowsInView() = twoHours("still rows, marks on file", hide = false, saved = true, perMinute = 12, total = 48)
-    @Test fun twoHoursWithHiddenDeadRowsOnFile() = twoHours("dead rows hidden, marks on file", hide = true, saved = true, perMinute = 110, total = 6_500)
-    @Test fun twoHoursWithHiddenDeadRowsNeverAsked() = twoHours("dead rows hidden, nothing on file", hide = true, saved = false, perMinute = 110, total = 6_500)
+    @Test fun twoHoursWithHiddenDeadRowsOnFile() = twoHours("dead rows hidden, marks on file", hide = true, saved = true, perMinute = 50, total = 200)
+    @Test fun twoHoursWithHiddenDeadRowsNeverAsked() = twoHours("dead rows hidden, nothing on file", hide = true, saved = false, perMinute = 110, total = 5_000)
 
     // tablet-18: 12,109 saved results, then a check every two seconds for ten minutes
     @Test fun writesAtMostOnceEveryTenSeconds() {

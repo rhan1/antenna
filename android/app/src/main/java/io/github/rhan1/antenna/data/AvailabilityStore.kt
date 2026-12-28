@@ -98,8 +98,8 @@ class AvailabilityStore(filesDir: File, client: OkHttpClient = Http.client, priv
         now() - it.checkedAt < TTL && (url == null || it.url == null || it.url == url)
     }
     private val Record.isDead get() = status == StreamStatus.OFFLINE || status == StreamStatus.BLOCKED
-    /** The list's rule: an hour after its last failure a mark says nothing any more. The player and the wall go by [current]. */
-    private fun isMarked(record: Record) = record.isDead && record.streak != 0 && now() - record.checkedAt < MARK
+    /** A mark hides its channel until an answer clears it or [TTL] runs out: only rows in view and [HIDDEN_ROWS] hidden ones are asked sooner, the others must not come back unasked. */
+    private fun isMarked(record: Record) = record.isDead && record.streak != 0 && now() - record.checkedAt < TTL
     fun availability(channel: Channel): List<StreamAvailability> = channel.streams.mapIndexed { index, source ->
         StreamAvailability(current(key(channel, index), source.url)?.status ?: StreamStatus.UNKNOWN, source.labels)
     }
@@ -132,7 +132,7 @@ class AvailabilityStore(filesDir: File, client: OkHttpClient = Http.client, priv
             if (at - lapsesSeenAt in 0 until LAPSES_EVERY) return
             (lapsesSeenAt + 1..at).also { lapsesSeenAt = at }
         }
-        if (records.values.any { it.isDead && it.streak != 0 && it.checkedAt + MARK in since }) announce()
+        if (records.values.any { it.isDead && it.streak != 0 && it.checkedAt + TTL in since }) announce()
     }
     /** The whole Quality queue: an empty list ends it. Rows on screen keep their own place in the other queue. */
     @Synchronized fun prioritize(channels: List<Channel>) {
@@ -276,8 +276,7 @@ class AvailabilityStore(filesDir: File, client: OkHttpClient = Http.client, priv
     }
     companion object {
         private const val TTL = 6 * 60 * 60 * 1000L
-        private const val MARK = 60 * 60_000L
-        /** When a dead channel is asked again. Hourly is 55 minutes, so that the answer is there before the mark lapses. */
+        /** When a dead channel in view or among the hidden ones is asked again. */
         private val RETRY = longArrayOf(5 * 60_000L, 15 * 60_000L, 55 * 60_000L)
         internal const val HIDDEN_ROWS = 50
         private const val ROUND = 30_000L

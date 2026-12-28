@@ -737,7 +737,7 @@ final class AvailabilityTests: XCTestCase, @unchecked Sendable {
         XCTAssertEqual(snap.status(for: ok), .ok)
         XCTAssertEqual(snap.countText(for: rows), "1 channels · 2 hidden")
 
-        // Guide stays closed past grace period so no checks run; just under 3 days the addresses are still known as dead, but the list hides nothing after an hour.
+        // Guide stays closed past grace period so no checks run; just under 3 days the marks still stand.
         clock.advance(3 * 86400 - 60)
         let paused = await store.isPaused
         XCTAssertTrue(paused)
@@ -746,7 +746,7 @@ final class AvailabilityTests: XCTestCase, @unchecked Sendable {
         snap = await store.snapshot()
         XCTAssertEqual(snap.status(for: dead), .offline)
         XCTAssertEqual(snap.status(for: blocked), .blocked)
-        XCTAssertEqual(snap.countText(for: rows), "3 channels · 0 hidden")
+        XCTAssertEqual(snap.countText(for: rows), "1 channels · 2 hidden")
 
         // At 3 days and weeks later (without reaching these channels in the check queue),
         // offline and blocked marks expire to unknown so channels show again, while ok stays ok.
@@ -839,7 +839,7 @@ final class AvailabilityTests: XCTestCase, @unchecked Sendable {
     }
 
     // avail-1
-    func testMarkOlderThanAnHourHidesNothingUntilTwoNewFailures() async {
+    func testMarkStandsForThreeDaysThenNeedsTwoNewFailures() async {
         let clock = AvailabilityTestClock(), fetcher = AvailabilityTestFetcher()
         let dead = stream("dead"), row = channel("dead", [dead])
         await fetcher.set(dead, status: 403)
@@ -850,23 +850,21 @@ final class AvailabilityTests: XCTestCase, @unchecked Sendable {
         _ = await store.runDueChecks()
         clock.advance(30)
         _ = await store.runDueChecks()
-        clock.advance(59 * 60)
+        clock.advance(61 * 60)
+        let hour = await hidden()
+        XCTAssertEqual(hour, 1, "nobody asked it: not back by itself after an hour")
+        clock.advance(3 * 86400 - 62 * 60)
         let fresh = await hidden()
         XCTAssertEqual(fresh, 1)
         clock.advance(2 * 60)
         let lapsed = await hidden()
-        XCTAssertEqual(lapsed, 0, "a mark of 61 minutes still hides the channel")
-        let address = await store.snapshot().status(forStreamID: dead.id)
-        XCTAssertEqual(address, .blocked, "routing and the player keep today's times")
+        XCTAssertEqual(lapsed, 0, "a mark of three days still hides the channel")
 
-        // A play without an answer and then one refusal are not two failures.
-        await store.recordPlayback(dead, succeeded: false)
-        clock.advance(30)
         _ = await store.runDueChecks()
         let once = await hidden()
         XCTAssertEqual(once, 0, "a single failure brought the mark back")
         let pending = await store.snapshot().status(forStreamID: dead.id)
-        XCTAssertEqual(pending, .blocked)
+        XCTAssertEqual(pending, .unknown)
         clock.advance(30)
         _ = await store.runDueChecks()
         let twice = await hidden()
@@ -895,7 +893,7 @@ final class AvailabilityTests: XCTestCase, @unchecked Sendable {
             clock.advance(60)
             _ = await store.runDueChecks()
             let counts = await store.snapshot().counts(for: [deadRow, silentRow])
-            XCTAssertEqual(counts.unavailable, minute < 60 ? 1 : 0, "minute \(minute)")
+            XCTAssertEqual(counts.unavailable, 1, "minute \(minute)")
         }
         let requests = await fetcher.requested.dropFirst(asked).filter { $0.url?.host == "a.test" }.count
         XCTAssertEqual(requests, 2, "silence keeps its waits of 10 minutes and an hour")
@@ -919,7 +917,7 @@ final class AvailabilityTests: XCTestCase, @unchecked Sendable {
         await store.setGuideOpen(true)
         let snapshot = await store.snapshot()
         XCTAssertEqual(rows.map { snapshot.status(for: $0) }, [.offline, .offline, .ok])
-        XCTAssertEqual(snapshot.countText(for: rows), "2 channels · 1 hidden", "only the mark of the last hour hides")
+        XCTAssertEqual(snapshot.countText(for: rows), "1 channels · 2 hidden", "both marks still hide")
         let early = await store.runDueChecks()
         clock.advance(60)
         let due = await store.runDueChecks()
