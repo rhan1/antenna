@@ -16,6 +16,8 @@ final class CastAirPlayController: NSObject, @preconcurrency AVRoutePickerViewDe
     var onStreamFailed: ((String) -> Bool)?
     /// The picker was closed and no TV connected in time.
     var onNoRoute: (() -> Void)?
+    /// The TV came back after a channel change had interrupted the route.
+    var onRouteBack: (() -> Void)?
 
     private var state: CastAirPlayState = .idle
     private var playerObserver: NSKeyValueObservation?
@@ -24,6 +26,10 @@ final class CastAirPlayController: NSObject, @preconcurrency AVRoutePickerViewDe
     private var routeObserver: NSKeyValueObservation?
     private var routeID: UUID?
     private var pendingRoute: DispatchWorkItem?
+    private var pendingReturn: DispatchWorkItem?
+    private var playingObserver: NSKeyValueObservation?
+    private var loaded: (stream: StreamSource, url: URL)?
+    var waitsForRoute: Bool { state.isWaiting }
     var pickerPopover: NSPopover?
     /// Delayed work; a test replaces it to drive time by hand.
     var runLater: (TimeInterval, DispatchWorkItem) -> Void = { DispatchQueue.main.asyncAfter(deadline: .now() + $0, execute: $1) }
@@ -35,6 +41,8 @@ final class CastAirPlayController: NSObject, @preconcurrency AVRoutePickerViewDe
     private struct RouteAudio {
         var permitsPlayback = false
         var disconnected = false
+        /// Antenna replaced the item: losing the route is no disconnection until the new one plays.
+        var switching = false
     }
     private var routeAudio: OSAllocatedUnfairLock<RouteAudio>?
 
@@ -48,17 +56,33 @@ final class CastAirPlayController: NSObject, @preconcurrency AVRoutePickerViewDe
             let message = player.error?.localizedDescription ?? "The AirPlay player failed"
             DispatchQueue.main.async { [weak self] in self?.handle(.failure(message)) }
         }
+        playingObserver = player.observe(\.timeControlStatus) { [weak self] _, _ in
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.player.timeControlStatus == .playing, self.externalAudioPermitted else { return }
+                self.handle(.playing)
+                self.routeAudio?.withLock { $0.switching = false }
+            }
+        }
     }
 
     deinit {
         pendingRoute?.cancel()
+        pendingReturn?.cancel()
         for token in itemNotifications { NotificationCenter.default.removeObserver(token) }
         Self.silence(player)
         player.allowsExternalPlayback = false
     }
 
     /// Pass the selected stream and optionally the receiver-reachable relay URL supplied by the cast session.
-    func prepare(stream: StreamSource, title: String, resolvedURL: URL? = nil) {
+    /// With `adopting`, a picture that is loaded already from the same address stays; returns whether it did.
+    @discardableResult
+    func prepare(stream: StreamSource, title: String, resolvedURL: URL? = nil, adopting: Bool = false) -> Bool {
+        let url = resolvedURL ?? stream.url
+        if adopting, let loaded, loaded == (stream, url), itemObserver != nil, player.currentItem?.status != .failed {
+            playExternally()
+            return true
+        }
+        loaded = (stream, url)
         var options: [String: Any] = [:]
         if resolvedURL == nil {
             if let userAgent = stream.userAgent, !userAgent.isEmpty {
@@ -67,7 +91,8 @@ final class CastAirPlayController: NSObject, @preconcurrency AVRoutePickerViewDe
             let headers = stream.httpHeaders
             if !headers.isEmpty { options["AVURLAssetHTTPHeaderFieldsKey"] = headers }
         }
-        prepare(asset: AVURLAsset(url: resolvedURL ?? stream.url, options: options), title: title)
+        prepare(asset: AVURLAsset(url: url, options: options), title: title)
+        return false
     }
 
     private func prepare(asset: AVURLAsset, title: String) {
@@ -81,8 +106,26 @@ final class CastAirPlayController: NSObject, @preconcurrency AVRoutePickerViewDe
         stopObservingItem()
         let item = AVPlayerItem(asset: asset)
         observeItem(item, title: title)
+        _ = state.handle(.itemReplaced)
+        if state.isConnected { routeAudio?.withLock { $0.switching = true } }
         player.replaceCurrentItem(with: item)
         playExternally()
+        channelChanges()
+    }
+
+    /// A TV that is waited for gets the whole time again for another channel.
+    func channelChanges() {
+        if state.isWaiting { waitForRoute() }
+    }
+
+    private func waitForRoute() {
+        pendingReturn?.cancel()
+        // As in the picker, the route comes back only through playback: roll without sound until it does.
+        Self.silence(player)
+        player.play()
+        let work = DispatchWorkItem { [weak self] in self?.handle(.returnTimeOver) }
+        pendingReturn = work
+        runLater(CastAirPlayState.returnTime, work)
     }
 
     /// Present the native control from the AirPlay menu item, anchored to a visible view.
@@ -132,7 +175,7 @@ final class CastAirPlayController: NSObject, @preconcurrency AVRoutePickerViewDe
             guard let active = change.newValue else { return }
             let leftExternalRoute = !active && change.oldValue == true
             audio.withLock {
-                if leftExternalRoute { $0.disconnected = true }
+                if leftExternalRoute, !$0.switching { $0.disconnected = true }
                 $0.permitsPlayback = active && !$0.disconnected
             }
             if !active { Self.silence(player) }
@@ -140,14 +183,22 @@ final class CastAirPlayController: NSObject, @preconcurrency AVRoutePickerViewDe
                 guard let self, self.routeID == id else { return }
                 if active {
                     guard self.externalAudioPermitted else { return }
+                    let cameBack = self.state.isWaiting
+                    if cameBack {
+                        self.pendingReturn?.cancel()
+                        self.pendingReturn = nil
+                        self.routeAudio?.withLock { $0.switching = false }
+                    }
                     // The public macOS picker does not expose the selected route's name.
                     self.handle(.routeChanged(active: true, name: nil))
                     if self.routeID == id { self.playExternally() }
+                    if cameBack { self.onRouteBack?() }
                 } else if leftExternalRoute {
                     if self.state == .prepared {
                         self.handle(.failure("AirPlay disconnected before playback started"))
                     } else {
                         self.handle(.routeChanged(active: false, name: nil))
+                        self.channelChanges()
                     }
                 }
             }
@@ -203,13 +254,15 @@ final class CastAirPlayController: NSObject, @preconcurrency AVRoutePickerViewDe
     }
 
     private func playExternally() {
-        guard case .active = state, externalAudioPermitted else { return }
+        guard state.isConnected, externalAudioPermitted else { return }
         player.play()
         applyAudio()
     }
 
     private func applyAudio() {
-        guard case .active = state, externalAudioPermitted else {
+        // Silent already, and it has to keep rolling.
+        if state.isWaiting { return }
+        guard state.isConnected, externalAudioPermitted else {
             Self.silence(player)
             return
         }
@@ -230,6 +283,9 @@ final class CastAirPlayController: NSObject, @preconcurrency AVRoutePickerViewDe
             Self.silence(player)
             pendingRoute?.cancel()
             pendingRoute = nil
+            pendingReturn?.cancel()
+            pendingReturn = nil
+            loaded = nil
             routeID = nil
             routeAudio = nil
             routeObserver = nil

@@ -138,4 +138,56 @@ import Testing
         #expect(state.handle(.stop(reason: "AirPlay stopped")) == nil)
         #expect(state == .idle)
     }
+
+    private func switching() -> CastAirPlayState {
+        var state: CastAirPlayState = .idle
+        _ = state.handle(.prepare)
+        _ = state.handle(.routeChanged(active: true, name: nil))
+        #expect(state.handle(.itemReplaced) == nil)
+        return state
+    }
+
+    // cast-8
+    @Test func routeLostByAntennasOwnChangeWaitsForItsReturn() {
+        var state = switching()
+        #expect(state.handle(.routeChanged(active: false, name: nil)) == nil)
+        #expect(state.isWaiting)
+        #expect(state.isConnected)
+        #expect(state.handle(.itemReplaced) == nil)
+        #expect(state.isWaiting, "another channel does not bring the TV back")
+        #expect(state.handle(.playing) == nil)
+        #expect(state.isWaiting, "playing without the TV does not either")
+        #expect(state.handle(.routeChanged(active: true, name: nil)) == nil)
+        #expect(state == .active("AirPlay"))
+        #expect(state.handle(.returnTimeOver) == nil, "a late timer ends nothing")
+        #expect(state.handle(.routeChanged(active: false, name: nil)) == .changed(active: false, message: "AirPlay disconnected"))
+    }
+
+    // cast-8
+    @Test func routeThatStaysAwayEndsAfterTheWait() {
+        var state = switching()
+        #expect(state.handle(.returnTimeOver) == nil)
+        _ = state.handle(.routeChanged(active: false, name: nil))
+        #expect(state.handle(.returnTimeOver) == .changed(active: false, message: "AirPlay disconnected"))
+        #expect(state == .idle)
+    }
+
+    // cast-8
+    @Test func routeLostAfterTheNewChannelPlaysEndsAtOnce() {
+        var state = switching()
+        #expect(state.handle(.playing) == nil)
+        #expect(state == .active("AirPlay"))
+        #expect(state.handle(.routeChanged(active: false, name: nil)) == .changed(active: false, message: "AirPlay disconnected"))
+    }
+
+    // cast-8
+    @Test func stopAndFailureEndTheWait() {
+        var stopped = switching()
+        _ = stopped.handle(.routeChanged(active: false, name: nil))
+        var failed = stopped
+        #expect(stopped.handle(.stop(reason: "AirPlay stopped")) == .changed(active: false, message: "AirPlay stopped"))
+        #expect(failed.handle(.failure("broken")) == .failed("broken"))
+        #expect(stopped == .idle && failed == .idle)
+        #expect(stopped.handle(.returnTimeOver) == nil)
+    }
 }
