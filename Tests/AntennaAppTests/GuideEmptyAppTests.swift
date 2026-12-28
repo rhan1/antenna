@@ -146,20 +146,36 @@ final class GuideEmptyAppTests: XCTestCase {
         await settle()
         XCTAssertEqual(guide.rows.count, 1)
 
-        // With a saved favorite that is hidden as unavailable, Favorites says "No channels match" + hidden count, not "No favorites yet".
+        // A favorite stays in Favorites with the words for why it cannot play, when it goes offline there and when Favorites opens again.
+        guide.runLater = { DispatchQueue.main.async(execute: $1) }
         model.toggleFavorite("c1")
-        await markOffline(channels[0], in: store, model: model)
         guide.filter.favoritesOnly = true
+        await settle()
+        await markOffline(channels[0], in: store, model: model)
+        await settle()
+        XCTAssertTrue(guide.hideUnavailable)
+        XCTAssertEqual(guide.rows.map(\.id), ["c1"], "the check result took the favorite away")
+        guide.filter.favoritesOnly = false
+        guide.filter.favoritesOnly = true
+        await settle()
+        controller.grid.layoutSubtreeIfNeeded()
+        XCTAssertEqual(guide.rows.map(\.id), ["c1"])
+        XCTAssertTrue(guide.rowLine(channels[0]).contains("Offline"))
+        XCTAssertEqual(guide.hiddenCount, 0)
+        XCTAssertNil(emptyHost(in: controller.grid))
+
+        // Outside Favorites it is still hidden and counted.
+        guide.filter.favoritesOnly = false
         await settle()
         controller.grid.layoutSubtreeIfNeeded()
         XCTAssertEqual(guide.rows.count, 0)
         XCTAssertEqual(guide.hiddenCount, 1)
         XCTAssertEqual(guide.emptyText, "No channels match")
-        let hiddenFavHost = try XCTUnwrap(emptyHost(in: controller.grid))
-        XCTAssertEqual(hiddenFavHost.rootView.headline, "No channels match")
-        XCTAssertEqual(hiddenFavHost.rootView.detail, "1 hidden as unavailable")
-        hiddenFavHost.rootView.clear()
-        // Clearing Favorites still leaves the only channel unavailable, so Clear filters also turns Hide unavailable off.
+        let hiddenHost = try XCTUnwrap(emptyHost(in: controller.grid))
+        XCTAssertEqual(hiddenHost.rootView.headline, "No channels match")
+        XCTAssertEqual(hiddenHost.rootView.detail, "1 hidden as unavailable")
+        hiddenHost.rootView.clear()
+        // The only channel is unavailable, so Clear filters also turns Hide unavailable off.
         let revealed = await waitUntil(5) { guide.filter == DirectoryFilter() && !guide.hideUnavailable && guide.rows.count == 1 }
         XCTAssertTrue(revealed, "Clear filters left every channel hidden")
     }
