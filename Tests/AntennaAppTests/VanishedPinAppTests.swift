@@ -40,12 +40,12 @@ private final class ChangingList: CatalogFetcher, @unchecked Sendable {
     private var files: [String: String] = [:]
     func fetch(_ name: String) async throws -> Data { Data(lock.withLock { files[name] ?? "[]" }.utf8) }
 
-    /// `stations` are the JSON rows of channels.json; `addresses` are (station or nil, title, address).
-    func set(_ stations: [String], _ addresses: [(String?, String, String)]) {
+    /// `stations` and `feeds` are the JSON rows of channels.json and feeds.json; `addresses` are (station, "station@feed" or nil, title, address).
+    func set(_ stations: [String], feeds: [String] = [], _ addresses: [(String?, String, String)]) {
         let rows = addresses.map { station, title, address in
-            #"{\#(station.map { #""channel":"\#($0)","# } ?? "")"title":"\#(title)","url":"http://localhost:1/\#(address).m3u8"}"#
+            #"{\#(station.map { #""channel":"\#($0.replacingOccurrences(of: "@", with: #"","feed":""#))","# } ?? "")"title":"\#(title)","url":"http://localhost:1/\#(address).m3u8"}"#
         }
-        lock.withLock { files = ["channels": "[" + stations.joined(separator: ",") + "]", "streams": "[" + rows.joined(separator: ",") + "]"] }
+        lock.withLock { files = ["channels": "[" + stations.joined(separator: ",") + "]", "feeds": "[" + feeds.joined(separator: ",") + "]", "streams": "[" + rows.joined(separator: ",") + "]"] }
     }
 }
 
@@ -195,5 +195,100 @@ final class MovedChannelAppTests: XCTestCase {
         list.set(stations, names.map { ($0, "", $0) })
         await refresh(model)
         XCTAssertEqual(model.favoriteChannels.map(\.id), saved)
+    }
+
+    /// The app starts again with the list that the last fetch saved.
+    private func nextLaunch() -> AppModel {
+        let model = sandbox.makeModel(store: store)
+        model.setCatalogForTesting(store.loadCached())
+        return model
+    }
+
+    private let twoFeeds = [#"{"channel":"x","id":"East","is_main":true}"#, #"{"channel":"x","id":"West","name":"West"}"#]
+    private let xStations = [#"{"id":"x","name":"X"}"#, #"{"id":"a"}"#, #"{"id":"b"}"#, #"{"id":"c"}"#]
+    private let others: [(String?, String, String)] = [("a", "", "a"), ("b", "", "b"), ("c", "", "c")]
+
+    func testAStarNeverMovesToAnotherFeedThatWasThereAllAlong() async throws {
+        let both: [(String?, String, String)] = [("x@East", "X", "east"), ("x@West", "X West", "west")]
+        for stars in [["x@East", "x@West"], ["x@East"]] {
+            for restart in [false, true] {
+                prefs.favorites = stars
+                prefs.pinned = ["x@East"]
+                var model = sandbox.makeModel(store: store)
+                list.set(xStations, feeds: twoFeeds, others + both)
+                await refresh(model)
+                XCTAssertEqual(try id(model, "X"), "x@East")
+                if restart { model = nextLaunch() }
+
+                // The main feed has no address for a day, so the other one is named plain "X".
+                list.set(xStations, feeds: twoFeeds, others + [both[1]])
+                await refresh(model)
+                XCTAssertEqual(try id(model, "X"), "x@West")
+                XCTAssertEqual(model.favorites, stars)
+                XCTAssertEqual(model.pinned, ["x@East"])
+                if restart { model = nextLaunch() }
+
+                list.set(xStations, feeds: twoFeeds, others + both)
+                await refresh(model)
+                XCTAssertEqual(model.favoriteChannels.map(\.id), stars)
+                XCTAssertEqual(model.pinnedChannels.map(\.id), ["x@East"])
+            }
+        }
+    }
+
+    func testAStarNeverMovesByNameOntoASavedID() async throws {
+        let model = sandbox.makeModel(store: store)
+        list.set(xStations, others + [(nil, "Headlines", "one")])
+        await refresh(model)
+        let old = try id(model, "Headlines")
+        list.set(xStations, others + [(nil, "Headlines", "two")])
+        let next = try await store.refresh(force: true)
+        let new = try XCTUnwrap(next.channels.first { $0.name == "Headlines" }?.id)
+        prefs.favorites = [old, "a@main"]
+        model.togglePinned(old)
+        prefs.recents = [new]
+        await refresh(model)
+        XCTAssertEqual(model.favorites, [old, "a@main"])
+        XCTAssertEqual(model.pinned, [old])
+        XCTAssertEqual(model.recents, [new])
+    }
+
+    func testAnEmptyFeedsFileMovesNothing() async throws {
+        let model = sandbox.makeModel(store: store)
+        list.set(xStations, feeds: twoFeeds, others + [("x", "X", "east")])
+        await refresh(model)
+        prefs.favorites = []
+        model.toggleFavorite("x@East")
+
+        list.set(xStations, others + [("x", "X", "east")])
+        await refresh(model)
+        XCTAssertEqual(try id(model, "X"), "x@main")
+        XCTAssertEqual(model.favorites, ["x@East"])
+
+        list.set(xStations, feeds: twoFeeds, others + [("x", "X", "east")])
+        await refresh(model)
+        XCTAssertEqual(model.favoriteChannels.map(\.id), ["x@East"])
+    }
+
+    func testAListThatShrinksForGoodIsAcceptedAtTheNextStart() async throws {
+        let many: [(String?, String, String)] = (0..<40).map { (nil, "Row \($0)", "row\($0)") }
+        let few = Array(many.prefix(27))
+        prefs.defaults.set(12_000, forKey: "listedChannels")
+        var model = sandbox.makeModel(store: store)
+        XCTAssertNil(prefs.defaults.object(forKey: "listedChannels"))
+        list.set([], many + [(nil, "Headlines", "one")])
+        await refresh(model)
+        let old = try id(model, "Headlines")
+        prefs.favorites = []
+        model.toggleFavorite(old)
+
+        list.set([], few + [(nil, "Headlines", "one")])
+        await refresh(model)
+        model = nextLaunch()
+        list.set([], few + [(nil, "Headlines", "two")])
+        await refresh(model)
+        let new = try id(model, "Headlines")
+        XCTAssertNotEqual(new, old)
+        XCTAssertEqual(model.favorites, [new])
     }
 }

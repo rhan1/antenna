@@ -15,11 +15,11 @@ public final class Preferences: @unchecked Sendable {
         static let pinned = "pinned"
         static let frame = "playerFrame"
         static let channelNames = "savedChannelNames"
-        static let listedChannels = "listedChannels"
     }
 
     public init(defaults: UserDefaults) {
         self.defaults = defaults
+        defaults.removeObject(forKey: "listedChannels") // left by an earlier test build
         migrateFirstLaunchReference()
     }
 
@@ -133,12 +133,14 @@ public final class Preferences: @unchecked Sendable {
     }
 
     /// Stars, pins, recents and the start channel go along when a channel gets a new id: to its known successor, else to
-    /// the only row with its saved name. An id that fits nothing stays as it is and counts again when its channel is back.
-    public func followMovedChannels(in catalog: Catalog) {
-        let listed = catalog.channels.reduce(0) { $0 + ($1.isSeed ? 0 : 1) }
+    /// the only row with its saved name when that row is new since `previous`, the last accepted list. An id that fits
+    /// nothing stays as it is and counts again when its channel is back. False when the list is refused.
+    @discardableResult
+    public func followMovedChannels(in catalog: Catalog, after previous: Catalog? = nil) -> Bool {
+        func listed(_ catalog: Catalog) -> Int { catalog.channels.reduce(0) { $0 + ($1.isSeed ? 0 : 1) } }
         // Built-in rows only, or a list that lost over a quarter of its rows at once: nothing says that a channel is gone.
-        guard listed > 0, listed * 4 >= defaults.integer(forKey: Key.listedChannels) * 3 else { return }
-        if defaults.integer(forKey: Key.listedChannels) != listed { defaults.set(listed, forKey: Key.listedChannels) }
+        let count = listed(catalog)
+        guard count > 0, count * 4 >= (previous.map(listed) ?? 0) * 3 else { return false }
 
         let saved = Set(favorites + pinned + recents + [lastChannelID].compactMap { $0 })
         let oldNames = defaults.dictionary(forKey: Key.channelNames) as? [String: String] ?? [:]
@@ -153,10 +155,17 @@ public final class Preferences: @unchecked Sendable {
         for row in catalog.channels where wanted.contains(row.name) { rows[row.name, default: []].append(row.id) }
 
         var moved: [String: String] = [:]
-        for id in saved.subtracting(present) {
-            let sameName = names[id].flatMap { rows[$0] } ?? []
-            guard let new = catalog.successor(of: id) ?? (sameName.count == 1 ? sameName[0] : nil) else { continue }
-            moved[id] = new
+        let missing = saved.subtracting(present)
+        for id in missing { moved[id] = catalog.successor(of: id) }
+        if let previous {
+            let taken = saved.union(moved.values)
+            for (name, ids) in Dictionary(grouping: missing.filter { moved[$0] == nil && names[$0] != nil }, by: { names[$0]! }) {
+                guard ids.count == 1, let row = rows[name], row.count == 1, !taken.contains(row[0]),
+                      // "@main" stands for a feed the feeds file does not name: when that file is empty, no channel has moved.
+                      row[0] != ids[0].prefix(while: { $0 != "@" }) + "@main",
+                      previous.channel(id: row[0]) == nil else { continue }
+                moved[ids[0]] = row[0]
+            }
         }
         for (old, new) in moved {
             names[old] = nil
@@ -167,12 +176,13 @@ public final class Preferences: @unchecked Sendable {
         // A name that several listed channels share cannot tell later which of them was meant.
         for id in present.union(moved.values) where names[id].flatMap({ rows[$0]?.count }) != 1 { names[id] = nil }
         if names != oldNames { defaults.set(names, forKey: Key.channelNames) }
-        guard !moved.isEmpty else { return }
+        guard !moved.isEmpty else { return true }
         func follow(_ ids: [String]) -> [String] { ids.map { moved[$0] ?? $0 } }
         if favorites.contains(where: { moved[$0] != nil }) { favorites = follow(favorites) }
         if pinned.contains(where: { moved[$0] != nil }) { pinned = follow(pinned) }
         if recents.contains(where: { moved[$0] != nil }) { recents = follow(recents) }
         if let id = lastChannelID, let new = moved[id] { lastChannelID = new }
+        return true
     }
 
     /// Launch rule: the last channel watched when the catalog still has it; on the very first launch, or when

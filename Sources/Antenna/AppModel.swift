@@ -56,6 +56,8 @@ final class AppModel: ObservableObject {
     private var watchRecorded = false
 
     @Published private(set) var catalog: Catalog { didSet { availabilityCatalogRevision += 1; followMovedChannels() } }
+    /// The last list with all its rows that was accepted; a row that is not in it is new.
+    private var acceptedCatalog: Catalog?
     @Published private(set) var current: Channel?
     @Published var muted: Bool { didSet { applyAudio(); if persistAudio { prefs.muted = muted } } }
     @Published var volume: Float { didSet { applyAudio(); if persistAudio { prefs.volume = volume } } }
@@ -93,7 +95,7 @@ final class AppModel: ObservableObject {
         self.persistAudio = !forceMuted
         let saved = Self.playbackCatalog(store.loadCached())
         self.catalog = saved
-        prefs.followMovedChannels(in: saved)
+        if prefs.followMovedChannels(in: saved) { acceptedCatalog = saved }
         self.muted = forceMuted ? true : prefs.muted
         self.volume = prefs.volume
         self.favorites = prefs.favorites
@@ -221,7 +223,7 @@ final class AppModel: ObservableObject {
 
     /// Also remembers the names of the channels that are saved now, for the day one of them gets a new id.
     private func followMovedChannels() {
-        prefs.followMovedChannels(in: catalog)
+        if prefs.followMovedChannels(in: catalog, after: acceptedCatalog) { acceptedCatalog = catalog }
         if favorites != prefs.favorites { favorites = prefs.favorites }
         if recents != prefs.recents { recents = prefs.recents }
         if pinned != prefs.pinned { pinned = prefs.pinned }
