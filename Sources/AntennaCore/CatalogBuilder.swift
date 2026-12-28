@@ -7,7 +7,7 @@ public enum CatalogBuilder {
     }
     private struct Station: Decodable {
         let id: String; let name: String?; let alt_names: [String]?; let country: String?
-        let categories: [String]?; let is_nsfw: Bool?; let closed: String?
+        let categories: [String]?; let is_nsfw: Bool?; let closed: String?; let replaced_by: String?
     }
     private struct Feed: Decodable { let channel: String; let id: String; let name: String?; let is_main: Bool? }
     private struct Stream: Decodable {
@@ -91,8 +91,19 @@ public enum CatalogBuilder {
             result.append(Channel(id: key.channel + "@" + key.feed, name: name, altNames: alternatives, country: station.country, categories: station.categories ?? [], logoURL: chosen, streams: ordered, iptvChannelID: key.channel))
         }
         result.sort { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        let listedFeeds = Dictionary(grouping: groups.keys, by: \.channel).mapValues { $0.map(\.feed) }
+        var replacedBy: [String: String] = [:]
+        for station in stations {
+            guard let next = station.replaced_by, !next.isEmpty else { continue }
+            if next.contains("@") { replacedBy[station.id] = next; continue }
+            // The same feed of the new station when it is listed, else its main feed, else the only one there is.
+            let listed = listedFeeds[next] ?? []
+            for feed in feedsByStation[station.id] ?? [] where listed.contains(feed.id) { replacedBy[station.id + "@" + feed.id] = next + "@" + feed.id }
+            let main = feedsByStation[next]?.first(where: { $0.is_main == true })?.id ?? "main"
+            replacedBy[station.id] = next + "@" + (listed.count == 1 ? listed[0] : main)
+        }
         let cats = try decode(Category.self, categories).map { CatalogCategory(id: $0.id, name: $0.name ?? $0.id) }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
         let nations = try decode(Country.self, countries).map { CatalogCountry(code: $0.code, name: $0.name ?? $0.code, flag: $0.flag ?? "") }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
-        return Catalog(channels: result, categories: cats, countries: nations, fetchedAt: fetchedAt)
+        return Catalog(channels: result, categories: cats, countries: nations, fetchedAt: fetchedAt, replacedBy: replacedBy)
     }
 }

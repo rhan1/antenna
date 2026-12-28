@@ -31,6 +31,28 @@ final class CatalogTests: XCTestCase {
         XCTAssertEqual(c.channel(id: "both@main")?.streams.map(\.url.absoluteString), ["https://a.test/z.m3u8"])
         XCTAssertNotNil(c.channel(id: "video@main"), "other formats stay listed")
     }
+    // guide-23
+    func testSuccessorsLeadToAListedRow() throws {
+        let stations = #"[{"id":"old","closed":"2026-01-01","replaced_by":"new"},{"id":"exact","closed":"2026-01-01","replaced_by":"new@Asia"},{"id":"one","closed":"2026-01-01","replaced_by":"single"},{"id":"bb","closed":"2026-01-01","replaced_by":"BloombergTV.us@US"},{"id":"lost","closed":"2026-01-01","replaced_by":"nowhere"},{"id":"new"},{"id":"single"},{"id":"BloombergTV.us"}]"#
+        let feeds = #"[{"channel":"old","id":"SD","is_main":true},{"channel":"old","id":"Asia"},{"channel":"new","id":"HD","is_main":true},{"channel":"new","id":"Asia"},{"channel":"single","id":"SD","is_main":true},{"channel":"single","id":"HD"}]"#
+        let streams = #"[{"channel":"new","url":"https://a.test/a.m3u8"},{"channel":"new","feed":"Asia","url":"https://a.test/b.m3u8"},{"channel":"single","feed":"HD","url":"https://a.test/c.m3u8"},{"channel":"BloombergTV.us","feed":"US","url":"https://a.test/d.m3u8"}]"#
+        let built = Seed.merge(seed: Seed.channels, into: try build(stations, streams, feeds: feeds))
+        let reopened = try JSONDecoder().decode(Catalog.self, from: JSONEncoder().encode(built))
+        for c in [built, reopened] {
+            XCTAssertEqual(c.successor(of: "old@SD"), "new@HD")
+            XCTAssertEqual(c.successor(of: "old@Asia"), "new@Asia")
+            XCTAssertEqual(c.successor(of: "exact@SD"), "new@Asia")
+            XCTAssertEqual(c.successor(of: "one@SD"), "single@HD")
+            XCTAssertEqual(c.successor(of: "bb@SD"), "bloomberg-us")
+            XCTAssertNil(c.successor(of: "lost@SD"))
+            XCTAssertNil(c.successor(of: "new@HD"))
+        }
+    }
+    func testAListSavedWithoutSuccessorsOpens() throws {
+        let old = try JSONDecoder().decode(Catalog.self, from: Data(#"{"channels":[],"categories":[],"countries":[]}"#.utf8))
+        XCTAssertNil(old.replacedBy)
+        XCTAssertNil(old.successor(of: "old@SD"))
+    }
     func testIPHosts() throws {
         let c = try build(#"[{"id":"v4"},{"id":"v6"},{"id":"host"},{"id":"nip"}]"#, #"[{"channel":"v4","url":"http://23.237.104.106:8080/x.m3u8"},{"channel":"v6","url":"http://[2001:db8::1]/x.m3u8"},{"channel":"host","url":"https://example.com/x.m3u8"},{"channel":"nip","url":"https://1.2.3.4.nip.io/x.m3u8"}]"#)
         XCTAssertNil(c.channel(id: "v4@main")); XCTAssertNil(c.channel(id: "v6@main")); XCTAssertNotNil(c.channel(id: "host@main")); XCTAssertNotNil(c.channel(id: "nip@main"))

@@ -33,3 +33,167 @@ final class VanishedPinAppTests: XCTestCase {
         XCTAssertEqual(model.pinned, ["a", "gone", "d"])
     }
 }
+
+/// The public list as its server sends it; a test changes the stations and addresses between two fetches.
+private final class ChangingList: CatalogFetcher, @unchecked Sendable {
+    private let lock = NSLock()
+    private var files: [String: String] = [:]
+    func fetch(_ name: String) async throws -> Data { Data(lock.withLock { files[name] ?? "[]" }.utf8) }
+
+    /// `stations` are the JSON rows of channels.json; `addresses` are (station or nil, title, address).
+    func set(_ stations: [String], _ addresses: [(String?, String, String)]) {
+        let rows = addresses.map { station, title, address in
+            #"{\#(station.map { #""channel":"\#($0)","# } ?? "")"title":"\#(title)","url":"http://localhost:1/\#(address).m3u8"}"#
+        }
+        lock.withLock { files = ["channels": "[" + stations.joined(separator: ",") + "]", "streams": "[" + rows.joined(separator: ",") + "]"] }
+    }
+}
+
+// guide-23
+@MainActor
+final class MovedChannelAppTests: XCTestCase {
+    private var sandbox: AppSandbox!
+    private var list: ChangingList!
+    private var store: CatalogStore!
+    private var prefs: Preferences { Preferences(defaults: sandbox.defaults) }
+
+    override func setUp() async throws {
+        sandbox = try AppSandbox()
+        list = ChangingList()
+        store = CatalogStore(cacheDirectory: sandbox.folder, fetcher: list)
+    }
+
+    override func tearDown() async throws {
+        sandbox?.close()
+        sandbox = nil
+    }
+
+    private func refresh(_ model: AppModel) async {
+        model.refreshCatalogIfNeeded(force: true)
+        await model.catalogRefreshTask?.value
+    }
+
+    private func id(_ model: AppModel, _ name: String) throws -> String {
+        try XCTUnwrap(model.catalog.channels.first { $0.name == name }?.id)
+    }
+
+    func testStarPinRecentAndStartChannelFollowTheSuccessor() async throws {
+        list.set([#"{"id":"a"}"#, #"{"id":"old"}"#, #"{"id":"b"}"#], [("a", "", "a"), ("old", "", "old"), ("b", "", "b")])
+        prefs.favorites = ["a@main", "old@main", "b@main"]
+        prefs.pinned = ["b@main", "old@main", "a@main"]
+        prefs.recents = ["old@main", "b@main"]
+        prefs.lastChannelID = "old@main"
+        let model = sandbox.makeModel(store: store)
+        await refresh(model)
+        XCTAssertEqual(model.favorites, ["a@main", "old@main", "b@main"])
+
+        // Two steps at once: "old" became "middle", which closed too.
+        list.set([#"{"id":"a"}"#, #"{"id":"old","closed":"2026-01-01","replaced_by":"middle"}"#,
+                  #"{"id":"middle","closed":"2026-02-01","replaced_by":"new"}"#, #"{"id":"new","name":"Another name"}"#, #"{"id":"b"}"#],
+                 [("a", "", "a"), ("old", "", "old"), ("new", "", "new"), ("b", "", "b")])
+        await refresh(model)
+        XCTAssertEqual(model.favorites, ["a@main", "new@main", "b@main"])
+        XCTAssertEqual(model.pinned, ["b@main", "new@main", "a@main"])
+        XCTAssertEqual(model.recents, ["new@main", "b@main"])
+        XCTAssertEqual(prefs.favorites, model.favorites)
+        XCTAssertEqual(prefs.pinned, model.pinned)
+        XCTAssertEqual(prefs.recents, model.recents)
+        XCTAssertEqual(prefs.lastChannelID, "new@main")
+    }
+
+    func testTheNextStartFollowsWithTheSavedList() async throws {
+        list.set([#"{"id":"old","closed":"2026-01-01","replaced_by":"new"}"#, #"{"id":"new"}"#], [("new", "", "new")])
+        _ = try await store.refresh(force: true)
+        prefs.favorites = ["old@main"]
+        prefs.lastChannelID = "old@main"
+        let model = sandbox.makeModel(store: store)
+        XCTAssertEqual(model.favorites, ["new@main"])
+        model.setCatalogForTesting(store.loadCached())
+        model.playLaunchChannel()
+        XCTAssertEqual(model.current?.id, "new@main")
+    }
+
+    func testAStarFollowsTheOnlyRowWithItsName() async throws {
+        let model = sandbox.makeModel(store: store)
+        list.set([#"{"id":"a"}"#], [("a", "", "a"), (nil, "Headlines", "one")])
+        await refresh(model)
+        let old = try id(model, "Headlines")
+        prefs.favorites = []
+        for id in ["a@main", old] { model.toggleFavorite(id) }
+        model.togglePinned(old)
+
+        list.set([#"{"id":"a"}"#], [("a", "", "a"), (nil, "Headlines", "two")])
+        await refresh(model)
+        let new = try id(model, "Headlines")
+        XCTAssertNotEqual(new, old)
+        XCTAssertEqual(model.favorites, ["a@main", new])
+        XCTAssertEqual(model.pinned, [new])
+    }
+
+    func testTwoRowsWithTheNameAreNoMatchAndTheStarComesBack() async throws {
+        let model = sandbox.makeModel(store: store)
+        list.set([], [(nil, "Headlines", "one")])
+        await refresh(model)
+        let old = try id(model, "Headlines")
+        prefs.favorites = []
+        model.toggleFavorite(old)
+
+        list.set([], [(nil, "Headlines", "two"), (nil, "Headlines", "three")])
+        await refresh(model)
+        XCTAssertEqual(model.favorites, [old])
+        XCTAssertEqual(model.favoriteChannels, [])
+
+        list.set([], [(nil, "Headlines", "one"), (nil, "Headlines", "three")])
+        await refresh(model)
+        XCTAssertEqual(model.favoriteChannels.map(\.id), [old])
+        // The other channel of that name was there all along: it is not this one under a new id.
+        list.set([], [(nil, "Headlines", "three"), (nil, "Other", "four")])
+        await refresh(model)
+        XCTAssertEqual(model.favorites, [old])
+    }
+
+    func testNoDoubleEntryWhenTheNewIDIsAlreadySaved() async throws {
+        list.set([#"{"id":"old","closed":"2026-01-01","replaced_by":"new"}"#, #"{"id":"new"}"#, #"{"id":"b"}"#], [("new", "", "new"), ("b", "", "b")])
+        prefs.favorites = ["old@main", "b@main", "new@main"]
+        prefs.pinned = ["b@main", "old@main", "new@main"]
+        prefs.recents = ["new@main", "b@main", "old@main"]
+        let model = sandbox.makeModel(store: store)
+        await refresh(model)
+        XCTAssertEqual(model.favorites, ["new@main", "b@main"])
+        XCTAssertEqual(model.pinned, ["b@main", "new@main"])
+        XCTAssertEqual(model.recents, ["new@main", "b@main"])
+    }
+
+    func testACircleOfSuccessorsEndsAndTheStarStays() async {
+        list.set([#"{"id":"x","closed":"2026-01-01","replaced_by":"y"}"#, #"{"id":"y","closed":"2026-01-01","replaced_by":"x"}"#,
+                  #"{"id":"z","closed":"2026-01-01","replaced_by":"z"}"#, #"{"id":"b"}"#], [("b", "", "b")])
+        prefs.favorites = ["x@main", "z@main", "b@main"]
+        let model = sandbox.makeModel(store: store)
+        await refresh(model)
+        XCTAssertEqual(model.favorites, ["x@main", "z@main", "b@main"])
+        XCTAssertEqual(model.favoriteChannels.map(\.id), ["b@main"])
+    }
+
+    func testABrokenOrBuiltInListMovesNothing() async throws {
+        let model = sandbox.makeModel(store: store)
+        let names = ["a", "b", "c", "d"]
+        let stations = names.map { #"{"id":"\#($0)","name":"Station \#($0)"}"# }
+        list.set(stations, names.map { ($0, "", $0) })
+        await refresh(model)
+        prefs.favorites = []
+        for name in names { model.toggleFavorite(name + "@main") }
+        let saved = model.favorites
+
+        // The station file came back empty: only an address without a station is left, with a familiar name.
+        list.set([], [(nil, "Station a", "other")])
+        await refresh(model)
+        XCTAssertNotNil(model.catalog.channels.first { $0.name == "Station a" })
+        XCTAssertEqual(model.favorites, saved)
+        model.setCatalogForTesting(Catalog(channels: Seed.channels))
+        XCTAssertEqual(model.favorites, saved)
+
+        list.set(stations, names.map { ($0, "", $0) })
+        await refresh(model)
+        XCTAssertEqual(model.favoriteChannels.map(\.id), saved)
+    }
+}

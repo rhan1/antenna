@@ -141,6 +141,25 @@ final class AppCoreTests: XCTestCase {
         XCTAssertFalse(p.favorites.contains("bloomberg-eu"))
     }
 
+    // guide-23
+    func testSavedNamesAreFilledInOnceTheFullListIsThere() {
+        let (p, name) = freshPrefs()
+        defer { cleanup(name) }
+        func names() -> [String: String]? { p.defaults.dictionary(forKey: "savedChannelNames") as? [String: String] }
+        func row(_ id: String, _ name: String) -> Channel { Channel(id: id, name: name, streams: []) }
+        p.favorites = ["one", "shared"]
+        p.pinned = ["pin"]
+        p.noteWatched("seen")
+        p.followMovedChannels(in: Catalog(channels: Seed.channels))
+        XCTAssertNil(names())
+        let list = [row("one", "One"), row("shared", "Same"), row("other", "Same"), row("pin", "Pin"), row("seen", "Seen")]
+        p.followMovedChannels(in: Catalog(channels: Seed.channels + list))
+        XCTAssertEqual(names(), ["one": "One", "pin": "Pin", "seen": "Seen"])
+        p.toggleFavorite("one")
+        p.followMovedChannels(in: Catalog(channels: Seed.channels + list))
+        XCTAssertEqual(names(), ["pin": "Pin", "seen": "Seen"])
+    }
+
     func testMuteVolumeRecentsPersist() {
         let (p, name) = freshPrefs()
         defer { cleanup(name) }

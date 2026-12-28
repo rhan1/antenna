@@ -55,7 +55,7 @@ final class AppModel: ObservableObject {
     nonisolated(unsafe) private var occlusionObserver: NSObjectProtocol?
     private var watchRecorded = false
 
-    @Published private(set) var catalog: Catalog { didSet { availabilityCatalogRevision += 1 } }
+    @Published private(set) var catalog: Catalog { didSet { availabilityCatalogRevision += 1; followMovedChannels() } }
     @Published private(set) var current: Channel?
     @Published var muted: Bool { didSet { applyAudio(); if persistAudio { prefs.muted = muted } } }
     @Published var volume: Float { didSet { applyAudio(); if persistAudio { prefs.volume = volume } } }
@@ -91,7 +91,9 @@ final class AppModel: ObservableObject {
         self.schedule = schedule
         self.logos = logos
         self.persistAudio = !forceMuted
-        self.catalog = Self.playbackCatalog(store.loadCached())
+        let saved = Self.playbackCatalog(store.loadCached())
+        self.catalog = saved
+        prefs.followMovedChannels(in: saved)
         self.muted = forceMuted ? true : prefs.muted
         self.volume = prefs.volume
         self.favorites = prefs.favorites
@@ -217,6 +219,14 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// Also remembers the names of the channels that are saved now, for the day one of them gets a new id.
+    private func followMovedChannels() {
+        prefs.followMovedChannels(in: catalog)
+        if favorites != prefs.favorites { favorites = prefs.favorites }
+        if recents != prefs.recents { recents = prefs.recents }
+        if pinned != prefs.pinned { pinned = prefs.pinned }
+    }
+
     private static func playbackCatalog(_ value: Catalog) -> Catalog {
         var catalog = value
         catalog.channels = value.channels.map { original in
@@ -254,7 +264,7 @@ final class AppModel: ObservableObject {
         guard !watchRecorded else { return }
         watchRecorded = true
         prefs.noteWatched(id)
-        recents = prefs.recents
+        followMovedChannels()
         try? popularityHistory.noteWatched(id)
         popularityRevision += 1
     }
@@ -445,7 +455,7 @@ final class AppModel: ObservableObject {
 
     func toggleFavorite(_ id: String) {
         prefs.toggleFavorite(id)
-        favorites = prefs.favorites
+        followMovedChannels()
         updateAvailabilityPriorities()
     }
 
@@ -463,7 +473,7 @@ final class AppModel: ObservableObject {
         // Until the full list is there, a channel that is not found has not vanished.
         let listLoaded = catalog.channels.contains { channel in !Seed.channels.contains { $0.id == channel.id } }
         prefs.pinned = PinnedChannels.toggled(id, in: prefs.pinned) { !listLoaded || channel(id: $0) != nil }
-        pinned = prefs.pinned
+        followMovedChannels()
     }
 
     // MARK: Schedule
