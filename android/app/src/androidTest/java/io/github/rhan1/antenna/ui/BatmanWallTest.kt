@@ -1,5 +1,6 @@
 package io.github.rhan1.antenna.ui
 
+import android.content.pm.ActivityInfo
 import android.util.Log
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -53,6 +54,31 @@ class BatmanWallTest {
         waitForButtonsToFade()
         showButtons()
         compose.onNodeWithTag("batman-exit").performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("batman-wall").fetchSemanticsNodes().isEmpty() }
+    }
+
+    // tablet-19
+    @Test fun aTurnKeepsTheSoundAndTheTiles() {
+        compose.waitUntil(60_000) { compose.onAllNodesWithTag("bat-button").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("bat-button").performClick()
+        compose.waitUntil(60_000) { count("tiles") > 0 }
+        compose.onNodeWithTag("batman-tile-0").performTouchInput { click() }
+        compose.mainClock.advanceTimeBy(350)
+        assertTrue(state("batman-tile-0").contains("audible"))
+        fun size() = compose.onNodeWithTag("batman-wall").fetchSemanticsNode().boundsInRoot
+        val start = size()
+        val tiles = count("tiles")
+        val turned = if (start.width > start.height) ActivityInfo.SCREEN_ORIENTATION_PORTRAIT else ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+        try {
+            compose.activityRule.scenario.onActivity { it.requestedOrientation = turned }
+            compose.waitUntil(20_000) { size().let { it.width > it.height } != (start.width > start.height) }
+            compose.waitForIdle()
+            assertTrue("the sound went off", (0 until count("tiles")).any { state("batman-tile-$it").contains("audible") })
+            if (count("tiles") == tiles) assertTrue("the sound left its tile", state("batman-tile-0").contains("audible"))
+        } finally {
+            compose.activityRule.scenario.onActivity { it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }
+        }
+        back()
         compose.waitUntil(10_000) { compose.onAllNodesWithTag("batman-wall").fetchSemanticsNodes().isEmpty() }
     }
 

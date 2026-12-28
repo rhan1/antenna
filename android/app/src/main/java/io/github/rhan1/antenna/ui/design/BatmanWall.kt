@@ -72,7 +72,6 @@ import androidx.media3.common.util.UnstableApi
 import io.github.rhan1.antenna.LocalIsTv
 import io.github.rhan1.antenna.MainActivity
 import io.github.rhan1.antenna.core.BatmanLayout
-import io.github.rhan1.antenna.core.BatmanSlot
 import io.github.rhan1.antenna.core.Channel
 import io.github.rhan1.antenna.core.GuideFilterState
 import io.github.rhan1.antenna.player.DecoderBudgets
@@ -138,6 +137,16 @@ internal class WallButtonsTimer(private val scope: CoroutineScope, private val n
     }
 }
 
+/** The players belong to the number of tiles: a turn or a new size keeps them, another number takes over from the wall before it. */
+@Composable
+internal fun rememberWallSession(tiles: Int, tileWidth: Int, tileHeight: Int, create: (from: BatmanSession?) -> BatmanSession): BatmanSession {
+    val latest = remember { arrayOfNulls<BatmanSession>(1) }
+    val session = remember(tiles) { create(latest[0]).also { latest[0] = it } }
+    SideEffect { session.resize(tileWidth, tileHeight) }
+    DisposableEffect(session) { onDispose { session.release() } }
+    return session
+}
+
 @androidx.annotation.OptIn(UnstableApi::class)
 @Composable
 internal fun BatmanWall(model: AntennaViewModel, activity: Activity, onExit: () -> Unit) {
@@ -145,12 +154,10 @@ internal fun BatmanWall(model: AntennaViewModel, activity: Activity, onExit: () 
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
     var budget by remember { mutableStateOf<io.github.rhan1.antenna.player.DecoderBudget?>(null) }
-    // Stepping down to a smaller complete grid, and what that grid keeps; a newly opened wall starts full again.
+    // Stepping down to a smaller complete grid; a newly opened wall starts full again.
     var limit by remember { mutableIntStateOf(BatmanLayout.WALL_TILES) }
-    var carried by remember { mutableStateOf<List<BatmanSlot>?>(null) }
     val failed = remember { mutableSetOf<String>() }
     val replaced = remember { mutableMapOf<Int, String>() }
-    var carriedSound by remember { mutableStateOf<String?>(null) }
     var enlarged by remember { mutableStateOf<Int?>(null) }
     var captions by remember { mutableStateOf(model.prefs.batmanCaptions) }
     var picker by remember { mutableStateOf<Int?>(null) }
@@ -185,13 +192,19 @@ internal fun BatmanWall(model: AntennaViewModel, activity: Activity, onExit: () 
             val wallHeight = maxHeight.value.toDouble()
             val grid = BatmanLayout.wallGrid(wallWidth, wallHeight, minOf(measured.budget, limit))
             val rects = BatmanLayout.tileRects(grid.columns, grid.rows, widthPx.toDouble(), heightPx.toDouble())
-            val session = remember(grid.columns, grid.rows, widthPx, heightPx) { BatmanSession(activity, model, scope, rects.size,
-                (widthPx / grid.columns).coerceAtLeast(1), (heightPx / grid.rows).coerceAtLeast(1), (activity as? MainActivity)?.forceMuted == true,
-                carried, { BatmanLayout.wallGrid(wallWidth, wallHeight, it).tiles.size }, failed = failed, replaced = replaced) }
+            val gridSize by rememberUpdatedState { limit: Int -> BatmanLayout.wallGrid(wallWidth, wallHeight, limit).tiles.size }
+            val tileWidth = (widthPx / grid.columns).coerceAtLeast(1)
+            val tileHeight = (heightPx / grid.rows).coerceAtLeast(1)
+            val session = rememberWallSession(rects.size, tileWidth, tileHeight) { from ->
+                BatmanSession(activity, model, scope, rects.size, tileWidth, tileHeight, (activity as? MainActivity)?.forceMuted == true,
+                    gridSize = { gridSize(it) }, failed = failed, replaced = replaced, from = from).also { next ->
+                    if (from != null) {
+                        enlarged = next.enlarged
+                        picker = picker?.let { next.tileFrom(from, it) }
+                    }
+                }
+            }
             LaunchedEffect(session) {
-                val sound = session.slots.indexOfFirst { it != null && it.id == carriedSound }
-                carriedSound = null
-                if (sound >= 0) session.sound(sound)
                 namedTile = null
                 Log.i("ANTENNA_BATMAN", "budget=${measured.budget} grid=${grid.columns}x${grid.rows} tiles=${rects.size} reason=${measured.reason}")
             }
@@ -202,11 +215,7 @@ internal fun BatmanWall(model: AntennaViewModel, activity: Activity, onExit: () 
             // Wait while a tile is enlarged or being replaced: the wall never changes under the user's hand.
             LaunchedEffect(session, session.shrinkTo, enlarged, picker) {
                 val next = session.shrinkTo
-                if (next != null && enlarged == null && picker == null) {
-                    carriedSound = session.audible?.let { session.slots.getOrNull(it)?.id }
-                    carried = session.carry(next)
-                    limit = next
-                }
+                if (next != null && enlarged == null && picker == null) limit = next
             }
             DisposableEffect(session, owner) {
                 val observer = LifecycleEventObserver { _, event ->
@@ -214,7 +223,7 @@ internal fun BatmanWall(model: AntennaViewModel, activity: Activity, onExit: () 
                     if (event == Lifecycle.Event.ON_START) session.start()
                 }
                 owner.lifecycle.addObserver(observer)
-                onDispose { owner.lifecycle.removeObserver(observer); session.release() }
+                onDispose { owner.lifecycle.removeObserver(observer) }
             }
             val catalog by model.repository.catalog.collectAsState()
             val directory by model.repository.directory.collectAsState()

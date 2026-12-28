@@ -34,11 +34,12 @@ import kotlinx.coroutines.launch
 import java.util.Locale
 
 internal class BatmanSession(context: Context, private val model: AntennaViewModel, private val scope: CoroutineScope,
-    val count: Int, private val width: Int, private val height: Int, private val forceMuted: Boolean,
+    val count: Int, private var width: Int, private var height: Int, private val forceMuted: Boolean,
     carried: List<BatmanSlot>? = null, private val gridSize: (Int) -> Int = { it },
     private val network: NetworkMonitor = SystemNetworkMonitor(context),
     private val now: () -> Long = SystemClock::elapsedRealtime, parts: (Int) -> PlayerParts = { PlayerParts() },
-    private val failed: MutableSet<String> = mutableSetOf(), private val replaced: MutableMap<Int, String> = mutableMapOf()) {
+    private val failed: MutableSet<String> = mutableSetOf(), private val replaced: MutableMap<Int, String> = mutableMapOf(),
+    from: BatmanSession? = null) {
     private val directClient = newDirectPlaybackClient()
     /** On-device speech only (never the network recognizer); every tile gets an idle audio tap when it exists. */
     val onDeviceSpeech = TileTranscriber.isAvailable(context)
@@ -70,7 +71,8 @@ internal class BatmanSession(context: Context, private val model: AntennaViewMod
     private var online = false
     var audible by mutableStateOf<Int?>(null)
         private set
-    private var enlarged: Int? = null
+    var enlarged: Int? = null
+        private set
     private fun connected(): Boolean {
         if (online && !network.isOnline()) online = false
         return online
@@ -92,10 +94,35 @@ internal class BatmanSession(context: Context, private val model: AntennaViewMod
         }
         // A wall that stepped down keeps the channels that already worked.
         if (carried != null && carried.size == count) { carried.forEachIndexed { i, slot -> slots[i] = slot }; resolved = true }
+        if (from != null) takeOver(from)
         start()
     }
-    /** The channels for a smaller wall of [size] tiles: the audible one, then playing ones, in their order on the wall. */
-    fun carry(size: Int): List<BatmanSlot> = carriedTiles(slots.map { it != null }, players.map { it.state.value.isPlaying }, audible, size)
+    /** From the wall of another size: its channels, or the lineup when there is room for more, and the heard and the large tile. */
+    private fun takeOver(old: BatmanSession) {
+        if (old.resolved) {
+            val kept = old.carry(count).takeIf { it.size == count } ?: lineup().slots
+            for (i in 0 until count) slots[i] = kept.getOrNull(i)
+            resolved = true
+            // A pick made on the smaller wall can push the heard channel out of the lineup.
+            (old.audible ?: old.enlarged)?.let { if (it < count && old.slots[it] != null && tileFrom(old, it) == null) slots[it] = old.slots[it] }
+        }
+        enlarged = old.enlarged?.let { tileFrom(old, it) }
+        enlarge(enlarged)
+        old.audible?.let { tileFrom(old, it) }?.let { sound(it) }
+    }
+    /** The tile that shows the channel of [tile] of the [old] wall; before the channels are known, the same tile. */
+    fun tileFrom(old: BatmanSession, tile: Int): Int? {
+        val id = old.slots.getOrNull(tile)?.id
+        return (if (!resolved) tile else if (id == null) -1 else slots.indexOfFirst { it != null && BatmanLineup.sameChannel(it.id, id) }).takeIf { it in slots.indices }
+    }
+    /** The same tiles in another size: nothing loads again, a large tile keeps full quality. */
+    fun resize(width: Int, height: Int) {
+        if (width == this.width && height == this.height) return
+        this.width = width; this.height = height
+        players.forEachIndexed { i, player -> if (i != enlarged) player.setTileCap(width, height) }
+    }
+    /** The channels for a smaller wall of [size] tiles: the audible or large one, then playing ones, in their order on the wall. */
+    fun carry(size: Int): List<BatmanSlot> = carriedTiles(slots.map { it != null }, players.map { it.state.value.isPlaying }, audible ?: enlarged, size)
         .mapIndexed { i, old -> slots[old]!!.copy(index = i) }
     private fun checkSize() {
         if (!online || !resolved || shrinkTo != null) return
@@ -271,7 +298,7 @@ internal class BatmanSession(context: Context, private val model: AntennaViewMod
     }
     fun enlarge(index: Int?) {
         if (playbackJobs.released) return
-        index?.let { sound(it, toggle = false) }
+        if (index != null && index != enlarged) sound(index, toggle = false)
         enlarged = index; governor.exempt = index
         players.forEachIndexed { i, player ->
             if (i == index) player.clearCaps() else { player.setTileCap(width, height); player.setPeakBitrate(cap(i)) }

@@ -36,6 +36,8 @@ class FakeEngine(private val now: () -> Long) {
         private set
     var asksForSound = false
         private set
+    var releases = 0
+        private set
     var watchesHeadphones = false
         private set
     var scalingMode = C.VIDEO_SCALING_MODE_DEFAULT
@@ -58,6 +60,7 @@ class FakeEngine(private val now: () -> Long) {
             "addListener" -> { listeners += args[0] as Player.Listener; null }
             "setMediaSource" -> { opened += addresses.getValue(args[0] as MediaSource); null }
             "prepare" -> { move(Player.STATE_BUFFERING); null }
+            "release" -> { releases++; null }
             "stop" -> { move(Player.STATE_IDLE); null }
             "setPlayWhenReady" -> { setPlayWhenReady(args[0] as Boolean, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST); null }
             "getPlayWhenReady" -> playWhenReady
