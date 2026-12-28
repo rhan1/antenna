@@ -172,10 +172,22 @@ final class GuideModel: ObservableObject {
         appliedSwitches = switches
         if filter.minQualityLines != nil { recompute(updateAvailability: false); return }
         let visible = app.visibleChannels(filteredRows)
+        app.updateAvailabilityPriorities(hidden: hiddenIDs(shown: visible))
         guard visible.map(\.id) != rows.map(\.id) else { objectWillChange.send(); return }
         rows = visible
         deselectMissingRow()
         revision += 1
+    }
+
+    /// The first rows of this list that are hidden as unavailable, to be asked again. `shown` is `filteredRows` without them.
+    private func hiddenIDs(shown: [Channel]) -> [String] {
+        var ids: [String] = [], next = 0
+        for row in filteredRows {
+            if next < shown.count, shown[next].id == row.id { next += 1; continue }
+            ids.append(row.id)
+            if ids.count == AvailabilityPolicy.maximumHiddenRechecks { break }
+        }
+        return ids
     }
 
     private func deselectMissingRow() {
@@ -341,7 +353,9 @@ final class GuideModel: ObservableObject {
         }
         filteredRows = rows
         rows = app.visibleChannels(rows)
-        if updateAvailability { app.updateAvailabilityPriorities(directory: directory, activeFilter: filteredRows.map(\.id)) }
+        let hidden = hiddenIDs(shown: rows)
+        if updateAvailability { app.updateAvailabilityPriorities(directory: directory, hidden: hidden, activeFilter: filteredRows.map(\.id)) }
+        else { app.updateAvailabilityPriorities(hidden: hidden) }
         lastFilterMs = (CACurrentMediaTime() - t0) * 1000
         deselectMissingRow()
         revision += 1

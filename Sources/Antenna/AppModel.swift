@@ -16,7 +16,7 @@ final class AppModel: ObservableObject {
     var onRoutingOverride: ((String, RoutingMode?) -> Void)?
 
     func isChannelUnavailable(_ channel: Channel) -> Bool {
-        let status = availability.status(for: channel)
+        let status = availability.listStatus(for: channel)
         if status == .blocked, regionRouter.canRoute(channel) { return false }
         return status.isUnavailable
     }
@@ -52,6 +52,7 @@ final class AppModel: ObservableObject {
     let internetReturned = PassthroughSubject<Void, Never>()
     private var availabilityStarted = false
     nonisolated(unsafe) private var willTerminateObserver: NSObjectProtocol?
+    nonisolated(unsafe) private var occlusionObserver: NSObjectProtocol?
     private var watchRecorded = false
 
     @Published private(set) var catalog: Catalog { didSet { availabilityCatalogRevision += 1 } }
@@ -135,6 +136,12 @@ final class AppModel: ObservableObject {
         ) { [availabilityStore] _ in
             availabilityStore.flushSync()
         }
+        occlusionObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.didChangeOcclusionStateNotification, object: nil, queue: .main
+        ) { [availabilityStore] _ in
+            let visible = MainActor.assumeIsolated { NSApplication.shared.occlusionState.contains(.visible) }
+            Task { await availabilityStore.setAppVisible(visible) }
+        }
         updateAvailabilityPriorities()
         Task {
             await availabilityStore.setGuideOpen(false)
@@ -146,6 +153,7 @@ final class AppModel: ObservableObject {
 
     deinit {
         if let willTerminateObserver { NotificationCenter.default.removeObserver(willTerminateObserver) }
+        if let occlusionObserver { NotificationCenter.default.removeObserver(occlusionObserver) }
         if let wakeObserver { NSWorkspace.shared.notificationCenter.removeObserver(wakeObserver) }
     }
 
@@ -368,6 +376,7 @@ final class AppModel: ObservableObject {
         var directoryDate: Date?
         var favorites: [String]
         var visible: [String]
+        var hidden: [String]
         var active: [String]
     }
     private var availabilityCatalogRevision = 0
@@ -407,19 +416,21 @@ final class AppModel: ObservableObject {
         }.value
     }
     private(set) var visibleAvailabilityRows: [String] = []
+    private var hiddenAvailabilityRows: [String] = []
     private var activeAvailabilityRows: [String] = []
 
-    func updateAvailabilityPriorities(directory: DirectoryData? = nil, onScreen: [String]? = nil, activeFilter: [String]? = nil) {
+    func updateAvailabilityPriorities(directory: DirectoryData? = nil, onScreen: [String]? = nil, hidden: [String]? = nil, activeFilter: [String]? = nil) {
         if let directory { availabilityDetails = directory }
         if let onScreen { visibleAvailabilityRows = onScreen }
+        if let hidden { hiddenAvailabilityRows = hidden }
         if let activeFilter { activeAvailabilityRows = activeFilter }
         let channels = catalog.channels, details = availabilityDetails, favorites = favorites
-        let visible = visibleAvailabilityRows, active = activeAvailabilityRows
+        let visible = visibleAvailabilityRows, hiddenRows = hiddenAvailabilityRows, active = activeAvailabilityRows
         let key = AvailabilityPriorityKey(catalogRevision: availabilityCatalogRevision,
-            directoryDate: details?.fetchedAt, favorites: favorites, visible: visible, active: active)
+            directoryDate: details?.fetchedAt, favorites: favorites, visible: visible, hidden: hiddenRows, active: active)
         guard key != lastAvailabilityPriorities else { return }
         lastAvailabilityPriorities = key
-        Task { await availabilityStore.updateChannels(channels, directory: details, favorites: favorites, onScreen: visible, activeFilter: active) }
+        Task { await availabilityStore.updateChannels(channels, directory: details, favorites: favorites, onScreen: visible, hidden: hiddenRows, activeFilter: active) }
     }
 
     func popularityContext(includeUnavailable: Bool = true) -> PopularityContext {

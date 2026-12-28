@@ -737,7 +737,7 @@ final class AvailabilityTests: XCTestCase, @unchecked Sendable {
         XCTAssertEqual(snap.status(for: ok), .ok)
         XCTAssertEqual(snap.countText(for: rows), "1 channels · 2 hidden")
 
-        // Guide stays closed past grace period so no checks run; just under 3 days marks still hold.
+        // Guide stays closed past grace period so no checks run; just under 3 days the addresses are still known as dead, but the list hides nothing after an hour.
         clock.advance(3 * 86400 - 60)
         let paused = await store.isPaused
         XCTAssertTrue(paused)
@@ -746,7 +746,7 @@ final class AvailabilityTests: XCTestCase, @unchecked Sendable {
         snap = await store.snapshot()
         XCTAssertEqual(snap.status(for: dead), .offline)
         XCTAssertEqual(snap.status(for: blocked), .blocked)
-        XCTAssertEqual(snap.countText(for: rows), "1 channels · 2 hidden")
+        XCTAssertEqual(snap.countText(for: rows), "3 channels · 0 hidden")
 
         // At 3 days and weeks later (without reaching these channels in the check queue),
         // offline and blocked marks expire to unknown so channels show again, while ok stays ok.
@@ -771,6 +771,178 @@ final class AvailabilityTests: XCTestCase, @unchecked Sendable {
         let oneFailure = AvailabilityPolicy.recordingProbe(.offline, in: reloadedSnap.records[deadStream.id]!, at: clock.now())
         XCTAssertEqual(oneFailure.status, .unknown, "first failure after expiry must stay unknown pending confirmation")
         XCTAssertNotNil(oneFailure.firstFailureAt)
+    }
+
+    /// How long after the last failure each of the next requests came, on the fake clock.
+    private func waits(_ count: Int, _ store: AvailabilityStore, _ clock: AvailabilityTestClock) async -> [TimeInterval] {
+        var found: [TimeInterval] = [], waited: TimeInterval = 0
+        while found.count < count, waited < 7 * 3600 {
+            clock.advance(10)
+            waited += 10
+            if await store.runDueChecks() > 0 { found.append(waited); waited = 0 }
+        }
+        return found
+    }
+
+    // avail-1
+    func testDeadChannelInViewIsAskedAfterFiveFifteenThenEveryFiftyFiveMinutes() async {
+        for status in [503, 403] {
+            let clock = AvailabilityTestClock(), fetcher = AvailabilityTestFetcher()
+            let dead = stream("dead"), row = channel("dead", [dead])
+            await fetcher.set(dead, status: status)
+            let store = store(fetcher, clock)
+            await store.updateChannels([row], onScreen: ["dead"])
+            await store.setGuideOpen(true)
+            _ = await store.runDueChecks()
+            let found = await waits(5, store, clock)
+            XCTAssertEqual(found, [30, 300, 900, 3300, 3300])
+            // Every renewal came before the mark could lapse, and one good answer ends the streak.
+            var snapshot = await store.snapshot()
+            XCTAssertEqual(snapshot.countText(for: [row]), "0 channels · 1 hidden")
+            await fetcher.set(dead, status: 200)
+            clock.advance(3300)
+            _ = await store.runDueChecks()
+            snapshot = await store.snapshot()
+            XCTAssertEqual(snapshot.status(for: row), .ok)
+            await fetcher.set(dead, status: status)
+            clock.advance(86400)
+            _ = await store.runDueChecks()
+            let again = await waits(2, store, clock)
+            XCTAssertEqual(again, [30, 300], "a new streak starts at five minutes")
+        }
+    }
+
+    // avail-1
+    func testTheStepIsSavedAndAClosedGuideAsksNoSooner() async {
+        let clock = AvailabilityTestClock(), fetcher = AvailabilityTestFetcher(), dir = directory()
+        let dead = stream("dead"), row = channel("dead", [dead])
+        await fetcher.set(dead, status: 503)
+        let first = store(fetcher, clock, directory: dir)
+        await first.updateChannels([row], onScreen: ["dead"])
+        await first.setGuideOpen(true)
+        _ = await first.runDueChecks()
+        let before = await waits(2, first, clock)
+        XCTAssertEqual(before, [30, 300])
+        await first.stop()
+        let second = store(fetcher, clock, directory: dir)
+        await second.updateChannels([row], onScreen: ["dead"])
+        await second.setGuideOpen(false)
+        clock.advance(599)
+        let closed = await second.runDueChecks()
+        XCTAssertEqual(closed, 0)
+        clock.advance(300)
+        await second.setGuideOpen(true)
+        let early = await second.runDueChecks()
+        clock.advance(1)
+        let due = await second.runDueChecks()
+        XCTAssertEqual([early, due], [0, 1])
+    }
+
+    // avail-1
+    func testMarkOlderThanAnHourHidesNothingUntilTwoNewFailures() async {
+        let clock = AvailabilityTestClock(), fetcher = AvailabilityTestFetcher()
+        let dead = stream("dead"), row = channel("dead", [dead])
+        await fetcher.set(dead, status: 403)
+        let store = store(fetcher, clock)
+        await store.updateChannels([row], onScreen: ["dead"])
+        await store.setGuideOpen(true)
+        func hidden() async -> Int { await store.snapshot().counts(for: [row]).unavailable }
+        _ = await store.runDueChecks()
+        clock.advance(30)
+        _ = await store.runDueChecks()
+        clock.advance(59 * 60)
+        let fresh = await hidden()
+        XCTAssertEqual(fresh, 1)
+        clock.advance(2 * 60)
+        let lapsed = await hidden()
+        XCTAssertEqual(lapsed, 0, "a mark of 61 minutes still hides the channel")
+        let address = await store.snapshot().status(forStreamID: dead.id)
+        XCTAssertEqual(address, .blocked, "routing and the player keep today's times")
+
+        // A play without an answer and then one refusal are not two failures.
+        await store.recordPlayback(dead, succeeded: false)
+        clock.advance(30)
+        _ = await store.runDueChecks()
+        let once = await hidden()
+        XCTAssertEqual(once, 0, "a single failure brought the mark back")
+        let pending = await store.snapshot().status(forStreamID: dead.id)
+        XCTAssertEqual(pending, .blocked)
+        clock.advance(30)
+        _ = await store.runDueChecks()
+        let twice = await hidden()
+        XCTAssertEqual(twice, 1, "two failures 30 seconds apart did not mark it again")
+        let next = await waits(1, store, clock)
+        XCTAssertEqual(next, [300], "a new streak starts at five minutes")
+    }
+
+    // avail-1
+    func testNoAnswerNeitherMarksNorRenews() async {
+        let clock = AvailabilityTestClock(), fetcher = AvailabilityTestFetcher()
+        let dead = stream("dead", host: "a.test"), silent = stream("silent", host: "b.test")
+        let deadRow = channel("dead", [dead]), silentRow = channel("silent", [silent])
+        await fetcher.set(dead, status: 503)
+        let store = store(fetcher, clock)
+        await store.updateChannels([deadRow], onScreen: ["dead"])
+        await store.setGuideOpen(true)
+        _ = await store.runDueChecks()
+        clock.advance(30)
+        _ = await store.runDueChecks()
+        await fetcher.fail()
+        await store.updateChannels([deadRow, silentRow], onScreen: ["dead", "silent"])
+        let asked = await fetcher.requested.count
+        await store.recordPlayback(dead, succeeded: false)
+        for minute in 1...61 {
+            clock.advance(60)
+            _ = await store.runDueChecks()
+            let counts = await store.snapshot().counts(for: [deadRow, silentRow])
+            XCTAssertEqual(counts.unavailable, minute < 60 ? 1 : 0, "minute \(minute)")
+        }
+        let requests = await fetcher.requested.dropFirst(asked).filter { $0.url?.host == "a.test" }.count
+        XCTAssertEqual(requests, 2, "silence keeps its waits of 10 minutes and an hour")
+    }
+
+    // avail-1
+    func testSavedFileOfTodayOpensWithItsMarks() async throws {
+        let clock = AvailabilityTestClock(), fetcher = AvailabilityTestFetcher(), dir = directory()
+        let dead = stream("dead", host: "a.test"), old = stream("old", host: "b.test"), good = stream("good", host: "c.test")
+        let rows = [channel("dead", [dead]), channel("old", [old]), channel("good", [good])]
+        for each in [dead, old] { await fetcher.set(each, status: 503) }
+        let saved = clock.now().timeIntervalSinceReferenceDate
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let text = """
+        {"version":1,"hideUnavailable":true,"records":{"\(dead.id)":{"status":"offline","checkedAt":\(saved - 240)},\
+        "\(old.id)":{"status":"offline","checkedAt":\(saved - 7200)},"\(good.id)":{"status":"ok","checkedAt":\(saved - 240)}}}
+        """
+        try Data(text.utf8).write(to: dir.appendingPathComponent("availability.json"))
+        let store = store(fetcher, clock, directory: dir)
+        await store.updateChannels(rows, onScreen: ["dead"])
+        await store.setGuideOpen(true)
+        let snapshot = await store.snapshot()
+        XCTAssertEqual(rows.map { snapshot.status(for: $0) }, [.offline, .offline, .ok])
+        XCTAssertEqual(snapshot.countText(for: rows), "2 channels · 1 hidden", "only the mark of the last hour hides")
+        let early = await store.runDueChecks()
+        clock.advance(60)
+        let due = await store.runDueChecks()
+        XCTAssertEqual([early, due], [0, 1], "asked five minutes after the saved failure")
+    }
+
+    // avail-1
+    func testAnAppNobodySeesAsksNoSooner() async {
+        let clock = AvailabilityTestClock(), fetcher = AvailabilityTestFetcher()
+        let dead = stream("dead"), row = channel("dead", [dead])
+        await fetcher.set(dead, status: 503)
+        let store = store(fetcher, clock)
+        await store.updateChannels([row], onScreen: ["dead"])
+        await store.setGuideOpen(true)
+        _ = await store.runDueChecks()
+        clock.advance(30)
+        _ = await store.runDueChecks()
+        await store.setAppVisible(false)
+        clock.advance(3600)
+        let covered = await store.runDueChecks()
+        await store.setAppVisible(true)
+        let seen = await store.runDueChecks()
+        XCTAssertEqual([covered, seen], [0, 1])
     }
 }
 

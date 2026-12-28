@@ -74,9 +74,14 @@ public struct AvailabilityRecord: Codable, Equatable, Sendable {
     public var status: AvailabilityStatus
     public var checkedAt: Date?
     public var firstFailureAt: Date?
+    /// Confirmed failures in a row, counted up to the last retry interval. 0: a new failure waits for its
+    /// confirmation, an old mark no longer counts in the list. Missing in files of older versions.
+    public var failureStep: Int?
 
-    public init(status: AvailabilityStatus = .unknown, checkedAt: Date? = nil, firstFailureAt: Date? = nil) {
+    public init(status: AvailabilityStatus = .unknown, checkedAt: Date? = nil, firstFailureAt: Date? = nil,
+                failureStep: Int? = nil) {
         self.status = status; self.checkedAt = checkedAt; self.firstFailureAt = firstFailureAt
+        self.failureStep = failureStep
     }
 }
 
@@ -94,6 +99,12 @@ public enum AvailabilityPolicy {
     public static let okRefreshInterval: TimeInterval = 24 * 60 * 60
     public static let otherRefreshInterval: TimeInterval = 6 * 60 * 60
     public static let unavailableExpiryInterval: TimeInterval = 3 * 24 * 60 * 60
+    /// The wait after the first, second and every further confirmed failure of a channel in view or hidden from the list.
+    /// The hourly one is 55 minutes, so that the answer is there before the mark lapses in the list.
+    public static let unavailableRetryIntervals: [TimeInterval] = [5 * 60, 15 * 60, 55 * 60]
+    public static let listExpiryInterval: TimeInterval = 60 * 60
+    public static let maximumHiddenRechecks = 50
+    public static let lapseCheckInterval: TimeInterval = 60
     public static let guideClosedGraceInterval: TimeInterval = 10 * 60
     public static let persistInterval: TimeInterval = 10
     public static let publishInterval: TimeInterval = 1
@@ -122,9 +133,13 @@ public enum AvailabilityPolicy {
         return isGeoBlocked ? .blocked : .offline
     }
 
-    public static func nextCheck(for record: AvailabilityRecord) -> Date {
+    public static func nextCheck(for record: AvailabilityRecord, isWatched: Bool = false) -> Date {
         if let first = record.firstFailureAt { return first.addingTimeInterval(confirmationInterval) }
         guard let checked = record.checkedAt else { return .distantPast }
+        if isWatched, record.status.isUnavailable {
+            let step = min(max(record.failureStep ?? 1, 1), unavailableRetryIntervals.count)
+            return checked.addingTimeInterval(unavailableRetryIntervals[step - 1])
+        }
         return checked.addingTimeInterval(record.status == .ok ? okRefreshInterval : otherRefreshInterval)
     }
 
@@ -137,19 +152,34 @@ public enum AvailabilityPolicy {
         return record.status
     }
 
+    /// What the list hides, dims and names: a mark counts for an hour after its last failure.
+    public static func listStatus(of record: AvailabilityRecord?, at date: Date) -> AvailabilityStatus {
+        let status = effectiveStatus(of: record, at: date)
+        guard status.isUnavailable, let record else { return status }
+        if record.failureStep == 0 { return .unknown }
+        if let checkedAt = record.checkedAt, date.timeIntervalSince(checkedAt) >= listExpiryInterval { return .unknown }
+        return status
+    }
+
     public static func recordingProbe(_ status: AvailabilityStatus, in record: AvailabilityRecord,
                                       at date: Date) -> AvailabilityRecord {
         if status == .ok { return AvailabilityRecord(status: .ok, checkedAt: date) }
         guard status.isUnavailable else { return record }
-        if let first = record.firstFailureAt,
+        if listStatus(of: record, at: date).isUnavailable {
+            return AvailabilityRecord(status: status, checkedAt: date,
+                                      failureStep: min((record.failureStep ?? 1) + 1, unavailableRetryIntervals.count))
+        }
+        // A lapsed mark needs two new failures; one noted before this answer is not the first of them.
+        let firstFailureAt = record.status.isUnavailable && record.failureStep != 0 ? nil : record.firstFailureAt
+        if let first = firstFailureAt,
            date.timeIntervalSince(first) >= confirmationInterval,
            date.timeIntervalSince(first) < unavailableExpiryInterval {
-            return AvailabilityRecord(status: status, checkedAt: date)
+            return AvailabilityRecord(status: status, checkedAt: date, failureStep: 1)
         }
         let baseStatus = effectiveStatus(of: record, at: date)
-        let pendingFirst = record.firstFailureAt.flatMap { date.timeIntervalSince($0) < unavailableExpiryInterval ? $0 : nil }
+        let pendingFirst = firstFailureAt.flatMap { date.timeIntervalSince($0) < unavailableExpiryInterval ? $0 : nil }
         return AvailabilityRecord(status: baseStatus, checkedAt: date,
-                                  firstFailureAt: pendingFirst ?? date)
+                                  firstFailureAt: pendingFirst ?? date, failureStep: 0)
     }
 }
 
@@ -198,9 +228,14 @@ public struct AvailabilitySnapshot: Sendable {
         combinedStatus(streamIDsByChannel[channel.id] ?? AvailabilityStream.streams(for: channel).map(\.id))
     }
 
-    private func combinedStatus(_ ids: [String]) -> AvailabilityStatus {
+    /// The status for hiding, dimming and counting rows; `status(for:)` is what is known about the addresses.
+    public func listStatus(for channel: Channel) -> AvailabilityStatus {
+        combinedStatus(streamIDsByChannel[channel.id] ?? AvailabilityStream.streams(for: channel).map(\.id), inList: true)
+    }
+
+    private func combinedStatus(_ ids: [String], inList: Bool = false) -> AvailabilityStatus {
         guard !ids.isEmpty else { return .unknown }
-        let statuses = ids.map { status(forStreamID: $0) }
+        let statuses = ids.map { inList ? AvailabilityPolicy.listStatus(of: records[$0], at: asOf) : status(forStreamID: $0) }
         if statuses.contains(.ok) { return .ok }
         guard statuses.allSatisfy(\.isUnavailable) else { return .unknown }
         return statuses.contains(.blocked) ? .blocked : .offline
@@ -209,7 +244,7 @@ public struct AvailabilitySnapshot: Sendable {
     public func counts(for channels: [Channel]) -> AvailabilityCounts {
         var counts = AvailabilityCounts()
         for channel in channels {
-            switch status(for: channel) {
+            switch listStatus(for: channel) {
             case .ok: counts.ok += 1
             case .offline: counts.offline += 1
             case .blocked: counts.blocked += 1
