@@ -26,6 +26,8 @@ public struct PlaybackStateMachine: Equatable, Sendable {
         case failed(String)
         /// The stream can never work here (e.g. it has no decodable video): skip its retries, go to the next stream.
         case unplayable(String)
+        /// The other player opens the same stream: a new start with the normal start time; the retry count stays.
+        case playerChanged
         case stop
     }
 
@@ -123,6 +125,14 @@ public struct PlaybackStateMachine: Equatable, Sendable {
             }
             phase = .unavailable
             return [.cancelTimer, .stopPlayer, .showUnavailable]
+
+        case .playerChanged:
+            switch phase {
+            case .loading(let s, let a): phase = .loading(stream: s, attempt: a)
+            case .playing(let s), .stalled(let s): phase = .loading(stream: s, attempt: attempt)
+            default: return []
+            }
+            return [.armTimer(Self.startTimeout)]
 
         case .stop:
             attempt = 0

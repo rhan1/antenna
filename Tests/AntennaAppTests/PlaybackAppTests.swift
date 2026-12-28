@@ -658,6 +658,51 @@ final class PlaybackAppTests: XCTestCase {
         XCTAssertEqual(opened, 1, "AVPlayer must not try again what it could not show")
     }
 
+    // playback-17
+    func testSlowChangeOfPlayerGetsTheNormalStartTime() async throws {
+        try XCTSkipUnless(MPVEngine.isAvailable, "this build has no second player")
+        let player = sandbox.makeModel().playerController
+        player.makeTimer = sandbox.clock.makeTimer
+        server.setSoundOnly("odd", true)
+        var phases: [PlaybackStateMachine.Phase] = []
+        let seen = player.$phase.sink { phases.append($0) }
+        defer { seen.cancel() }
+        var phasesBefore: [PlaybackStateMachine.Phase]?
+        let changes = player.$engineName.sink { [server] in
+            if $0 == "mpv", phasesBefore == nil { phasesBefore = phases; server?.setHang("odd", true) }
+        }
+        defer { changes.cancel() }
+        player.play(testChannel("odd", server.url("odd")))
+        let changed = await waitUntil(15) { player.engineName == "mpv" }
+        XCTAssertTrue(changed, "phase \(player.phase), errors \(player.errors)")
+        XCTAssertEqual(phasesBefore?.contains(.playing(stream: 0)), true, "the first player must have played the sound: \(phasesBefore ?? [])")
+
+        // The recovery check looks once a second; the first look only sees the position jump to the second player's.
+        try await Task.sleep(nanoseconds: 2_300_000_000)
+        sandbox.clock.advance(by: 3)
+        try await Task.sleep(nanoseconds: 1_300_000_000)
+        XCTAssertFalse(player.showsReloadButton, "the stream has not stopped, the second player is loading it")
+        XCTAssertTrue(player.showsLoading)
+        sandbox.clock.advance(by: 5)
+        try await Task.sleep(nanoseconds: 1_300_000_000)
+        sandbox.clock.advance(by: 0) // a repair would run now
+        XCTAssertEqual(player.phase, .loading(stream: 0, attempt: 0), "eight seconds must not cut off the second player")
+        XCTAssertEqual(player.errors, [])
+
+        // After the normal 20 seconds it counts as one failed try, and the next one plays.
+        sandbox.clock.advance(by: PlaybackStateMachine.startTimeout - 8)
+        let timedOut = await waitUntil(5) { player.phase == .loading(stream: 0, attempt: 1) }
+        XCTAssertTrue(timedOut, "phase \(player.phase), errors \(player.errors)")
+        XCTAssertEqual(player.errors, ["stream 0 attempt 0: did not start within 20 s"])
+        server.setHang("odd", false)
+        server.setSoundOnly("odd", false)
+        sandbox.clock.advance(by: PlaybackStateMachine.retryDelay)
+        let playing = await waitUntil(10) { player.phase == .playing(stream: 0) }
+        XCTAssertTrue(playing, "phase \(player.phase), errors \(player.errors)")
+        XCTAssertEqual(player.engineName, "mpv")
+        XCTAssertEqual(player.errors.count, 1, "\(player.errors)")
+    }
+
     func testLinkTheSecondPlayerNeverOpenedIsNotRemembered() async throws {
         try XCTSkipUnless(MPVEngine.isAvailable, "this build has no second player")
         let player = sandbox.makeModel().playerController

@@ -259,6 +259,15 @@ final class LoopbackHLS: @unchecked Sendable {
         while let old = initial.range(of: Data("avc1".utf8)), codec != "avc1" { initial.replaceSubrange(old, with: Data(codec.utf8)) }
         lock.withLock { replaced["/\(name)/init.mp4"] = initial }
     }
+    /// Serve `name` as silent sound without a video track, which is all AVPlayer sees of a video it cannot decode.
+    func setSoundOnly(_ name: String, _ on: Bool) {
+        let frame: [UInt8] = [0xFF, 0xF1, 0x50, 0x40, 0x01, 0xBF, 0xFC, 0x00, 0xC8, 0x00, 0x80, 0x23, 0x80] // AAC, 1024 samples
+        let segments = String(repeating: "#EXTINF:2.0,\nsound.aac\n", count: 30)
+        lock.withLock {
+            replaced["/\(name)/index.m3u8"] = on ? Data(("#EXTM3U\n#EXT-X-TARGETDURATION:2\n" + segments + "#EXT-X-ENDLIST\n").utf8) : nil
+            replaced["/\(name)/sound.aac"] = on ? Data((0..<86).flatMap { _ in frame }) : nil
+        }
+    }
     /// The playlist of `name` arrives, its video sits on an address that refuses every connection.
     func setUnreachableSegments(_ name: String) {
         let playlist = "#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXTINF:2.0,\nhttp://127.0.0.1:1/a.ts\n#EXT-X-ENDLIST\n"
