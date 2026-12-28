@@ -26,7 +26,26 @@ final class GuideModel: ObservableObject {
     @Published private(set) var snapshot: GuideSnapshot?
     /// Self-test only: setting it opens the country picker with this text typed.
     @Published var countryPickerTestQuery: String?
-    @Published var filter = DirectoryFilter() { didSet { if filter != oldValue { filterRevision += 1; takeNewOrder(); recompute() } } }
+    /// What was picked. The rows and the Country button follow `shownFilter`, which adds the default country.
+    @Published var filter = DirectoryFilter() {
+        didSet {
+            if filter.country != oldValue.country || filter.region != oldValue.region { countryChosen = true }
+            if filter != oldValue { filterChanged() }
+        }
+    }
+    /// A country, a region or "All" of them was picked: the default country no longer applies, until Clear filters.
+    private(set) var countryChosen = false
+    var shownFilter: DirectoryFilter { countryChosen ? filter : filter.withDefaultCountry() }
+    private func filterChanged() { filterRevision += 1; takeNewOrder(); recompute() }
+    /// "All Countries" and "All Regions": also ends the default country, which `filter` does not hold.
+    func showAllCountries() { setCountryChosen(true) }
+    private func setCountryChosen(_ chosen: Bool) {
+        guard countryChosen != chosen else { return }
+        let before = shownFilter
+        objectWillChange.send()
+        countryChosen = chosen
+        if shownFilter != before { filterChanged() }
+    }
     @Published private(set) var rows: [Channel] = []
     /// Selected row (channel id) and program in the grid; nil = nothing selected (header shows now playing).
     @Published var selectedRowID: String?
@@ -332,6 +351,7 @@ final class GuideModel: ObservableObject {
         let t0 = CACurrentMediaTime()
         let data = directory ?? DirectoryData()
         guard let index else { rows = []; return }
+        let filter = shownFilter
         rows = filter.apply(to: app.catalog.channels, data: data, index: index, favorites: app.favorites,
                             hasGuide: { [guideStore] in guideStore?.hasGuide($0) ?? false }, sort: .name, verifiedLines: { [app] in app.availability.verifiedLines(for: $0) })
         if !filter.searchText.isEmpty {
@@ -391,8 +411,9 @@ final class GuideModel: ObservableObject {
         return isEmptyFavorites ? "No favorites yet" : "No channels match"
     }
     func clearFilters() {
-        let hadFilter = filter != DirectoryFilter()
-        if hadFilter { filter = DirectoryFilter() }
+        let hadFilter = filter != DirectoryFilter() || countryChosen
+        filter = DirectoryFilter()
+        setCountryChosen(false)
         if (!hadFilter || rows.isEmpty) && hideUnavailable { setHideUnavailable(false) }
     }
     func qualityLines(_ c: Channel) -> Int { effectiveLines(c, verified: app.availability.verifiedLines(for: c)) }

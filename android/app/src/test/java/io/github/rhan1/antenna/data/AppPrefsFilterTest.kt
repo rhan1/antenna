@@ -49,4 +49,22 @@ class AppPrefsFilterTest {
         assertEquals("GB", prefs.filter.value.country)
         assertTrue(prefs.filter.value.hasGuideOnly)
     }
+
+    @Test fun startsOnTheUnitedStatesUntilACountryIsPicked() {
+        val app = TestApplication(folder.root)
+        fun shown() = AppPrefs(app).filter.value.withDefaultCountry().country
+        assertEquals("fresh install", "US", shown())
+        // Saved by a version before the default existed.
+        app.getSharedPreferences("antenna", Context.MODE_PRIVATE).edit().putString("filter", """{"hideUnavailable":true}""").apply()
+        assertEquals("update without a picked country", "US", shown())
+        assertTrue("the update keeps the other filters", AppPrefs(app).filter.value.hideUnavailable)
+        app.getSharedPreferences("antenna", Context.MODE_PRIVATE).edit().putString("filter", """{"country":"GB"}""").apply()
+        assertEquals("update with a picked country", "GB", shown())
+        AppPrefs(app).setFilter(GuideFilterState(countryChosen = true))
+        assertNull("All Countries survives a restart", shown())
+        AppPrefs(app).setFilter(GuideFilterState(region = "EUR", countryChosen = true))
+        assertNull("a region is not narrowed", shown())
+        assertNull("search covers every country", GuideFilterState(searchText = "bbc").withDefaultCountry().country)
+        assertNull("Favorites covers every country", GuideFilterState(favoritesOnly = true).withDefaultCountry().country)
+    }
 }

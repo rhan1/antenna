@@ -12,7 +12,7 @@ The design follows Apple's Human Interface Guidelines: standard macOS-style butt
 ## Mac features
 
 - **Borderless mini player** with click-to-mute, a hover bar with up to four pinned channels, then last-watched channels (up to 30 remembered, favorites filling short histories), and larger controls with more recent channels in full screen.
-- **Program guide** that docks the live picture above a TV-style grid, with filters by region, country, category and language. The country filter is type-to-search: type a few letters (or a code like UK or USA) and press Return.
+- **Program guide** that docks the live picture above a TV-style grid, with filters by region, country, category and language. The country filter is type-to-search: type a few letters (or a code like UK or USA) and press Return. The guide starts on United States; pick another country or All Countries at any time. Favorites and search always cover every country.
 - **Quick switch** (Cmd-K): type a few letters, press Return.
 - **Plays channels blocked in your country through NordVPN or your own proxies.** The two are equals: pick NordVPN in Settings, or plug in whatever proxies you have (HTTP, HTTPS or SOCKS5, with or without a login, one per country). Antenna sends only that channel's stream through a server in the channel's country, switching country automatically per channel. The rest of your Mac's connection is untouched. See [Blocked channels and VPNs](#blocked-channels-and-vpns).
 - **Batman mode** (Cmd-B): a wall of live news channels from around the world covering the whole screen, with optional captions. See [Batman mode](#batman-mode).
@@ -40,7 +40,7 @@ The tablet app looks and works like the Mac app, adapted for touch: the same gui
 
 - **Dead feeds** reload once by themselves after a network or VPN change or an 8-second stall; if the feed is still dead, a **Reload** button appears in the middle of the picture.
 - **Filters** scroll sideways in one row (the search box has the buttons' height); the gear at the end opens Settings. The channel count is in the grid's header ("Today · 12,229 channels").
-- **Country** opens a sheet from the bottom with the search field ready: type a few letters (or a code like UK) and press Enter for the top match.
+- **Country** opens a sheet from the bottom with the search field ready: type a few letters (or a code like UK) and press Enter for the top match. The guide starts on United States until you pick another country or "Any country"; your pick is remembered.
 - **Top bar:** tap the picture to show the channel name, your pinned channels (a small teal pin marks them), your recent channels by full name (remembered after a restart), Now/Next, Guide, the favorite star, the pin and full screen (every button the same height). The pin button pins or unpins the channel you are watching, up to four (a fifth replaces the oldest); long-press a pinned channel for **Unpin**. The bar hides after six seconds. In full screen it shows Now/Next and as many pinned and recent channels as fit, as on the Mac.
 - **Full screen:** swipe up or down on the picture to change to the next or previous channel in the guide (a hint appears the first time).
 

@@ -9,4 +9,10 @@ import kotlinx.serialization.Serializable
 @Serializable data class DirectorySubdivision(val code: String, val country: String, val name: String)
 @Serializable data class DirectoryTimeZone(val id: String, val utcOffset: String, val countries: List<String>)
 @Serializable data class DirectoryData(val details: Map<String, ChannelDetails> = emptyMap(), val regions: List<DirectoryRegion> = emptyList(), val subdivisions: List<DirectorySubdivision> = emptyList(), val languages: List<DirectoryNamedCode> = emptyList(), val timezones: List<DirectoryTimeZone> = emptyList(), val fetchedAtMillis: Long? = null)
-@Serializable data class GuideFilterState(val searchText: String = "", val favoritesOnly: Boolean = false, val hasGuideOnly: Boolean = false, val hideUnavailable: Boolean = false, val region: String? = null, val country: String? = null, val category: String? = null, val language: String? = null, val subdivision: String? = null, val minQualityLines: Int? = null)
+/** [countryChosen]: a country, a region or "All" of them was picked: the default country no longer applies, until Clear filters. */
+@Serializable data class GuideFilterState(val searchText: String = "", val favoritesOnly: Boolean = false, val hasGuideOnly: Boolean = false, val hideUnavailable: Boolean = false, val region: String? = null, val country: String? = null, val category: String? = null, val language: String? = null, val subdivision: String? = null, val minQualityLines: Int? = null, val countryChosen: Boolean = false) {
+    /** What the guide lists: the default country until one is chosen, also after an update. Favorites and search still cover every country. */
+    fun withDefaultCountry(): GuideFilterState =
+        if (countryChosen || country != null || region != null || favoritesOnly || searchText.isNotEmpty()) this else copy(country = DEFAULT_COUNTRY)
+    companion object { const val DEFAULT_COUNTRY = "US" }
+}

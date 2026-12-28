@@ -120,7 +120,9 @@ private const val AXIS_SPAN = 12 * 60 * 60_000L
 fun AntennaApp(model: AntennaViewModel, activity: Activity) {
     val spec = remember { Spec() }
     val repository = model.repository
-    val filter by model.prefs.filter.collectAsState()
+    // What was picked is saved; everything below shows it with the default country added.
+    val pickedFilter by model.prefs.filter.collectAsState()
+    val filter = remember(pickedFilter) { pickedFilter.withDefaultCountry() }
     val favorites by model.prefs.favorites.collectAsState()
     val pinned by model.prefs.pins.pinned.collectAsState()
     val catalog by repository.catalog.collectAsState()
@@ -139,7 +141,7 @@ fun AntennaApp(model: AntennaViewModel, activity: Activity) {
     val listState = remember(repository) { GuideListState(repository, keepsPlaces) }
     val list = rememberLazyListState()
     val availabilityKey = if (filter.hidesRows || (filter.minQualityLines ?: 0) > 0) availabilityRevision else 0L
-    val menuFilter = filter.copy(searchText = "")
+    val menuFilter = pickedFilter.copy(searchText = "").withDefaultCountry()
     val menuOptions by produceState(emptyList<FilterOption>() to emptyList<FilterOption>(),
         // The counts need not follow every check: a new count about twice a minute while channels are being checked.
         menuFilter, favorites.takeIf { filter.favoritesOnly }, catalog, directory, index, availabilityKey / 30) {
@@ -284,7 +286,7 @@ fun AntennaApp(model: AntennaViewModel, activity: Activity) {
                         }
                     }
                     Spacer(Modifier.height(12.dp))
-                    FilterBar(spec, repository, filter, menuOptions, model.prefs::setFilter, Modifier.tvSpot(focus, null)) { settingsOpen = true }
+                    FilterBar(spec, repository, pickedFilter, menuOptions, model.prefs::setFilter, Modifier.tvSpot(focus, null)) { settingsOpen = true }
                     Spacer(Modifier.height(8.dp))
                     GuideGrid(spec, rows, current?.id, favorites, repository, routing, programs, clock, list, model::play, model::toggleFavorite, Modifier.weight(1f),
                         focus = focus, filter = filter, reloadShown = showReload || showLoading, onFullScreen = { fullScreen = true },
@@ -402,9 +404,12 @@ internal fun AntennaRepository.guideVisibility(started: Boolean, scope: Coroutin
     }
 }
 
-/** As on the Mac: "Hide unavailable" stays on unless it alone empties the list. */
+/** As on the Mac: back to the default country; "Hide unavailable" stays on unless it alone empties that list. */
 internal fun AntennaRepository.clearedFilter(filter: GuideFilterState, routing: RoutingSettings): GuideFilterState {
-    val rowsLeft = filter.hideUnavailable && catalog.value.channels.any { !availability.isUnavailable(it, routing) }
+    val details = directory.value.details
+    val rowsLeft = filter.hideUnavailable && catalog.value.channels.any {
+        (details[it.id]?.country ?: it.country) == GuideFilterState.DEFAULT_COUNTRY && !availability.isUnavailable(it, routing)
+    }
     return GuideFilterState(hideUnavailable = rowsLeft)
 }
 
@@ -450,7 +455,8 @@ private fun FilterBar(spec: Spec, repository: AntennaRepository, filter: GuideFi
     val index by repository.index.collectAsState()
     val directory by repository.directory.collectAsState()
     val countries = remember(catalog, index, filter.region) { repository.countryOptions(filter) }
-    val countryName = countries.firstOrNull { it.code == filter.country }?.name ?: catalog.countries.firstOrNull { it.code == filter.country }?.name ?: filter.country
+    val shownCountry = filter.withDefaultCountry().country
+    val countryName = countries.firstOrNull { it.code == shownCountry }?.name ?: catalog.countries.firstOrNull { it.code == shownCountry }?.name ?: shownCountry
     // ONE row, always: search, buttons and gear draw the same UNIFORM_CONTROL_HEIGHT surface with the
     // same 8 dp corners on one center line, each inside a 48 dp touch area; the search field has a fixed width.
     // The channel count is in the grid's header ("Today · 12,229 channels"), not in this row.
@@ -459,13 +465,13 @@ private fun FilterBar(spec: Spec, repository: AntennaRepository, filter: GuideFi
         NativeButton(spec, "Favorites", filter.favoritesOnly, surfaceHeight = uniform) { onChange(filter.copy(favoritesOnly = !filter.favoritesOnly)) }
         NativeButton(spec, "Has guide", filter.hasGuideOnly, surfaceHeight = uniform) { onChange(filter.copy(hasGuideOnly = !filter.hasGuideOnly)) }
         MenuPill(spec, "Region", filter.region, index.region(filter.region.orEmpty())?.name, "All Regions", { repository.regionOptions(filter) }, uniform) {
-            onChange(filter.copy(region = it, country = null, subdivision = null))
+            onChange(filter.copy(region = it, country = null, subdivision = null, countryChosen = true))
         }
         Box {
-            NativeButton(spec, menuTitle(countryName?.let { "Country: $it" } ?: "Country"), filter.country != null, Modifier.testTag("pill-country").tvReturn(countryOpen)
+            NativeButton(spec, menuTitle(countryName?.let { "Country: $it" } ?: "Country"), shownCountry != null, Modifier.testTag("pill-country").tvReturn(countryOpen)
                 .semantics { contentDescription = "Country filter" }, chevron = true, surfaceHeight = uniform) { countryOpen = true }
-            if (countryOpen) CountryPicker(spec, countries, filter.country, onPick = {
-                onChange(filter.copy(country = it, subdivision = null)); countryOpen = false
+            if (countryOpen) CountryPicker(spec, countries, shownCountry, onPick = {
+                onChange(filter.copy(country = it, subdivision = null, countryChosen = true)); countryOpen = false
             }, onDismiss = { countryOpen = false })
         }
         MenuPill(spec, "Category", filter.category, catalog.categories.firstOrNull { it.id == filter.category }?.name, "All Categories", { menuOptions.first }, uniform) {

@@ -14,6 +14,15 @@ public struct DirectoryFilter: Hashable, Sendable {
     public init(searchText: String = "", favoritesOnly: Bool = false, region: String? = nil, country: String? = nil, subdivision: String? = nil, category: String? = nil, language: String? = nil, minQualityLines: Int? = nil, hasGuideOnly: Bool = false) {
         self.searchText = searchText; self.favoritesOnly = favoritesOnly; self.region = region; self.country = country; self.subdivision = subdivision; self.category = category; self.language = language; self.minQualityLines = minQualityLines; self.hasGuideOnly = hasGuideOnly
     }
+    /// The country the guide starts on, until someone picks a country or region.
+    public static let defaultCountry = "US"
+    /// What the guide lists while nobody has picked a country or region: the default country. Favorites and search still cover every country.
+    public func withDefaultCountry() -> DirectoryFilter {
+        guard country == nil, region == nil, !favoritesOnly, searchText.isEmpty else { return self }
+        var filter = self
+        filter.country = Self.defaultCountry
+        return filter
+    }
     public func apply(to channels: [Channel], data: DirectoryData, index: DirectoryIndex, favorites: [String], hasGuide: (Channel) -> Bool, sort: DirectorySort, verifiedLines: (Channel) -> Int? = { _ in nil }) -> [Channel] {
         var regionCountries: Set<String>?
         if let region {

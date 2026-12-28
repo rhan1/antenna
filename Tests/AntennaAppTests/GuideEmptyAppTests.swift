@@ -66,9 +66,43 @@ final class GuideEmptyAppTests: XCTestCase {
         host.rootView.clear()
         await settle()
         XCTAssertEqual(guide.filter, DirectoryFilter())
-        XCTAssertEqual(guide.rows.count, 2)
+        XCTAssertEqual(guide.rows.map(\.id), ["us1"], "clearing goes back to the default country")
         XCTAssertNil(emptyHost(in: controller.grid), "empty view stayed after clearing")
         XCTAssertTrue(guide.hideUnavailable, "clearing a search should keep Hide unavailable on")
+    }
+
+    func testGuideStartsOnTheUnitedStatesUntilACountryIsPicked() async throws {
+        let channels = [("us1", "US"), ("et1", "ET"), ("gb1", "GB")].map {
+            Channel(id: $0.0, name: "Station \($0.0)", country: $0.1, categories: ["news"], streams: [StreamSource(url: deadURL)])
+        }
+        let model = sandbox.makeModel(channels: channels)
+        model.toggleFavorite("et1")
+        let (guide, controller) = await openGuide(model)
+        defer { controller.hideSilently() }
+        func shown() -> Set<String> { Set(guide.rows.map(\.id)) }
+
+        XCTAssertEqual(shown(), ["us1"], "start")
+        XCTAssertEqual(guide.shownFilter.country, "US")
+        guide.filter.category = "news"
+        XCTAssertEqual(shown(), ["us1"], "another filter keeps the default country")
+        guide.filter.category = nil
+        guide.filter.searchText = "station"
+        XCTAssertEqual(shown(), ["us1", "et1", "gb1"], "search covers every country")
+        XCTAssertNil(guide.shownFilter.country, "the Country button must not name a country the list ignores")
+        guide.filter.searchText = ""
+        XCTAssertEqual(shown(), ["us1"], "search cleared")
+        guide.filter.favoritesOnly = true
+        XCTAssertEqual(shown(), ["et1"], "Favorites covers every country")
+        guide.filter.favoritesOnly = false
+
+        guide.showAllCountries()
+        XCTAssertEqual(shown(), ["us1", "et1", "gb1"], "All Countries")
+        guide.filter.country = "GB"
+        XCTAssertEqual(shown(), ["gb1"], "his own pick")
+        guide.filter.country = nil
+        XCTAssertEqual(shown(), ["us1", "et1", "gb1"], "the default does not come back by itself")
+        guide.clearFilters()
+        XCTAssertEqual(shown(), ["us1"], "Clear filters goes back to the start")
     }
 
     func testEmptyHiddenCountryCountsHiddenChannelsAndClears() async throws {

@@ -12,7 +12,7 @@ struct CountryPickerPill: View {
     @FocusState private var fieldFocused: Bool
 
     private var title: String {
-        guide.filter.country.map { "Country: \(guide.countryName($0))" } ?? "Country"
+        guide.shownFilter.country.map { "Country: \(guide.countryName($0))" } ?? "Country"
     }
 
     var body: some View {
@@ -20,7 +20,7 @@ struct CountryPickerPill: View {
             ChromeMenuLabel(title: title.count > 24 ? String(title.prefix(23)) + "…" : title)
                 .lineLimit(1)
                 .truncationMode(.tail)
-                .chrome(.filter, active: guide.filter.country != nil)
+                .chrome(.filter, active: guide.shownFilter.country != nil)
         }
         .chromeButton()
         .fixedSize()
@@ -47,6 +47,7 @@ struct CountryPickerPill: View {
     private func pick(_ code: String?) {
         guide.filter.country = code
         guide.filter.subdivision = nil
+        if code == nil { guide.showAllCountries() }
         open = false
     }
 
@@ -71,12 +72,12 @@ struct CountryPickerPill: View {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0) {
                         if query.isEmpty {
-                            row(label: "All Countries", selected: guide.filter.country == nil, highlighted: highlighted == 0) { pick(nil) }
+                            row(label: "All Countries", selected: guide.shownFilter.country == nil, highlighted: highlighted == 0) { pick(nil) }
                                 .id("all")
                             Divider().padding(.vertical, 3)
                         }
                         ForEach(rows, id: \.code) { c in
-                            row(label: "\(c.flag) \(c.name) (\(c.count))", selected: guide.filter.country == c.code, highlighted: c.code == lit) { pick(c.code) }
+                            row(label: "\(c.flag) \(c.name) (\(c.count))", selected: guide.shownFilter.country == c.code, highlighted: c.code == lit) { pick(c.code) }
                                 .id(c.code)
                         }
                         if rows.isEmpty {

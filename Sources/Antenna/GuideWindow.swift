@@ -501,7 +501,7 @@ struct GuideFilterBar: View {
 
     @ViewBuilder private var menus: some View {
         menuPill(title: guide.filter.region.map { "Region: \(guide.regionName($0))" } ?? "Region", active: guide.filter.region != nil) {
-            Button("All Regions") { guide.filter.region = nil; guide.filter.country = nil }
+            Button("All Regions") { guide.filter.region = nil; guide.filter.country = nil; guide.showAllCountries() }
             Divider()
             ForEach(guide.regionOptions, id: \.code) { r in
                 Button("\(r.name) (\(r.count))") { guide.filter.region = r.code; guide.filter.country = nil; guide.filter.subdivision = nil }
