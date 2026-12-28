@@ -88,6 +88,9 @@ public actor AvailabilityStore {
     private var qualityAttempted = Set<String>()
     private var validResolutionStreams: Set<String>?
     private var revisions: [String: UInt64] = [:]
+    private var watchedStreams = Set<String>()
+    private var lastLapseCheck: Date?
+    private var appVisible = true
     private var guideOpen = false
     private var guideClosedAt: Date
     private var isOnline = true
@@ -148,10 +151,11 @@ public actor AvailabilityStore {
 
     private func removeObserver(_ id: UUID) { observers[id] = nil }
 
-    /// Favorites (in their order) and on-screen rows, then active-filter rows, then the rest.
+    /// Favorites (in their order) and on-screen rows, then rows hidden as unavailable, active-filter rows and the rest.
+    /// Only unavailable on-screen and hidden rows are asked again after minutes.
     /// A catalog/directory or priority change takes effect at the next free request slot.
     public func updateChannels(_ channels: [Channel], directory: DirectoryData? = nil,
-                               favorites: [String] = [], onScreen: [String] = [], activeFilter: [String] = []) {
+                               favorites: [String] = [], onScreen: [String] = [], hidden: [String] = [], activeFilter: [String] = []) {
         var byID = streamsByChannel
         var listChanged = false
         // A new checking order keeps the hashed streams and announces nothing.
@@ -170,12 +174,13 @@ public actor AvailabilityStore {
         var ordered: [AvailabilityStream] = []
         // Combine geo labels when an identical request occurs in more than one row.
         let geoIDs = Set(byID.values.flatMap { $0 }.filter(\.isGeoBlocked).map(\.id))
-        for id in favorites + onScreen + activeFilter + channels.map(\.id) where seenChannels.insert(id).inserted {
+        for id in favorites + onScreen + hidden + activeFilter + channels.map(\.id) where seenChannels.insert(id).inserted {
             for stream in byID[id] ?? [] where seenStreams.insert(stream.id).inserted {
                 ordered.append(AvailabilityStream(source: stream.source, isGeoBlocked: geoIDs.contains(stream.id)))
             }
         }
         orderedStreams = ordered
+        watchedStreams = Set((onScreen + hidden).flatMap { byID[$0] ?? [] }.map(\.id))
         if listChanged { publish() }
     }
 
@@ -218,6 +223,22 @@ public actor AvailabilityStore {
         guideOpen = open
         if isPaused { flush() }
         else if open && !wasOpen, !observers.isEmpty { publishNow(at: now()) }
+    }
+
+    public func setAppVisible(_ visible: Bool) { appVisible = visible }
+
+    private var guideShown: Bool { guideOpen && appVisible }
+
+    /// A mark lapses without any new answer; the list hears of it at most once a minute.
+    private func publishLapsedMarks() {
+        let date = now()
+        guard guideShown, !observers.isEmpty,
+              lastLapseCheck.map({ date.timeIntervalSince($0) >= AvailabilityPolicy.lapseCheckInterval }) ?? true else { return }
+        lastLapseCheck = date
+        let shown = lastPublishAt ?? .distantPast
+        if disk.records.values.contains(where: {
+            AvailabilityPolicy.listStatus(of: $0, at: shown).isUnavailable && !AvailabilityPolicy.listStatus(of: $0, at: date).isUnavailable
+        }) { publishNow(at: date) }
     }
 
     public func setOnline(_ online: Bool) {
@@ -282,7 +303,7 @@ public actor AvailabilityStore {
             let baseStatus = AvailabilityPolicy.effectiveStatus(of: old, at: date)
             let pendingFirst = old.firstFailureAt.flatMap { date.timeIntervalSince($0) < AvailabilityPolicy.unavailableExpiryInterval ? $0 : nil }
             disk.records[stream.id] = AvailabilityRecord(status: baseStatus, checkedAt: old.checkedAt,
-                                                         firstFailureAt: pendingFirst ?? date)
+                                                         firstFailureAt: pendingFirst ?? date, failureStep: old.failureStep)
         }
         noteChange(immediatePublish: false)
     }
@@ -299,6 +320,7 @@ public actor AvailabilityStore {
                     await self.runDueChecks()
                     await self.flushIfDue()
                     await self.publishIfDue()
+                    await self.publishLapsedMarks()
                 }
                 do { try await Task.sleep(nanoseconds: 1_000_000_000) } catch { return }
             }
@@ -359,10 +381,11 @@ public actor AvailabilityStore {
                         let record = disk.records[$0.id] ?? AvailabilityRecord()
                         let attempts = attempted[$0.id, default: 0]
                         let cooledDown = noAnswerUntil[$0.id].map { date < $0 } ?? false
+                        let isWatched = record.status.isUnavailable && guideShown && watchedStreams.contains($0.id)
                         let isReconnect = reconnectUnavailable.contains($0.id) || reconnectOutage.contains($0.id)
-                        return (attempts == 0 || (attempts == 1 && record.firstFailureAt != nil)) &&
+                        return (attempts == 0 || (attempts == 1 && record.firstFailureAt != nil) || isWatched) &&
                             !hosts.contains($0.host) && !cooledDown &&
-                            (date >= AvailabilityPolicy.nextCheck(for: record) || isReconnect || (priority[$0.id] != nil && !qualityAttempted.contains($0.id)))
+                            (date >= AvailabilityPolicy.nextCheck(for: record, isWatched: isWatched) || isReconnect || (priority[$0.id] != nil && !qualityAttempted.contains($0.id)))
                     }) else { break }
                     if priority[stream.id] != nil { qualityAttempted.insert(stream.id) }
                     reconnectUnavailable.remove(stream.id)
@@ -410,6 +433,7 @@ public actor AvailabilityStore {
                         noteChange(immediatePublish: false)
                     }
                 }
+                publishLapsedMarks()
                 if Task.isCancelled { group.cancelAll() }
             }
         }

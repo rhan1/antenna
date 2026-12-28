@@ -15,10 +15,15 @@ private actor AppAvailabilityFetcher: AvailabilityFetcher {
     var responses: [String: AvailabilityResponse] = [:]
     var requested: [String] = []
     func set(_ url: URL, status: Int) { responses[url.absoluteString] = AvailabilityResponse(statusCode: status, body: Self.playlist) }
+    private var silent = false
+    private var fallback = 200
+    func goSilent() { silent = true }
+    func answerEverything(status: Int) { fallback = status }
     func fetch(_ request: URLRequest) async throws -> AvailabilityResponse {
         let url = request.url!.absoluteString
         requested.append(url)
-        return responses[url] ?? AvailabilityResponse(statusCode: 200, body: Self.playlist)
+        if silent { throw URLError(.timedOut) }
+        return responses[url] ?? AvailabilityResponse(statusCode: fallback, body: Self.playlist)
     }
 }
 
@@ -184,5 +189,147 @@ final class AvailabilityAppTests: XCTestCase {
         XCTAssertFalse(model.isChannelUnavailable(offline))
         XCTAssertFalse(model.isChannelUnavailable(blocked))
         XCTAssertEqual(model.streamAvailability(blocked, stream: blocked.streams[0]).first?.status, .unknown)
+    }
+
+    /// The real guide without a window, over a store whose server and clock the test moves.
+    private func makeGuide(_ channels: [Channel], _ fetcher: AppAvailabilityFetcher,
+                           _ clock: AppAvailabilityClock) async -> (AvailabilityStore, AppModel, GuideModel) {
+        let store = AvailabilityStore(cacheDirectory: sandbox.folder.appendingPathComponent(UUID().uuidString), fetcher: fetcher, isSelfTest: true, checkAvailability: true, now: { clock.now() })
+        let model = sandbox.makeModel(channels: channels, availabilityStore: store)
+        let guide = GuideModel(app: model, directoryStore: DirectoryStore(cacheDirectory: sandbox.folder, fetcher: FailingFetcher()), guideStore: nil)
+        guide.uptime = { clock.now().timeIntervalSinceReferenceDate }
+        guide.runLater = { DispatchQueue.main.async(execute: $1) }
+        let mapped = await waitUntil(10) { model.availability.streamIDsByChannel.count == channels.count }
+        XCTAssertTrue(mapped)
+        await store.setGuideOpen(true)
+        return (store, model, guide)
+    }
+
+    private func settle() async { try? await Task.sleep(nanoseconds: 300_000_000) }
+
+    // avail-1
+    func testChannelThatWorksAgainComesBackAfterFiveMinutes() async {
+        for hide in [false, true] {
+            let clock = AppAvailabilityClock(), fetcher = AppAvailabilityFetcher()
+            let channels = ["cuba", "other"].map { testChannel($0, URL(string: "https://\($0).test/live.m3u8")!) }
+            let cuba = channels[0], url = cuba.streams[0].url
+            await fetcher.set(url, status: 503)
+            let (store, model, guide) = await makeGuide(channels, fetcher, clock)
+            await store.setHideUnavailable(hide)
+            // Hidden: the row is not in view. Shown: it is.
+            model.updateAvailabilityPriorities(onScreen: hide ? ["other"] : ["cuba", "other"])
+            await settle()
+            _ = await store.runDueChecks()
+            clock.advance(30)
+            _ = await store.runDueChecks()
+            await store.flush()
+            let marked = await waitUntil(5) { model.isChannelUnavailable(cuba) && guide.rows.count == (hide ? 1 : 2) }
+            XCTAssertTrue(marked, "\(guide.rows.map(\.id))")
+            await settle()
+
+            await fetcher.set(url, status: 200)
+            clock.advance(299)
+            let early = await store.runDueChecks()
+            XCTAssertEqual(early, 0)
+            clock.advance(1)
+            let due = await store.runDueChecks()
+            XCTAssertEqual(due, 1, "hide \(hide): not asked again after five minutes")
+            await store.flush()
+            let back = await waitUntil(5) { !model.isChannelUnavailable(cuba) && guide.rows.count == 2 }
+            XCTAssertTrue(back, "hide \(hide): \(guide.rows.map(\.id))")
+            await store.stop()
+        }
+    }
+
+    // avail-1
+    func testOnlyHiddenRowsOfThisListAreAskedAndNoneWithTheSwitchOff() async {
+        let clock = AppAvailabilityClock(), fetcher = AppAvailabilityFetcher()
+        let channels = (0..<130).map { i in
+            Channel(id: "c\(i)", name: "Test \(i)", country: i < 60 ? "CU" : "US",
+                    streams: [StreamSource(url: URL(string: "https://h\(i).test/live.m3u8")!)])
+        }
+        for channel in channels.dropLast(10) { await fetcher.set(channel.streams[0].url, status: 503) }
+        let (store, model, guide) = await makeGuide(channels, fetcher, clock)
+        _ = await store.runDueChecks()
+        clock.advance(30)
+        _ = await store.runDueChecks()
+        await store.flush()
+        let marked = await waitUntil(5) { guide.hiddenCount == 120 && guide.rows.count == 10 }
+        XCTAssertTrue(marked, "\(guide.hiddenCount) \(guide.rows.count)")
+        guide.filter.country = "CU"
+        XCTAssertEqual(guide.hiddenCount, 60)
+        await settle()
+        func asked(after seconds: TimeInterval) async -> [String] {
+            let before = await fetcher.requested.count
+            clock.advance(seconds)
+            _ = await store.runDueChecks()
+            return await fetcher.requested.dropFirst(before).compactMap { URL(string: $0)?.host }
+        }
+        let first = await asked(after: 300)
+        XCTAssertEqual(Set(first), Set(guide.filteredRows.prefix(50).map { "h\($0.id.dropFirst()).test" }))
+        XCTAssertEqual(first.count, 50)
+
+        guide.setHideUnavailable(false)
+        let shown = await waitUntil(5) { guide.rows.count == 60 }
+        XCTAssertTrue(shown)
+        model.updateAvailabilityPriorities(onScreen: [guide.filteredRows[55].id])
+        await settle()
+        let off = await asked(after: 900)
+        XCTAssertEqual(off, ["h\(guide.filteredRows[55].id.dropFirst()).test"], "only the row in view with the switch off")
+        await store.stop()
+    }
+
+    // avail-1
+    func testAMarkThatLapsesChangesTheOpenListByItself() async {
+        let clock = AppAvailabilityClock(), fetcher = AppAvailabilityFetcher()
+        let channels = ["cuba", "other"].map { testChannel($0, URL(string: "https://\($0).test/live.m3u8")!) }
+        let cuba = AvailabilityStream(source: channels[0].streams[0])
+        let (store, model, guide) = await makeGuide(channels, fetcher, clock)
+        for _ in 0..<2 {
+            await store.recordPlayback(cuba, succeeded: false, httpStatus: 503)
+            clock.advance(30)
+        }
+        await store.flush()
+        let marked = await waitUntil(5) { model.isChannelUnavailable(channels[0]) && guide.rows.count == 1 }
+        XCTAssertTrue(marked)
+        // The server stays silent from here: nothing but the time passes.
+        await fetcher.goSilent()
+        await store.start()
+        clock.advance(61 * 60)
+        let back = await waitUntil(6) { guide.rows.count == 2 }
+        XCTAssertTrue(back, "the lapsed mark still hides the channel")
+        XCTAssertFalse(model.isChannelUnavailable(channels[0]))
+        await store.stop()
+    }
+
+    // avail-1
+    func testTwoHoursWithManyDeadChannelsStayWithinALimitedNumberOfRequests() async {
+        let clock = AppAvailabilityClock(), fetcher = AppAvailabilityFetcher()
+        let channels = (0..<2_300).map { testChannel("dead\($0)", URL(string: "https://h\($0).test/live.m3u8")!) }
+        await fetcher.answerEverything(status: 503)
+        let (store, model, guide) = await makeGuide(channels, fetcher, clock)
+        _ = await store.runDueChecks()
+        clock.advance(30)
+        _ = await store.runDueChecks()
+        await store.flush()
+        let marked = await waitUntil(10) { guide.hiddenCount == 2_300 }
+        XCTAssertTrue(marked)
+        model.updateAvailabilityPriorities(onScreen: guide.filteredRows.suffix(12).map(\.id))
+        await settle()
+        var perMinute: [Int] = []
+        for _ in 0..<120 {
+            var requests = 0
+            for _ in 0..<4 {
+                clock.advance(15)
+                requests += await store.runDueChecks()
+            }
+            perMinute.append(requests)
+        }
+        let total = perMinute.reduce(0, +), peak = perMinute.max() ?? 0
+        print("REQUESTS 2300 dead channels, 12 in view, two hours: highest minute \(peak), total \(total)")
+        XCTAssertLessThanOrEqual(peak, 62)
+        XCTAssertLessThanOrEqual(total, 62 * 4)
+        XCTAssertGreaterThanOrEqual(total, 12 * 3)
+        await store.stop()
     }
 }
