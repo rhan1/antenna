@@ -1,14 +1,18 @@
 package io.github.rhan1.antenna.ui
 
+import androidx.compose.runtime.*
+import androidx.compose.runtime.snapshots.Snapshot
 import io.github.rhan1.antenna.core.*
 import io.github.rhan1.antenna.data.CatalogSnapshotCodec
 import io.github.rhan1.antenna.data.CatalogStore
 import io.github.rhan1.antenna.player.*
 import io.github.rhan1.antenna.routing.AppStreamRouter
+import io.github.rhan1.antenna.ui.design.rememberWallSession
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.*
 import org.junit.After
@@ -127,5 +131,146 @@ class BatmanSessionLineupTest {
         assertEquals(repaired.with(0 to "CustomB.xx@SD"), turned.ids)
         turned.reset()
         assertEquals(defaults, turned.ids)
+    }
+
+    /** The screen's own rule for its session, composed without a screen: [show] is a turn, a new size or a step-down. */
+    private inner class Screen {
+        private var size by mutableStateOf(Triple(16, 320, 180))
+        private val frames = BroadcastFrameClock()
+        private val recomposer = Recomposer(dispatcher + frames)
+        private val nodes = object : AbstractApplier<Unit>(Unit) {
+            override fun insertTopDown(index: Int, instance: Unit) = Unit
+            override fun insertBottomUp(index: Int, instance: Unit) = Unit
+            override fun remove(index: Int, count: Int) = Unit
+            override fun move(from: Int, to: Int, count: Int) = Unit
+            override fun onClear() = Unit
+        }
+        private val composition = Composition(nodes, recomposer)
+        lateinit var wall: BatmanSession
+        init {
+            CoroutineScope(dispatcher + frames).launch { recomposer.runRecomposeAndApplyChanges() }
+            composition.setContent {
+                val (tiles, width, height) = size
+                wall = rememberWallSession(tiles, width, height) { from ->
+                    engines = List(tiles) { FakeEngine { clock.currentTime } }
+                    BatmanSession(app, model, CoroutineScope(dispatcher), tiles, width, height, false, network = Online,
+                        now = { clock.currentTime }, parts = { engines[it].parts }, failed = failed, replaced = replaced, from = from).also { walls += it }
+                }
+            }
+            settle()
+        }
+        private fun settle() {
+            clock.runCurrent()
+            engines.forEach(FakeEngine::pictureArrives)
+            clock.runCurrent()
+        }
+        fun show(tiles: Int, width: Int, height: Int) {
+            size = Triple(tiles, width, height)
+            Snapshot.sendApplyNotifications()
+            clock.runCurrent()
+            frames.sendFrame(clock.currentTime)
+            settle()
+        }
+        fun close() { composition.dispose(); recomposer.cancel(); clock.runCurrent() }
+    }
+    private val heard get() = engines.indices.filter { engines[it].volume > 0f }
+    private fun fullQuality() = engines.indices.filter { engines[it].selector.parameters.forceHighestSupportedBitrate }
+
+    // tablet-19
+    @Test fun aTurnWithTheSameNumberOfTilesOpensNoChannelAgain() {
+        val screen = Screen()
+        screen.wall.choose(3, "CustomA.xx@SD"); clock.runCurrent()
+        screen.wall.sound(5)
+        val before = screen.wall.ids
+        val opened = engines.map { it.opened.size }
+        screen.show(16, 180, 320)
+        assertEquals("no channel opens again", opened, engines.map { it.opened.size })
+        assertEquals("one wall", 1, walls.size)
+        assertEquals(before, screen.wall.ids)
+        assertEquals("the heard tile stays heard", listOf(5), heard)
+        assertEquals("the picture fits the new tile", List(16) { 569 to 320 }, engines.map { it.selector.parameters.run { viewportWidth to viewportHeight } })
+        screen.close()
+    }
+
+    @Test fun aTurnKeepsTheLargeTileAtFullQuality() {
+        val screen = Screen()
+        screen.wall.enlarge(6)
+        screen.wall.sound(6) // muted by a tap
+        screen.show(16, 180, 320)
+        assertEquals(6, screen.wall.enlarged)
+        assertEquals(listOf(6), fullQuality())
+        assertEquals("muted stays muted", emptyList<Int>(), heard)
+        screen.wall.enlarge(null)
+        assertEquals("small again, in the new size", 569, engines[6].selector.parameters.viewportWidth)
+        screen.close()
+    }
+
+    @Test fun anotherNumberOfTilesTakesChannelsAndSoundAlong() {
+        val screen = Screen()
+        val sixteen = screen.wall.ids
+        screen.wall.sound(14)
+        screen.show(12, 370, 154)
+        assertEquals(sixteen.take(11) + sixteen[14], screen.wall.ids)
+        assertEquals("the heard channel is now tile 11", listOf(11), heard)
+        screen.show(16, 320, 180)
+        assertEquals("room for all again: the usual wall", sixteen, screen.wall.ids)
+        assertEquals("and the sound is back on its tile", listOf(14), heard)
+        screen.close()
+    }
+
+    @Test fun aPickAfterAStepDownSurvivesATurn() {
+        val screen = Screen()
+        screen.wall.sound(14)
+        screen.show(12, 370, 154)
+        screen.wall.choose(4, "CustomB.xx@SD"); clock.runCurrent()
+        val picked = screen.wall.ids
+        screen.show(12, 462, 246)
+        assertEquals(picked, screen.wall.ids)
+        assertEquals("CustomB.xx@SD", screen.wall.ids[4])
+        assertEquals(listOf(11), heard)
+        screen.close()
+    }
+
+    @Test fun theLargeTileStaysLargeWhenTheNumberChanges() {
+        val screen = Screen()
+        val sixteen = screen.wall.ids
+        screen.wall.enlarge(14)
+        screen.wall.sound(14) // muted by a tap
+        screen.show(12, 370, 154)
+        assertEquals(11, screen.wall.enlarged)
+        assertEquals(sixteen[14], screen.wall.ids[11])
+        assertEquals(listOf(11), fullQuality())
+        assertEquals("muted stays muted", emptyList<Int>(), heard)
+        screen.show(16, 320, 180)
+        assertEquals(14, screen.wall.enlarged)
+        assertEquals(listOf(14), fullQuality())
+        screen.close()
+    }
+
+    @Test fun theHeardChannelStaysWhenAPickHasItsPlaceInTheLineup() {
+        val screen = Screen()
+        engines[1].runsDry(); clock.runCurrent()
+        screen.show(12, 370, 154) // tile 1 was not playing: the others move up
+        assertEquals(defaults[4], screen.wall.ids[3])
+        screen.wall.choose(4, "CustomA.xx@SD"); clock.runCurrent()
+        screen.wall.sound(3)
+        screen.show(16, 320, 180)
+        assertEquals("CustomA.xx@SD", screen.wall.ids[4])
+        assertEquals(listOf(defaults[4]), heard.map { screen.wall.ids[it] })
+        screen.close()
+    }
+
+    @Test fun everyWallReleasesItsPlayersOnce() {
+        val screen = Screen()
+        val sixteen = engines
+        screen.show(16, 180, 320)
+        assertEquals(0, sixteen.sumOf { it.releases })
+        screen.show(12, 370, 154)
+        val twelve = engines
+        assertEquals(List(16) { 1 }, sixteen.map { it.releases })
+        assertEquals(0, twelve.sumOf { it.releases })
+        screen.close()
+        assertEquals(List(16) { 1 }, sixteen.map { it.releases })
+        assertEquals(List(12) { 1 }, twelve.map { it.releases })
     }
 }
