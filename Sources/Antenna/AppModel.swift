@@ -59,6 +59,10 @@ final class AppModel: ObservableObject {
     /// The last list with all its rows that was accepted; a row that is not in it is new.
     private var acceptedCatalog: Catalog?
     @Published private(set) var current: Channel?
+    /// The id `current` has in the list now, when it got a new one while it plays.
+    private var currentMovedTo: String?
+    /// The id under which `id` is saved and asked for.
+    private func listedID(_ id: String) -> String { id == current?.id ? currentMovedTo ?? id : id }
     @Published var muted: Bool { didSet { applyAudio(); if persistAudio { prefs.muted = muted } } }
     @Published var volume: Float { didSet { applyAudio(); if persistAudio { prefs.volume = volume } } }
     @Published private(set) var favorites: [String]
@@ -95,7 +99,7 @@ final class AppModel: ObservableObject {
         self.persistAudio = !forceMuted
         let saved = Self.playbackCatalog(store.loadCached())
         self.catalog = saved
-        if prefs.followMovedChannels(in: saved) { acceptedCatalog = saved }
+        if prefs.followMovedChannels(in: saved) != nil { acceptedCatalog = saved }
         self.muted = forceMuted ? true : prefs.muted
         self.volume = prefs.volume
         self.favorites = prefs.favorites
@@ -179,7 +183,7 @@ final class AppModel: ObservableObject {
     /// The hover bar's recent channels; the pinned ones sit before them in their own pills.
     var hoverBarChannels: [Channel] {
         RecentChannels.barItems(recents: recentChannels.map(\.id), favorites: favoriteChannels.map(\.id),
-                                pinned: pinnedChannels.map(\.id), current: current?.id, limit: RecentChannels.capacity)
+                                pinned: pinnedChannels.map(\.id), current: current.map { listedID($0.id) }, limit: RecentChannels.capacity)
             .compactMap { channel(id: $0) }
     }
 
@@ -223,7 +227,12 @@ final class AppModel: ObservableObject {
 
     /// Also remembers the names of the channels that are saved now, for the day one of them gets a new id.
     private func followMovedChannels() {
-        if prefs.followMovedChannels(in: catalog, after: acceptedCatalog) { acceptedCatalog = catalog }
+        let playing = current.map { listedID($0.id) }
+        if let moved = prefs.followMovedChannels(in: catalog, after: acceptedCatalog, playing: playing) {
+            acceptedCatalog = catalog
+            if let playing, let new = moved[playing] { currentMovedTo = new }
+            if currentMovedTo != nil, let current, catalog.channel(id: current.id) != nil { currentMovedTo = nil }
+        }
         if favorites != prefs.favorites { favorites = prefs.favorites }
         if recents != prefs.recents { recents = prefs.recents }
         if pinned != prefs.pinned { pinned = prefs.pinned }
@@ -252,6 +261,7 @@ final class AppModel: ObservableObject {
         channel.streams = MPVEnginePolicy.streams(for: original, mpvAvailable: MPVEngine.isAvailable) {
             self.streamAvailability(original, stream: $0)
         }
+        if channel.id != current?.id { currentMovedTo = nil }
         current = channel
         watchRecorded = false
         nowNext = (nil, nil)
@@ -265,6 +275,7 @@ final class AppModel: ObservableObject {
     func noteWatched(_ id: String) {
         guard !watchRecorded else { return }
         watchRecorded = true
+        let id = listedID(id)
         prefs.noteWatched(id)
         followMovedChannels()
         try? popularityHistory.noteWatched(id)
@@ -272,9 +283,9 @@ final class AppModel: ObservableObject {
     }
 
     private func isRunning(_ id: String) -> Bool {
-        guard current?.id == id else { return false }
+        guard let current, id == current.id || id == currentMovedTo else { return false }
         if casting.isActive { return casting.state != "idle" && casting.state != "stopped" }
-        guard playerController.channel?.id == id, !playerController.showsReloadButton else { return false }
+        guard playerController.channel?.id == current.id, !playerController.showsReloadButton else { return false }
         switch playerController.phase {
         case .loading, .playing, .stalled: return true
         case .idle, .unavailable: return false
@@ -453,10 +464,10 @@ final class AppModel: ObservableObject {
 
     // MARK: Favorites
 
-    func isFavorite(_ id: String) -> Bool { favorites.contains(id) }
+    func isFavorite(_ id: String) -> Bool { favorites.contains(listedID(id)) }
 
     func toggleFavorite(_ id: String) {
-        prefs.toggleFavorite(id)
+        prefs.toggleFavorite(listedID(id))
         followMovedChannels()
         updateAvailabilityPriorities()
     }
@@ -469,12 +480,12 @@ final class AppModel: ObservableObject {
 
     // MARK: Pinned channels
 
-    func isPinned(_ id: String) -> Bool { pinned.contains(id) }
+    func isPinned(_ id: String) -> Bool { pinned.contains(listedID(id)) }
 
     func togglePinned(_ id: String) {
         // Until the full list is there, a channel that is not found has not vanished.
         let listLoaded = catalog.channels.contains { channel in !Seed.channels.contains { $0.id == channel.id } }
-        prefs.pinned = PinnedChannels.toggled(id, in: prefs.pinned) { !listLoaded || channel(id: $0) != nil }
+        prefs.pinned = PinnedChannels.toggled(listedID(id), in: prefs.pinned) { !listLoaded || channel(id: $0) != nil }
         followMovedChannels()
     }
 

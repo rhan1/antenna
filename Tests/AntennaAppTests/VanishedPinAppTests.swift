@@ -291,4 +291,59 @@ final class MovedChannelAppTests: XCTestCase {
         XCTAssertNotEqual(new, old)
         XCTAssertEqual(model.favorites, [new])
     }
+
+    func testAListBeforeThePictureKeepsStartChannelStarAndPins() async throws {
+        list.set(xStations, others + [("x", "", "x"), (nil, "Headlines", "one")])
+        _ = try await store.refresh(force: true)
+        let old = try XCTUnwrap(store.loadCached().channels.first { $0.name == "Headlines" }?.id)
+        prefs.favorites = [old]
+        prefs.pinned = ["a@main", "b@main", "c@main", "x@main"]
+        prefs.noteWatched(old)
+        let model = nextLaunch()
+        model.playLaunchChannel()
+        XCTAssertEqual(model.current?.id, old)
+
+        list.set(xStations, others + [("x", "", "x"), (nil, "Headlines", "two")])
+        await refresh(model)
+        let new = try id(model, "Headlines")
+        XCTAssertNotEqual(new, old)
+        XCTAssertEqual(model.playerController.channel?.id, old, "it plays on")
+        model.play(id: new)
+        XCTAssertEqual(model.current?.id, old, "it is the channel that already plays")
+        XCTAssertTrue(model.isFavorite(old))
+        model.noteWatched(old) // the picture
+        XCTAssertEqual(prefs.lastChannelID, new)
+        XCTAssertEqual(prefs.recents, [new])
+        XCTAssertFalse(model.isPinned(old))
+        model.togglePinned(old)
+        XCTAssertEqual(model.pinnedChannels.map(\.id), ["b@main", "c@main", "x@main", new])
+        XCTAssertTrue(model.isPinned(old))
+        model.toggleFavorite(old)
+        XCTAssertEqual(model.favorites, [])
+        XCTAssertFalse(model.isFavorite(old))
+
+        let next = nextLaunch()
+        next.playLaunchChannel()
+        XCTAssertEqual(next.current?.id, new)
+    }
+
+    func testAPlayingChannelThatIsNotSavedYetIsSavedUnderItsNewID() async throws {
+        let model = sandbox.makeModel(store: store)
+        list.set(xStations, others + [(nil, "Headlines", "one")])
+        await refresh(model)
+        let old = try id(model, "Headlines")
+        model.play(id: old)
+        for address in ["two", "three"] {
+            list.set(xStations, others + [(nil, "Headlines", address)])
+            await refresh(model)
+        }
+        model.noteWatched(old)
+        XCTAssertEqual(model.recentChannels.map(\.name), ["Headlines"])
+        XCTAssertEqual(prefs.lastChannelID, try id(model, "Headlines"))
+
+        model.play(id: "a@main")
+        XCTAssertFalse(model.isPinned(old))
+        model.noteWatched("a@main")
+        XCTAssertEqual(prefs.lastChannelID, "a@main")
+    }
 }

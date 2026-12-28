@@ -134,17 +134,20 @@ public final class Preferences: @unchecked Sendable {
 
     /// Stars, pins, recents and the start channel go along when a channel gets a new id: to its known successor, else to
     /// the only row with its saved name when that row is new since `previous`, the last accepted list. An id that fits
-    /// nothing stays as it is and counts again when its channel is back. False when the list is refused.
+    /// nothing stays as it is and counts again when its channel is back. `playing` is followed too, saved or not.
+    /// Returns old to new ids; nil when the list is refused.
     @discardableResult
-    public func followMovedChannels(in catalog: Catalog, after previous: Catalog? = nil) -> Bool {
+    public func followMovedChannels(in catalog: Catalog, after previous: Catalog? = nil, playing: String? = nil) -> [String: String]? {
         func listed(_ catalog: Catalog) -> Int { catalog.channels.reduce(0) { $0 + ($1.isSeed ? 0 : 1) } }
         // Built-in rows only, or a list that lost over a quarter of its rows at once: nothing says that a channel is gone.
         let count = listed(catalog)
-        guard count > 0, count * 4 >= (previous.map(listed) ?? 0) * 3 else { return false }
+        guard count > 0, count * 4 >= (previous.map(listed) ?? 0) * 3 else { return nil }
 
-        let saved = Set(favorites + pinned + recents + [lastChannelID].compactMap { $0 })
+        let saved = Set(favorites + pinned + recents + [lastChannelID, playing].compactMap { $0 })
         let oldNames = defaults.dictionary(forKey: Key.channelNames) as? [String: String] ?? [:]
         var names = oldNames.filter { saved.contains($0.key) }
+        if let previous, let playing, names[playing] == nil, let name = previous.channel(id: playing)?.name,
+           previous.channels.filter({ $0.name == name }).count == 1 { names[playing] = name }
         var present = Set<String>()
         for row in catalog.channels where saved.contains(row.id) {
             present.insert(row.id)
@@ -176,13 +179,13 @@ public final class Preferences: @unchecked Sendable {
         // A name that several listed channels share cannot tell later which of them was meant.
         for id in present.union(moved.values) where names[id].flatMap({ rows[$0]?.count }) != 1 { names[id] = nil }
         if names != oldNames { defaults.set(names, forKey: Key.channelNames) }
-        guard !moved.isEmpty else { return true }
+        guard !moved.isEmpty else { return moved }
         func follow(_ ids: [String]) -> [String] { ids.map { moved[$0] ?? $0 } }
         if favorites.contains(where: { moved[$0] != nil }) { favorites = follow(favorites) }
         if pinned.contains(where: { moved[$0] != nil }) { pinned = follow(pinned) }
         if recents.contains(where: { moved[$0] != nil }) { recents = follow(recents) }
         if let id = lastChannelID, let new = moved[id] { lastChannelID = new }
-        return true
+        return moved
     }
 
     /// Launch rule: the last channel watched when the catalog still has it; on the very first launch, or when
