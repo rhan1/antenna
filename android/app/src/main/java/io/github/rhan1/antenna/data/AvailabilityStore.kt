@@ -21,7 +21,9 @@ import okhttp3.Request
 class AvailabilityStore(filesDir: File, client: OkHttpClient = Http.client, private val online: () -> Boolean = { true },
     private val now: () -> Long = System::currentTimeMillis, dispatcher: CoroutineDispatcher = Dispatchers.IO) {
     @Serializable private data class Resolution(val width: Int, val height: Int)
-    @Serializable private data class Record(val status: StreamStatus, val checkedAt: Long, val playback: Boolean = false, val resolution: Resolution? = null, val url: String? = null, val probed: Boolean = false, val firstFailureAt: Long? = null)
+    @Serializable private data class Record(val status: StreamStatus, val checkedAt: Long, val playback: Boolean = false, val resolution: Resolution? = null, val url: String? = null, val probed: Boolean = false, val firstFailureAt: Long? = null,
+        /** Failures in a row since the mark was confirmed; 0: failing again after the mark lapsed, not confirmed yet; null in older files. */
+        val streak: Int? = null)
     /** What a server said; code 0 stands for an address that leads nowhere (not a web address, a header that cannot be sent, or more than five forwards). */
     private data class Answer(val code: Int, val body: String = "")
     private data class Task(val key: String, val source: StreamSource)
@@ -35,12 +37,17 @@ class AvailabilityStore(filesDir: File, client: OkHttpClient = Http.client, priv
     val updates: StateFlow<Long> = mutableUpdates
     private val high = LinkedHashMap<String, Task>()
     private val normal = LinkedHashMap<String, Task>()
+    private val low = LinkedHashMap<String, Task>()
     private val running = mutableSetOf<String>()
     /** Failed once: asked a second time 30 seconds later, before that failure counts. In the order they are due. */
     private val confirm = LinkedHashMap<String, Task>()
     /** No answer at all says nothing about the channel; it is only not asked again for a while. */
     private val silentUntil = mutableMapOf<String, Long>()
     private var wake: Job? = null
+    private var visible = emptyList<Channel>()
+    private var hidden = emptyList<Channel>()
+    private var rounds: Job? = null
+    private var lapsesSeenAt = now()
     private var workers = 0
     @Volatile private var paused = false
     private var guideShown = true
@@ -53,12 +60,14 @@ class AvailabilityStore(filesDir: File, client: OkHttpClient = Http.client, priv
     /** Instrumented tests freeze background probing so the list they check does not change underneath them. */
     fun setPaused(value: Boolean) {
         synchronized(this) { paused = value }
-        if (!value) enqueue(emptyList(), false)
+        if (!value) startWorkers()
+        startRounds()
     }
     /** The checks rest in full screen, on the wall and while the app is not visible; what is queued waits. */
     fun setGuideShown(value: Boolean) {
         synchronized(this) { guideShown = value }
         startWorkers()
+        startRounds()
     }
     private var validSources: Map<String, StreamSource>? = null
     private fun key(channel: Channel, index: Int) = if (index == 0) channel.id else "${channel.id}|${channel.streams[index].url}"
@@ -88,52 +97,77 @@ class AvailabilityStore(filesDir: File, client: OkHttpClient = Http.client, priv
     private fun current(id: String, url: String? = null): Record? = records[id]?.takeIf {
         now() - it.checkedAt < TTL && (url == null || it.url == null || it.url == url)
     }
+    private val Record.isDead get() = status == StreamStatus.OFFLINE || status == StreamStatus.BLOCKED
+    /** The list's rule: an hour after its last failure a mark says nothing any more. The player and the wall go by [current]. */
+    private fun isMarked(record: Record) = record.isDead && record.streak != 0 && now() - record.checkedAt < MARK
     fun availability(channel: Channel): List<StreamAvailability> = channel.streams.mapIndexed { index, source ->
         StreamAvailability(current(key(channel, index), source.url)?.status ?: StreamStatus.UNKNOWN, source.labels)
     }
     fun verifiedLines(channel: Channel): Int? = channel.streams.mapIndexedNotNull { index, source -> current(key(channel, index), source.url)?.resolution?.height }.maxOrNull()
     fun isUnavailable(channel: Channel, routing: RoutingSettings): Boolean {
         // As on the Mac: one address that works, or is not known yet, keeps the channel; dead and blocked together count as blocked.
-        val statuses = availability(channel).map { it.status }
+        val statuses = channel.streams.mapIndexed { index, source ->
+            current(key(channel, index), source.url)?.takeIf { !it.isDead || isMarked(it) }?.status ?: StreamStatus.UNKNOWN
+        }
         if (statuses.isEmpty() || statuses.any { it != StreamStatus.OFFLINE && it != StreamStatus.BLOCKED }) return false
         return StreamStatus.BLOCKED !in statuses || !routing.canRoute(channel.country)
     }
-    fun probe(channels: List<Channel>) = enqueue(channels, false)
+    fun probe(channels: List<Channel>) = enqueue(channels, normal)
+    /** What the guide shows now, and what "Hide unavailable" took out of that list: asked again by themselves when their time comes. */
+    @Synchronized fun watch(visible: List<Channel>, hidden: List<Channel>) {
+        this.visible = visible
+        this.hidden = hidden.take(HIDDEN_ROWS)
+        low.clear()
+        startRounds()
+    }
+    @Synchronized private fun startRounds() {
+        rounds?.cancel()
+        rounds = if (paused || !guideShown || (visible.isEmpty() && hidden.isEmpty())) null
+            else scope.launch { while (true) { round(); delay(ROUND) } }
+    }
+    private fun round() {
+        val since = synchronized(this) {
+            enqueue(visible, normal); enqueue(hidden, low)
+            val at = now()
+            if (at - lapsesSeenAt in 0 until LAPSES_EVERY) return
+            (lapsesSeenAt + 1..at).also { lapsesSeenAt = at }
+        }
+        if (records.values.any { it.isDead && it.streak != 0 && it.checkedAt + MARK in since }) announce()
+    }
     /** The whole Quality queue: an empty list ends it. Rows on screen keep their own place in the other queue. */
     @Synchronized fun prioritize(channels: List<Channel>) {
         high.clear()
-        enqueue(channels, true)
+        enqueue(channels, high)
     }
     private fun confirmAt(id: String) = (records[id]?.firstFailureAt ?: 0) + CONFIRM
     private fun needsCheck(id: String, source: StreamSource, priority: Boolean): Boolean {
         if (id in running || id in confirm || now() < (silentUntil[id] ?: 0)) return false
         val record = current(id, source.url) ?: return true
-        return if (record.firstFailureAt != null) now() >= confirmAt(id) else priority && record.playback && !record.probed
+        if (record.firstFailureAt != null) return now() >= confirmAt(id)
+        if (priority) return record.playback && !record.probed
+        return record.isDead && now() - record.checkedAt >= RETRY[((record.streak ?: 1) - 1).coerceIn(RETRY.indices)]
     }
-    @Synchronized private fun enqueue(channels: List<Channel>, priority: Boolean) {
+    @Synchronized private fun enqueue(channels: List<Channel>, queue: LinkedHashMap<String, Task>) {
         channels.forEach { channel -> channel.streams.forEachIndexed { index, source ->
             val id = key(channel, index)
-            if (needsCheck(id, source, priority)) {
-                val task = Task(id, source)
-                if (priority) high[id] = task else normal[id] = task
-            }
+            if (needsCheck(id, source, queue === high)) queue[id] = Task(id, source)
         } }
         startWorkers()
     }
     @Synchronized private fun startWorkers() {
         if (paused || !guideShown) return
-        while (workers < 4 && (high.isNotEmpty() || normal.isNotEmpty() || confirm.isNotEmpty())) { workers++; scope.launch { work() } }
+        while (workers < 4 && (high.isNotEmpty() || normal.isNotEmpty() || low.isNotEmpty() || confirm.isNotEmpty())) { workers++; scope.launch { work() } }
     }
     private fun nextTask(): Task? {
-        val queue = if (confirm.isNotEmpty() && confirmAt(confirm.keys.first()) <= now()) confirm else if (high.isNotEmpty()) high else normal
+        val queue = if (confirm.isNotEmpty() && confirmAt(confirm.keys.first()) <= now()) confirm else if (high.isNotEmpty()) high else if (normal.isNotEmpty()) normal else low
         val first = queue.entries.firstOrNull() ?: return null
-        high.remove(first.key); normal.remove(first.key); confirm.remove(first.key); running.add(first.key)
+        high.remove(first.key); normal.remove(first.key); low.remove(first.key); confirm.remove(first.key); running.add(first.key)
         return first.value
     }
     /** Work is left but cannot be done yet: look again when the second check is due, or every few seconds without a network. */
     private fun wakeLater(connected: Boolean) {
         if (!connected) silentUntil.clear()
-        if (paused || !guideShown || wake != null || (high.isEmpty() && normal.isEmpty() && confirm.isEmpty())) return
+        if (paused || !guideShown || wake != null || (high.isEmpty() && normal.isEmpty() && low.isEmpty() && confirm.isEmpty())) return
         val wait = if (!connected) NETWORK_RETRY else (confirmAt(confirm.keys.firstOrNull() ?: return) - now()).coerceIn(0, CONFIRM)
         wake = scope.launch { delay(wait); synchronized(this@AvailabilityStore) { wake = null }; startWorkers() }
     }
@@ -163,16 +197,23 @@ class AvailabilityStore(filesDir: File, client: OkHttpClient = Http.client, priv
         val old = current(task.key, task.source.url)
         val at = now()
         val first = old?.firstFailureAt
+        val marked = old != null && isMarked(old)
         records[task.key] = when {
             old?.playback == true && old.status == StreamStatus.OK -> Record(old.status, at, true, resolution, task.source.url, true)
             // The Mac's AvailabilityPolicy.recordingProbe: the first failure is only remembered, a second one 30 seconds later counts.
-            status != StreamStatus.OK && (first == null || at - first < CONFIRM) -> {
+            // One more failure of the same kind keeps a mark that still stands.
+            status != StreamStatus.OK && !(marked && status == old.status) && (first == null || at - first < CONFIRM) -> {
                 confirm[task.key] = task
-                Record(old?.status ?: StreamStatus.UNKNOWN, at, false, old?.resolution, task.source.url, true, first ?: at)
+                Record(old?.status ?: StreamStatus.UNKNOWN, at, false, old?.resolution, task.source.url, true, first ?: at, if (marked) old.streak else 0)
             }
-            else -> Record(status, at, false, resolution, task.source.url, true)
+            else -> Record(status, at, false, resolution, task.source.url, true, streak = nextStreak(status, old))
         }
         changed()
+    }
+    private fun nextStreak(status: StreamStatus, old: Record?) = when {
+        status == StreamStatus.OK -> null
+        old != null && isMarked(old) -> (old.streak ?: 1) + 1
+        else -> 1
     }
     /** Follows up to five forwards by hand, so that each address waits its turn at its own host; eight seconds of network time in all. */
     private suspend fun fetch(source: StreamSource): Answer {
@@ -209,6 +250,7 @@ class AvailabilityStore(filesDir: File, client: OkHttpClient = Http.client, priv
         validSources = valid
         val changed = records.entries.removeAll { (key, record) -> key !in valid || (record.url != null && record.url != valid[key]?.url) }
         high.entries.removeAll { (key, task) -> valid[key]?.url != task.source.url }
+        low.entries.removeAll { (key, task) -> valid[key]?.url != task.source.url }
         normal.entries.removeAll { (key, task) -> valid[key]?.url != task.source.url }
         confirm.entries.removeAll { (key, task) -> valid[key]?.url != task.source.url }
         if (changed) changed()
@@ -221,14 +263,22 @@ class AvailabilityStore(filesDir: File, client: OkHttpClient = Http.client, priv
         val at = now()
         val first = old?.firstFailureAt
         val status = if (httpStatus == null) StreamStatus.OK else if (httpStatus in REFUSALS) StreamStatus.BLOCKED else StreamStatus.OFFLINE
-        val counts = succeeded || (first != null && at - first >= CONFIRM)
-        records[channelId] = Record(if (counts) status else old?.status ?: StreamStatus.UNKNOWN, at, succeeded, old?.resolution, old?.url, old?.probed ?: false, if (counts) null else first ?: at)
+        val marked = old != null && isMarked(old)
+        val counts = succeeded || (marked && status == old.status) || (first != null && at - first >= CONFIRM)
+        records[channelId] = Record(if (counts) status else old?.status ?: StreamStatus.UNKNOWN, at, succeeded, old?.resolution, old?.url, old?.probed ?: false, if (counts) null else first ?: at,
+            if (counts) nextStreak(status, old) else if (marked) old.streak else 0)
         val source = validSources?.get(channelId)
         if (counts) confirm.remove(channelId) else if (source != null) { confirm[channelId] = Task(channelId, source); startWorkers() }
         changed()
     }
     companion object {
         private const val TTL = 6 * 60 * 60 * 1000L
+        private const val MARK = 60 * 60_000L
+        /** When a dead channel is asked again. Hourly is 55 minutes, so that the answer is there before the mark lapses. */
+        private val RETRY = longArrayOf(5 * 60_000L, 15 * 60_000L, 55 * 60_000L)
+        internal const val HIDDEN_ROWS = 50
+        private const val ROUND = 30_000L
+        private const val LAPSES_EVERY = 60_000L
         private const val SAVE_EVERY = 10_000L
         private const val ANNOUNCE_EVERY = 1_000L
         private const val CONFIRM = 30_000L

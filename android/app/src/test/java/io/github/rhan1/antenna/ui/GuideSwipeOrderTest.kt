@@ -172,6 +172,25 @@ class GuideSwipeOrderTest {
         assertEquals("frozen full-screen list must step to the next channel instead of resetting to row 0", initial[4].id, afterDead.id)
     }
 
+    // avail-1
+    @Test fun theListNamesTheRowsItHides() {
+        everyChannelFailedAMinuteAgo(6)
+        val repo = repositoryWithChannels(6)
+        val state = GuideListState(repo)
+        val hide = GuideFilterState(hideUnavailable = true)
+        fun compute(filter: GuideFilterState) = state.computeRows(filter, emptyList(), RoutingSettings(), guideOpen = true).map { it.id }
+        val order = compute(hide)
+        assertEquals(emptyList<Channel>(), state.hidden)
+        for (id in listOf("ch-4", "ch-1", "ch-2")) repo.availability.recordPlayback(id, false, 404)
+        val gone = setOf("ch-4", "ch-1", "ch-2")
+        assertEquals(order - gone, compute(hide))
+        assertEquals("in the list's order", order.filter { it in gone }, state.hidden.map { it.id })
+        compute(hide.copy(country = "GB"))
+        assertEquals("only of the current list", listOf("ch-1"), state.hidden.map { it.id })
+        assertEquals("switch off", 6, compute(GuideFilterState()).size)
+        assertEquals(emptyList<Channel>(), state.hidden)
+    }
+
     // RB-10
     @Test fun aNewSearchOrFilterShowsTheListFromTheTop() {
         val state = GuideListState(repositoryWithChannels(2))

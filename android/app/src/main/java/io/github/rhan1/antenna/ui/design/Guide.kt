@@ -87,6 +87,7 @@ import io.github.rhan1.antenna.core.effectiveLines
 import io.github.rhan1.antenna.core.guide.GuideProgram
 import io.github.rhan1.antenna.core.guide.GuideSchedule
 import io.github.rhan1.antenna.data.AntennaRepository
+import io.github.rhan1.antenna.data.AvailabilityStore
 import io.github.rhan1.antenna.data.CatalogStore
 import io.github.rhan1.antenna.data.FilterOption
 import io.github.rhan1.antenna.player.setImmersive
@@ -145,10 +146,12 @@ fun AntennaApp(model: AntennaViewModel, activity: Activity) {
     }
     // The catalog the rows were last computed from: an empty list before that is not "no match".
     var rowsCatalog by remember(repository) { mutableStateOf<Any?>(null) }
+    var hiddenRows by remember(repository) { mutableStateOf(emptyList<Channel>()) }
     val rows by produceState(emptyList<Channel>(), filter, favorites, catalog, directory, index, availabilityKey, routing, guideOpen) {
         val next = withContext(Dispatchers.Default) { listState.computeRows(filter, favorites, routing, guideOpen) }
         listState.showRows(filter, list)
         value = next
+        hiddenRows = listState.hidden
         rowsCatalog = catalog
     }
     val noMatch = rows.isEmpty() && catalog.channels.isNotEmpty() && rowsCatalog === catalog
@@ -187,7 +190,6 @@ fun AntennaApp(model: AntennaViewModel, activity: Activity) {
     var visibleRows by remember { mutableStateOf(emptyList<Channel>()) }
     val programs = remember(repository) { mutableStateMapOf<String, List<GuideProgram>>() }
     val loadedAt = remember(repository) { mutableMapOf<String, Long>() }
-    val probedAt = remember(repository) { mutableMapOf<String, Long>() }
     var clock by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) { while (true) { delay(30_000); clock = System.currentTimeMillis() } }
     LaunchedEffect(list, rows, fullScreen, settingsOpen) {
@@ -195,12 +197,11 @@ fun AntennaApp(model: AntennaViewModel, activity: Activity) {
             snapshotFlow { list.layoutInfo.visibleItemsInfo.map { it.index } }
                 .distinctUntilChanged().debounce(350).collect { indices ->
                     visibleRows = indices.mapNotNull { rows.getOrNull(it) }
-                    val now = System.currentTimeMillis()
-                    val candidates = visibleRows.filter { now - (probedAt[it.id] ?: 0) > 30_000 }
-                    candidates.forEach { probedAt[it.id] = now }
-                    repository.availability.probe(candidates)
                 }
         } else visibleRows = emptyList()
+    }
+    LaunchedEffect(repository, visibleRows, hiddenRows, guideOpen) {
+        repository.availability.watch(if (guideOpen) visibleRows else emptyList(), if (guideOpen) hiddenRows else emptyList())
     }
     LaunchedEffect(filter, favorites, catalog, directory, index, routing, visibleRows) {
         if (filter.minQualityLines != null && filter.minQualityLines != 0) {
@@ -937,6 +938,9 @@ internal class GuideListState(private val repository: AntennaRepository, private
     private var fullScreenOrder: List<Channel> = emptyList()
     var rows: List<Channel> = emptyList()
         private set
+    /** The first rows that "Hide unavailable" took out of [rows], in the list's order. */
+    var hidden: List<Channel> = emptyList()
+        private set
 
     fun computeRows(
         filter: GuideFilterState,
@@ -953,9 +957,11 @@ internal class GuideListState(private val repository: AntennaRepository, private
             wasGuideOpen = guideOpen
             watched to if (keepsPlaces && !filter.favoritesOnly) placedFavorites else favorites
         }
-        val next = repository.filtered(filter, places, routing, snapshot)
+        var gone = emptyList<Channel>()
+        val next = repository.filtered(filter, places, routing, snapshot) { gone = it.take(AvailabilityStore.HIDDEN_ROWS) }
         synchronized(this) {
             rows = next
+            hidden = gone
             if (fullScreen && fullScreenOrder.isEmpty() && next.isNotEmpty()) {
                 fullScreenOrder = next
             }

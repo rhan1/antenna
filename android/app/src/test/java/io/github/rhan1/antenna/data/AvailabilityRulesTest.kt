@@ -175,6 +175,177 @@ class AvailabilityRulesTest {
         assertEquals("labeled geo-blocked, as on the Mac", StreamStatus.BLOCKED, store.status(geo))
     }
 
+    private val minute = 60_000L
+    private val direct = RoutingSettings()
+    /** How many whole minutes after [from] each request came. */
+    private fun askedAfter(from: Int, step: () -> Unit, minutes: Int): List<Int> {
+        var seen = from
+        return (1..minutes).mapNotNull { m -> step(); if (asked.size > seen) { seen = asked.size; m } else null }
+    }
+
+    // avail-1 (1)
+    @Test fun aDeadRowInViewIsBackFiveMinutesAfterItsLastFailure() {
+        answers["/x"] = 503 to ""
+        val store = store(); val row = channel("row", "/x")
+        store.watch(listOf(row), emptyList()); pass(31_000)
+        assertTrue("two failures", store.isUnavailable(row, direct))
+        answers["/x"] = 200 to playlist
+        pass(4 * minute)
+        assertEquals("not asked before five minutes", 2, asked.size); assertTrue(store.isUnavailable(row, direct))
+        pass(2 * minute)
+        assertFalse("shown again after 5 min", store.isUnavailable(row, direct)); assertEquals(StreamStatus.OK, store.status(row))
+        pass(120 * minute)
+        assertEquals("a good answer ends the streak", 3, asked.size)
+    }
+
+    // avail-1 (2)
+    @Test fun aHiddenRowComesBackByItself() {
+        answers["/x"] = 503 to ""; answers["/ok"] = 200 to playlist
+        val store = store(); val row = channel("row", "/x"); val seen = channel("seen", "/ok")
+        store.watch(listOf(row), emptyList()); pass(31_000)
+        store.watch(listOf(seen), listOf(row)); answers["/x"] = 200 to playlist
+        val told = store.updates.value
+        pass(6 * minute)
+        assertFalse("hidden row shown again after 5 min", store.isUnavailable(row, direct))
+        assertTrue("the list hears of it", store.updates.value > told)
+    }
+
+    // avail-1, R5
+    @Test fun onlyFiftyHiddenRowsOfTheCurrentListAreAskedAfterTheVisibleOnes() {
+        everyPath = 503 to ""
+        val rows = (0 until 80).map { channel("c$it", "/$it") }; val other = channel("other", "/other")
+        val store = store()
+        store.watch(rows + other, emptyList()); pass(31_000); asked.clear()
+        store.setGuideShown(false); store.watch(emptyList(), listOf(other)); store.watch(rows.takeLast(5), rows.take(75))
+        pass(20 * minute); assertEquals("asked while the guide is not shown", 0, asked.size)
+        store.setGuideShown(true); pass(1_000)
+        assertEquals("visible rows first", (75 until 80).map { "/$it" }.toSet(), asked.take(5).toSet())
+        assertEquals("then the first 50 hidden", (0 until 50).map { "/$it" }.toSet(), asked.drop(5).toSet())
+        asked.clear(); store.watch(rows.takeLast(5), emptyList()); pass(16 * minute)
+        assertEquals("switch off: only the visible rows", (75 until 80).map { "/$it" }.toSet(), asked.toSet())
+    }
+
+    // avail-1 (3)
+    @Test fun aDeadRowIsAskedAfterFiveFifteenThenEveryFiftyFiveMinutes() {
+        answers["/x"] = 503 to ""
+        val store = store(); val row = channel("row", "/x")
+        store.watch(listOf(row), emptyList()); pass(30_000)
+        assertEquals(2, asked.size)
+        val at = askedAfter(2, { pass(minute); assertTrue("stays marked", store.isUnavailable(row, direct)) }, 190)
+        assertEquals("minutes of the next checks", listOf(5, 20, 75, 130, 185), at)
+    }
+
+    @Test fun theStepOutlivesARestart() {
+        answers["/x"] = 503 to ""
+        val row = channel("row", "/x")
+        store().run { watch(listOf(row), emptyList()); pass(30_000 + 5 * minute); save(); setGuideShown(false) }
+        assertEquals(3, asked.size)
+        val again = store(); again.watch(listOf(row), emptyList())
+        assertEquals("fifteen minutes after the third failure", listOf(15), askedAfter(3, { pass(minute) }, 20))
+    }
+
+    // avail-1 (4)
+    @Test fun anOldMarkHidesNothingUntilTwoNewFailures() {
+        answers["/x"] = 404 to ""
+        val store = store(); val row = channel("row", "/x")
+        store.watch(listOf(row), emptyList()); pass(31_000); store.watch(emptyList(), emptyList())
+        pass(58 * minute); assertTrue("59 minutes", store.isUnavailable(row, direct))
+        pass(2 * minute); assertFalse("61 minutes", store.isUnavailable(row, direct))
+        assertEquals("the player still knows", StreamStatus.OFFLINE, store.status(row))
+        store.watch(listOf(row), emptyList()); pass(1_000)
+        assertEquals("asked at once", 3, asked.size); assertFalse("one new failure", store.isUnavailable(row, direct))
+        pass(30_000)
+        assertEquals(4, asked.size); assertTrue("the second one 30 s later", store.isUnavailable(row, direct))
+        assertEquals("a new streak", listOf(5, 20), askedAfter(4, { pass(minute) }, 30))
+    }
+
+    // avail-1, R7
+    @Test fun theListHearsWhenAMarkLapses() {
+        val dir = root.resolve("store").apply { mkdirs() }
+        dir.resolve("availability.json").writeText("""{"row":{"status":"OFFLINE","checkedAt":${start - 50 * minute}}}""")
+        val store = store(); val row = channel("row", "/unreachable")
+        store.watch(listOf(row), emptyList()); pass(9 * minute)
+        assertTrue(store.isUnavailable(row, direct)); assertEquals(0L, store.updates.value)
+        pass(3 * minute)
+        assertFalse(store.isUnavailable(row, direct)); assertEquals("told once", 1L, store.updates.value)
+    }
+
+    // avail-1 (5)
+    @Test fun noAnswerNeitherMarksNorRenews() {
+        answers["/x"] = 503 to ""
+        val store = store(); val row = channel("row", "/x"); val silent = channel("silent", "/silent")
+        store.watch(listOf(row, silent), emptyList()); pass(31_000)
+        answers.remove("/x")
+        pass(40 * minute); assertTrue("not cleared either", store.isUnavailable(row, direct))
+        assertTrue("silence waits ten minutes", asked.count { it == "/x" } in 5..6)
+        online = false; pass(10 * minute); online = true
+        pass(11 * minute); assertFalse("an hour after the last real answer", store.isUnavailable(row, direct))
+        assertEquals(StreamStatus.UNKNOWN, store.status(silent))
+    }
+
+    // avail-1 (6)
+    @Test fun aFileOfTheOlderAppOpensWithItsMarks() {
+        answers["/x"] = 503 to ""; answers["/geo"] = 403 to ""; answers["/ok"] = 200 to playlist
+        root.resolve("store").apply { mkdirs() }.resolve("availability.json").writeText(
+            """{"dead":{"status":"OFFLINE","checkedAt":$start,"url":"https://dead.example.org/x","probed":true},"geo":{"status":"BLOCKED","checkedAt":$start},"good":{"status":"OK","checkedAt":$start}}""")
+        val store = store(); val dead = channel("dead", "/x"); val geo = channel("geo", "/geo"); val good = channel("good", "/ok")
+        assertTrue(store.isUnavailable(dead, direct)); assertTrue(store.isUnavailable(geo, direct)); assertFalse(store.isUnavailable(good, direct))
+        store.watch(listOf(dead, geo, good), emptyList())
+        pass(4 * minute); assertEquals(0, asked.size)
+        pass(2 * minute); assertEquals("both marks after five minutes", listOf("/geo", "/x"), asked.sorted())
+    }
+
+    // avail-1, R2 and R4
+    @Test fun aFailedPlayKeepsAMarkAndOneAnswerDoesNotTurnBlockedIntoOffline() {
+        answers["/x"] = 404 to ""; answers["/geo"] = 403 to ""
+        val store = store(); val row = channel("row", "/x"); val geo = channel("geo", "/geo")
+        store.retainChannels(listOf(row, geo))
+        store.watch(listOf(row, geo), emptyList()); pass(31_000); store.watch(emptyList(), emptyList())
+        assertEquals(4, asked.size)
+        pass(50 * minute); store.recordPlayback("row", false, 404); store.recordPlayback("geo", false, 503); pass(20_000)
+        assertEquals("no second request for a mark that stands", 4, asked.size)
+        assertEquals("still blocked for the player", StreamStatus.BLOCKED, store.status(geo))
+        pass(11_000); assertEquals("a different answer is asked once more", listOf("/geo"), asked.drop(4))
+        pass(20 * minute)
+        assertTrue("renewed by the failed play", store.isUnavailable(row, direct)); assertTrue(store.isUnavailable(geo, direct))
+    }
+
+    // avail-1, R6
+    @Test fun theQualityQueueLeavesDeadChannelsAlone() {
+        everyPath = 503 to ""
+        val rows = (0 until 40).map { channel("c$it", "/$it") }; val store = store()
+        store.prioritize(rows); pass(31_000); assertEquals(80, asked.size)
+        repeat(100) { pass(minute); store.prioritize(rows) }
+        assertEquals(80, asked.size)
+    }
+
+    // avail-1 (7)
+    private fun twoHours(name: String, hide: Boolean, saved: Boolean, perMinute: Int, total: Int) {
+        everyPath = 503 to ""
+        val rows = (0 until 2_300).map { channel("c$it", "/$it") }
+        if (saved) root.resolve(name).apply { mkdirs() }.resolve("availability.json").writeText(rows.joinToString(",", "{", "}") {
+            "\"${it.id}\":{\"status\":\"OFFLINE\",\"checkedAt\":$start,\"url\":\"${it.streams[0].url}\",\"probed\":true}" })
+        val store = store(name); var told = -1L; val counts = mutableListOf<Int>()
+        repeat(120) {
+            val before = asked.size
+            repeat(60) {
+                if (store.updates.value != told) {
+                    told = store.updates.value
+                    val (dead, shown) = rows.partition { hide && store.isUnavailable(it, direct) }
+                    store.watch(shown.take(12), dead)
+                }
+                pass(1_000)
+            }
+            counts += asked.size - before
+        }
+        println("REQUESTS $name: highest minute ${counts.max()}, two hours ${counts.sum()}")
+        assertTrue("highest minute ${counts.max()}", counts.max() <= perMinute)
+        assertTrue("two hours ${counts.sum()}", counts.sum() <= total)
+    }
+    @Test fun twoHoursWithTwelveDeadRowsInView() = twoHours("still rows, marks on file", hide = false, saved = true, perMinute = 12, total = 48)
+    @Test fun twoHoursWithHiddenDeadRowsOnFile() = twoHours("dead rows hidden, marks on file", hide = true, saved = true, perMinute = 110, total = 6_500)
+    @Test fun twoHoursWithHiddenDeadRowsNeverAsked() = twoHours("dead rows hidden, nothing on file", hide = true, saved = false, perMinute = 110, total = 6_500)
+
     // tablet-18: 12,109 saved results, then a check every two seconds for ten minutes
     @Test fun writesAtMostOnceEveryTenSeconds() {
         everyPath = 200 to playlist

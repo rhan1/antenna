@@ -91,13 +91,16 @@ class AntennaRepository(context: Context, online: () -> Boolean = { true }) {
         favorites: List<String>,
         routing: RoutingSettings,
         watched: Map<String, PopularityWatchRecord> = prefs.history.snapshot(),
+        onHidden: (List<Channel>) -> Unit = {},
     ): List<Channel> {
         val channels = DirectoryFilter.apply(catalog.value.channels, filter, directory.value, index.value, favorites, availability::verifiedLines, ::hasGuide)
         val countryNames = catalog.value.countries.associate { it.code to it.name }
         val fields = channels.associate { row -> val detail = directory.value.details[row.id]; row.id to (listOf(countryNames[row.country].orEmpty(), detail?.network.orEmpty(), detail?.city.orEmpty()) + detail?.languages.orEmpty().map { it.name }) }
         val context = PopularityContext(favorites, watched, popular, channels.filter(::hasGuide).map { it.id }.toSet())
         val ranked = PopularityRanking.rank(channels, filter.searchText, context, fields)
-        return if (filter.hideUnavailable) ranked.filterNot { availability.isUnavailable(it, routing) } else ranked
+        val (hidden, shown) = if (filter.hideUnavailable) ranked.partition { availability.isUnavailable(it, routing) } else emptyList<Channel>() to ranked
+        onHidden(hidden)
+        return shown
     }
     fun countryOptions(filter: GuideFilterState): List<CountryMatcher.Option> {
         val region = filter.region
