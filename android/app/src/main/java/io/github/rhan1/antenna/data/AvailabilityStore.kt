@@ -196,7 +196,7 @@ class AvailabilityStore(filesDir: File, client: OkHttpClient = Http.client, priv
         val resolution = if (status == StreamStatus.OK) PlaylistResolution.maxResolution(answer.body)?.let { Resolution(it.first, it.second) } else null
         val old = current(task.key, task.source.url)
         val at = now()
-        val first = old?.firstFailureAt
+        val first = old?.let(::firstFailure)
         val marked = old != null && isMarked(old)
         records[task.key] = when {
             old?.playback == true && old.status == StreamStatus.OK -> Record(old.status, at, true, resolution, task.source.url, true)
@@ -206,10 +206,13 @@ class AvailabilityStore(filesDir: File, client: OkHttpClient = Http.client, priv
                 confirm[task.key] = task
                 Record(old?.status ?: StreamStatus.UNKNOWN, at, false, old?.resolution, task.source.url, true, first ?: at, if (marked) old.streak else 0)
             }
-            else -> Record(status, at, false, resolution, task.source.url, true, streak = nextStreak(status, old))
+            // A dead channel keeps its measured quality, as on the Mac: a Quality filter must not take it out of reach.
+            else -> Record(status, at, false, if (status == StreamStatus.OK) resolution else old?.resolution, task.source.url, true, streak = nextStreak(status, old))
         }
         changed()
     }
+    /** A failure noted before the mark lapsed is not the first of the two that confirm it again. */
+    private fun firstFailure(record: Record) = record.firstFailureAt?.takeUnless { record.isDead && record.streak != 0 && !isMarked(record) }
     private fun nextStreak(status: StreamStatus, old: Record?) = when {
         status == StreamStatus.OK -> null
         old != null && isMarked(old) -> (old.streak ?: 1) + 1
@@ -261,7 +264,7 @@ class AvailabilityStore(filesDir: File, client: OkHttpClient = Http.client, priv
         if (!succeeded && (httpStatus == null || !online())) return
         val old = current(channelId)
         val at = now()
-        val first = old?.firstFailureAt
+        val first = old?.let(::firstFailure)
         val status = if (httpStatus == null) StreamStatus.OK else if (httpStatus in REFUSALS) StreamStatus.BLOCKED else StreamStatus.OFFLINE
         val marked = old != null && isMarked(old)
         val counts = succeeded || (marked && status == old.status) || (first != null && at - first >= CONFIRM)

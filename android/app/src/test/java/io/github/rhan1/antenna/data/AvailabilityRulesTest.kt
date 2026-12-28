@@ -319,6 +319,32 @@ class AvailabilityRulesTest {
         assertEquals(80, asked.size)
     }
 
+    // avail-1, review R4: with a Quality filter the row must stay in the list's reach, or nobody asks it again
+    @Test fun aDeadChannelKeepsItsMeasuredQuality() {
+        answers["/x"] = 200 to "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1,RESOLUTION=1920x1080\nhigh.m3u8\n"
+        val store = store(); val row = channel("row", "/x")
+        store.watch(listOf(row), emptyList()); pass(1_000); assertEquals(1080, store.verifiedLines(row))
+        answers["/x"] = 503 to ""
+        store.recordPlayback("row", false, 503); pass(31_000)
+        store.probe(listOf(row)); pass(1_000)
+        assertTrue(store.isUnavailable(row, direct)); assertEquals("as on the Mac", 1080, store.verifiedLines(row))
+        store.watch(emptyList(), listOf(row)); pass(6 * minute)
+        assertEquals("and after one more failure", 1080, store.verifiedLines(row))
+    }
+
+    // avail-1, review R6
+    @Test fun aFailureNotedBeforeTheLapseIsNotTheFirstOfTheTwoNewOnes() {
+        answers["/x"] = 404 to ""
+        val store = store(); val row = channel("row", "/x")
+        store.watch(listOf(row), emptyList()); pass(31_000); assertTrue(store.isUnavailable(row, direct))
+        store.recordPlayback("row", false, 403) // another kind: noted, not counted
+        store.setGuideShown(false); pass(120 * minute); assertFalse("lapsed", store.isUnavailable(row, direct))
+        val before = asked.size
+        store.setGuideShown(true); pass(1_000)
+        assertEquals(before + 1, asked.size); assertFalse("one new failure", store.isUnavailable(row, direct))
+        pass(31_000); assertTrue("the second one", store.isUnavailable(row, direct))
+    }
+
     // avail-1 (7)
     private fun twoHours(name: String, hide: Boolean, saved: Boolean, perMinute: Int, total: Int) {
         everyPath = 503 to ""
